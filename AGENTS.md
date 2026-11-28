@@ -14,6 +14,8 @@ dependency that forced it changes. The license is GPL-3.0-or-later.
 - `docs/feature-ideas.md` holds live ideas, not planned work.
 - `docs/screenshots/README.md` is the screenshot set.
 - `docs/open-items.md` lists what is known to be missing or limited.
+- `docs/spectral-plan.md` records the spectral pitch engine's
+  measurements; only its later ideas are open.
 
 The finished plans and mockups, and the code review (also issue #117), are
 history only; do not restore them as open work.
