@@ -11,6 +11,11 @@
 //! times its measured advance.  The residual moves with its nearest peak
 //! (identity phase locking, Laroche and Dolson).  A frame with an onset or
 //! a sudden drop moves whole regions only, which keeps its time envelope.
+//! An onset restarts the phases of its own peaks only, all in the same
+//! frames, and a string still ringing keeps its phase: Röbel's per-peak
+//! transient processing (DAFx 2003), his energy centre (group delay) beside
+//! a level rise, without his band statistics or his wait for the window
+//! centre (the synthesis window's centre is the reference here).
 //! A slow trim holds the shifted power to the dry input's.  `wa · ws`
 //! overlap-adds to a constant at `H`, so ratio 1 is the input, delayed.
 //!
@@ -66,6 +71,13 @@ const ONSET_FLUX: f32 = 0.25;
 const OFFSET_DROP: f32 = 0.3;
 /// After an onset, how long another cannot reset the phases.
 const ONSET_HOLDOFF_SECONDS: f32 = 0.04;
+/// On an onset frame, a peak is part of the attack when it rose this much
+/// (amplitude, 1.6 dB) over its predecessor, or when its energy centre is
+/// this far (in `Ns`) later than a steady sinusoid's: a chug picked again
+/// before the last one has died away hardly rises.  Restarting a ringing
+/// string's phase dips it while the two phases cross-fade.
+const ATTACK_RISE: f32 = 1.2;
+const ATTACK_LATE: f32 = 0.25;
 /// How long the level trim of a shifted output takes to follow.
 const TRIM_SECONDS: f32 = 0.05;
 /// A region scaled back to its analysis energy is never raised more than
@@ -225,6 +237,9 @@ struct Peak {
     /// The residual region's energy and the part of it the target kept.
     energy: f32,
     kept: f32,
+    /// Part of the current onset's attack: its phase restarts while the
+    /// onset's frames last, whether or not it still rises.
+    attack: bool,
     /// A target past Nyquist: neither the sinusoid nor its region is heard.
     dropped: bool,
 }
@@ -243,13 +258,15 @@ struct ModeState {
     fifo: Vec<f32>,
     /// The overlap-add output, a power of two at least `ns` long.
     out: Vec<f32>,
-    /// The analysis spectrum (`n`; rotated to `t_ref`, then the residual),
-    /// the synthesis spectrum (`n`), and the last frame's rotated analysis
-    /// (`n/2 + 1`).
+    /// The analysis spectrum (`n`; rotated to `t_ref`, then the residual)
+    /// and the synthesis spectrum (`n`).
     frame: Vec<Complex32>,
     synth: Vec<Complex32>,
-    prev: Vec<Complex32>,
     power: Vec<f32>,
+    /// Per bin, the time-weighted transform against the plain one,
+    /// `Re(Xt · conj X)`: summed over a peak's region and divided by its
+    /// power, the time centre of its energy (in `Na` from `t_ref`).
+    delay: Vec<f32>,
     /// Scratch for the median of `power`.
     rank: Vec<f32>,
     mag: Vec<f32>,
@@ -270,10 +287,10 @@ struct ModeState {
     /// Frames left before another onset may reset the phases.
     holdoff: u32,
     holdoff_frames: u32,
-    /// Frames left that reset the phases (after an onset), and that shift
-    /// the whole spectrum by regions instead of resynthesising the peaks
-    /// (after an onset or a sudden drop), so the frame's time envelope is
-    /// kept.
+    /// Frames left that reset the attack's phases (after an onset), and
+    /// that shift the whole spectrum by regions instead of resynthesising
+    /// the peaks (after an onset or a sudden drop), so the frame's time
+    /// envelope is kept.
     reset_left: u32,
     region_left: u32,
     transient_frames: u32,
@@ -318,8 +335,8 @@ impl ModeState {
             out: vec![0.0; max.ns.next_power_of_two()],
             frame: vec![Complex32::default(); max.n],
             synth: vec![Complex32::default(); max.n],
-            prev: vec![Complex32::default(); half + 1],
             power: vec![0.0; half + 1],
+            delay: vec![0.0; half + 1],
             rank: vec![0.0; half + 1],
             mag: vec![0.0; half + 1],
             prev_mag: vec![0.0; half + 1],
@@ -464,7 +481,6 @@ impl ModeState {
             na, n, ns, short, ..
         } = self.spec;
         let half = n / 2;
-        let fifo_mask = self.fifo.len() - 1;
 
         // The glide moves one step per hop and lands exactly on its target.
         if self.octaves != self.octaves_target {
@@ -479,18 +495,16 @@ impl ModeState {
         let start = self.t.wrapping_sub(na - 1);
         let was_short = self.short;
         let (mut event, mut rising) = (false, false);
+        let (early, late) = ring(&self.fifo, start, na);
         if short < na {
             let split = na - self.stretch;
-            let (mut old, mut new) = (0.0f32, 0.0f32);
-            for i in 0..na {
-                let x = self.fifo[start.wrapping_add(i) & fifo_mask];
-                if i < split {
-                    old += x * x;
-                } else {
-                    new += x * x;
-                }
-            }
-            let (old, new) = (old / split as f32, new / self.stretch as f32);
+            let power = |lo: usize, hi: usize| {
+                let cut = early.len();
+                lanes_sum(&early[lo.min(cut)..hi.min(cut)], |x| x * x)
+                    + lanes_sum(&late[lo.max(cut) - cut..hi.max(cut) - cut], |x| x * x)
+            };
+            let old = power(0, split) / split as f32;
+            let new = power(split, na) / self.stretch as f32;
             event = new > SWITCH_POWER * old || old > SWITCH_POWER * new;
             if event {
                 self.hold_left = self.hold_frames;
@@ -504,12 +518,18 @@ impl ModeState {
         // neither.
         let switched = self.short != was_short;
         let windows = self.window();
-        let mut energy = 0.0f32;
-        for (i, (slot, w)) in self.frame[..na].iter_mut().zip(&windows.wa).enumerate() {
-            let x = self.fifo[start.wrapping_add(i) & fifo_mask] * w;
-            energy += x * x;
-            *slot = Complex32::new(x, 0.0);
+        // The frame is real, so the imaginary part carries it again under a
+        // time ramp around `t_ref`: one transform gives both spectra.
+        for (run, from) in [(early, 0), (late, early.len())] {
+            let to = from + run.len();
+            let slots = &mut self.frame[from..to];
+            let weights = windows.wa[from..to].iter().zip(&windows.ramp[from..to]);
+            for ((slot, &x), (&w, &r)) in slots.iter_mut().zip(run).zip(weights) {
+                let v = x * w;
+                *slot = Complex32::new(v, v * r);
+            }
         }
+        let energy = lanes_sum_complex(&self.frame[..na], |c| c.re * c.re);
         self.frame[na..n].fill(Complex32::default());
         if energy < SILENCE_RMS * SILENCE_RMS * windows.wa_energy {
             self.have_prev = false;
@@ -522,24 +542,31 @@ impl ModeState {
 
         // Rotate to t_ref; magnitudes, the onset flux, and the non-finite
         // check after the forward transform.
-        let mut max_power = 0.0f32;
-        let mut flux = 0.0f32;
-        let mut drop = 0.0f32;
-        let mut total = 0.0f32;
-        let mut prev_total = 0.0f32;
-        for k in 0..=half {
-            let x = self.frame[k] * windows.ref_rot[k];
-            self.frame[k] = x;
-            let p = x.norm_sqr();
-            let m = p.sqrt();
-            self.power[k] = p;
-            self.mag[k] = m;
-            max_power = max_power.max(p);
-            total += m;
-            prev_total += self.prev_mag[k];
-            flux += (m - self.prev_mag[k]).max(0.0);
-            drop += (self.prev_mag[k] - m).max(0.0);
+        {
+            // Bin k's mirror is n − k: DC and Nyquist mirror themselves, the
+            // rest the upper half read backwards.
+            let (low, high) = self.frame[..n].split_at_mut(half + 1);
+            let delay = &mut self.delay[..=half];
+            let rot = &windows.ref_rot[..=half];
+            let split = |z: Complex32, mirror: Complex32| {
+                let mirror = mirror.conj();
+                let plain = (z + mirror) * 0.5;
+                let timed = (z - mirror) * Complex32::new(0.0, -0.5);
+                (plain, (timed * plain.conj()).re)
+            };
+            for k in [0, half] {
+                let (plain, d) = split(low[k], low[k]);
+                delay[k] = d;
+                low[k] = plain * rot[k];
+            }
+            let inner = low[1..half].iter_mut().zip(high.iter().rev());
+            for ((z, &mirror), (d, r)) in inner.zip(delay[1..half].iter_mut().zip(&rot[1..half])) {
+                let (plain, timed) = split(*z, mirror);
+                *d = timed;
+                *z = plain * r;
+            }
         }
+        let [max_power, total, prev_total, flux, drop] = self.levels(half + 1);
         if !total.is_finite() {
             self.fault();
             return;
@@ -571,7 +598,6 @@ impl ModeState {
         self.find_peaks(max_power);
         let octaves = self.octaves;
         self.track_peaks(reset, octaves);
-        self.prev[..=half].copy_from_slice(&self.frame[..=half]);
 
         let synth = &mut self.synth[..n];
         synth.fill(Complex32::default());
@@ -610,17 +636,52 @@ impl ModeState {
         synth[half] = Complex32::new(synth[half].re, 0.0);
         self.fft.inverse.process_with_scratch(synth, scratch);
         let tail = &self.synth[na - ns..na];
-        let check: f32 = tail.iter().map(|c| c.re.abs()).sum();
-        if !check.is_finite() {
+        if !lanes_sum_complex(tail, |c| c.re.abs()).is_finite() {
             self.fault();
             return;
         }
-        let out_mask = self.out.len() - 1;
-        let first = self.t.wrapping_sub(ns - 1);
-        for (j, (c, w)) in tail.iter().zip(&windows.ws).enumerate() {
-            self.out[first.wrapping_add(j) & out_mask] += c.re * scale * w;
+        let first = self.t.wrapping_sub(ns - 1) & (self.out.len() - 1);
+        let wrap = (self.out.len() - first).min(ns);
+        let (before, after) = self.out.split_at_mut(first);
+        let targets = after[..wrap].iter_mut().chain(&mut before[..ns - wrap]);
+        for (y, (c, w)) in targets.zip(tail.iter().zip(&windows.ws)) {
+            *y += c.re * scale * w;
         }
         self.end_frame();
+    }
+
+    /// Power and magnitude per bin of the first `len`; returns the largest
+    /// power, the summed magnitude, the last frame's, and the positive and
+    /// negative flux against it.  Eight lanes, so the sums vectorise.
+    fn levels(&mut self, len: usize) -> [f32; 5] {
+        let mut acc = [[0.0f32; 8]; 5];
+        let mut step = |lane: usize, x: Complex32, p: &mut f32, m: &mut f32, q: f32| {
+            *p = x.norm_sqr();
+            *m = p.sqrt();
+            acc[0][lane] = acc[0][lane].max(*p);
+            acc[1][lane] += *m;
+            acc[2][lane] += q;
+            acc[3][lane] += (*m - q).max(0.0);
+            acc[4][lane] += (q - *m).max(0.0);
+        };
+        let (frame, prev) = (&self.frame[..len], &self.prev_mag[..len]);
+        let (power, mag) = (&mut self.power[..len], &mut self.mag[..len]);
+        let body = len - len % 8;
+        for c in (0..body).step_by(8) {
+            for lane in 0..8 {
+                let k = c + lane;
+                step(lane, frame[k], &mut power[k], &mut mag[k], prev[k]);
+            }
+        }
+        for k in body..len {
+            step(0, frame[k], &mut power[k], &mut mag[k], prev[k]);
+        }
+        let mut out = [0.0f32; 5];
+        out[0] = acc[0].iter().copied().fold(0.0, f32::max);
+        for i in 1..5 {
+            out[i] = acc[i].iter().sum();
+        }
+        out
     }
 
     /// Keeps this frame's magnitudes, regions and peaks for the next one.
@@ -644,8 +705,12 @@ impl ModeState {
         let near = (n / windows.support).max(1);
         let radius = 2 * near;
         let absolute = (PEAK_ABSOLUTE_AMPLITUDE * 0.5 * windows.wa_sum).powi(2);
-        let rank = &mut self.rank[..half - 1];
-        rank.copy_from_slice(&self.power[1..half]);
+        // Every second bin: the median of a noise floor hardly moves, and
+        // the selection costs half.
+        let rank = &mut self.rank[..half / 2];
+        for (r, &p) in rank.iter_mut().zip(self.power[1..half].iter().step_by(2)) {
+            *r = p;
+        }
         let middle = rank.len() / 2;
         let (_, median, _) = rank.select_nth_unstable_by(middle, f32::total_cmp);
         let floor = (max_power * PEAK_RELATIVE_FLOOR)
@@ -805,7 +870,7 @@ impl ModeState {
             // The predecessor: of the last frame's peak whose region held this
             // bin and its neighbours, the nearest, if it was within two bins
             // of `Na`; otherwise the peak starts from its analysis phase.
-            let matched = if reset || !self.have_prev || self.n_prev == 0 {
+            let matched = if !self.have_prev || self.n_prev == 0 {
                 None
             } else {
                 let q = (self.prev_owner[k] as usize).min(self.n_prev - 1);
@@ -815,7 +880,14 @@ impl ModeState {
                     .filter(|p| (p.bin as i64 - k as i64).abs() <= 2 * radius)
                     .copied()
             };
-            let phase = match matched {
+            let late = (self.centre(peak.lo as usize, peak.hi as usize) - windows.cog)
+                * self.spec.na as f32;
+            let attack = reset
+                && (late > ATTACK_LATE * self.spec.ns as f32
+                    || matched.is_none_or(|prev| {
+                        prev.attack || peak.amp.norm() > ATTACK_RISE * prev.amp.norm()
+                    }));
+            let phase = match matched.filter(|_| !attack) {
                 // The sinusoid's own phase advance since the last frame,
                 // unwrapped around the estimate, times the ratio.  It
                 // telescopes over frames, so the output frequency is r times
@@ -830,6 +902,7 @@ impl ModeState {
             let target = ratio * peak.k0;
             let theta = phase - analysis;
             let peak = &mut self.peaks[index];
+            peak.attack = attack;
             peak.analysis = analysis;
             peak.phase = phase;
             peak.target = target;
@@ -837,6 +910,13 @@ impl ModeState {
             peak.dropped = target > half as f64 - reach;
             peak.rot = Complex32::new(theta.cos() as f32, theta.sin() as f32);
         }
+    }
+
+    /// The energy centre of bins `lo..=hi`, in `Na` from `t_ref`.
+    fn centre(&self, lo: usize, hi: usize) -> f32 {
+        let p: f32 = self.power[lo..=hi].iter().sum();
+        let d: f32 = self.delay[lo..=hi].iter().sum();
+        d / p.max(f32::MIN_POSITIVE)
     }
 
     /// Takes every peak's lobe out of the analysis (leaving the residual in
@@ -908,11 +988,7 @@ impl ModeState {
                     }
                 }
             }
-            return synth[..=half]
-                .iter()
-                .map(|c| c.re.abs() + c.im.abs())
-                .sum::<f32>()
-                .is_finite();
+            return lanes_sum_complex(&synth[..=half], |c| c.re.abs() + c.im.abs()).is_finite();
         }
         for (p, x) in self.power[..=half].iter_mut().zip(&self.frame[..=half]) {
             *p = x.norm_sqr();
@@ -976,9 +1052,42 @@ impl ModeState {
                 }
             }
         }
-        check += synth[..=half].iter().map(|c| c.re.abs()).sum::<f32>();
+        check += lanes_sum_complex(&synth[..=half], |c| c.re.abs());
         check.is_finite()
     }
+}
+
+/// `len` samples of a power-of-two ring from `start`, as two runs.
+fn ring(buf: &[f32], start: usize, len: usize) -> (&[f32], &[f32]) {
+    let from = start & (buf.len() - 1);
+    let first = (buf.len() - from).min(len);
+    (&buf[from..from + first], &buf[..len - first])
+}
+
+/// `Σ f(x)` in eight lanes: a float sum keeps its order otherwise, which
+/// stops it vectorising.
+fn lanes_sum(x: &[f32], f: impl Fn(f32) -> f32) -> f32 {
+    let mut acc = [0.0f32; 8];
+    let chunks = x.chunks_exact(8);
+    let rest: f32 = chunks.remainder().iter().map(|&v| f(v)).sum();
+    for chunk in chunks {
+        for (a, &v) in acc.iter_mut().zip(chunk) {
+            *a += f(v);
+        }
+    }
+    acc.iter().sum::<f32>() + rest
+}
+
+fn lanes_sum_complex(x: &[Complex32], f: impl Fn(Complex32) -> f32) -> f32 {
+    let mut acc = [0.0f32; 8];
+    let chunks = x.chunks_exact(8);
+    let rest: f32 = chunks.remainder().iter().map(|&v| f(v)).sum();
+    for chunk in chunks {
+        for (a, &v) in acc.iter_mut().zip(chunk) {
+            *a += f(v);
+        }
+    }
+    acc.iter().sum::<f32>() + rest
 }
 
 /// Wraps a phase to −π … π.
@@ -1000,6 +1109,10 @@ struct Windows {
     /// `Σ wa²` and `Σ wa`.
     wa_energy: f32,
     wa_sum: f32,
+    /// `(i − t_ref) / na` for each sample `i` of the frame: the time ramp.
+    ramp: Vec<f32>,
+    /// A steady sinusoid's energy centre under `wa` (in `Na` from `t_ref`).
+    cog: f32,
     /// `W(δ)`: the transform of `wa`, referenced to `t_ref`, `δ` bins from
     /// its centre, for `δ` in 0 … `lobe_reach` at `LOBE_STEPS` per bin.  A
     /// sinusoid of amplitude `A` and phase `Φ` at `t_ref` puts
@@ -1087,6 +1200,15 @@ impl Windows {
             support,
             wa_energy: wa.iter().map(|w| w * w).sum::<f64>() as f32,
             wa_sum: wa.iter().sum::<f64>() as f32,
+            ramp: (0..na)
+                .map(|i| ((i as f64 - t_ref) / na as f64) as f32)
+                .collect(),
+            cog: (wa
+                .iter()
+                .enumerate()
+                .map(|(i, w)| (i as f64 - t_ref) / na as f64 * w * w)
+                .sum::<f64>()
+                / wa.iter().map(|w| w * w).sum::<f64>()) as f32,
             wa: wa.into_iter().map(|w| w as f32).collect(),
             ws,
             lobe,
@@ -1233,8 +1355,8 @@ impl SpectralStates {
                 + size_of_val(&m.out[..])
                 + size_of_val(&m.frame[..])
                 + size_of_val(&m.synth[..])
-                + size_of_val(&m.prev[..])
                 + size_of_val(&m.power[..])
+                + size_of_val(&m.delay[..])
                 + size_of_val(&m.rank[..])
                 + size_of_val(&m.mag[..])
                 + size_of_val(&m.prev_mag[..])
