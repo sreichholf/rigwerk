@@ -2,7 +2,9 @@
 //! writes the WAVs, and holds the set to the gate.  Without it nothing
 //! runs.
 //!
-//! `RIGWERK_PITCH_DI=<dir>` adds mono WAVs for listening.
+//! `RIGWERK_PITCH_DI=<dir>` renders mono WAVs (`test-audio/guitar-techs`
+//! holds real DI) through Tight and every spectral mode;
+//! `scripts/pitch-di-score.py` scores those against Rubber Band R3.
 //! `scripts/pitch-reference.sh <dir>` renders Rubber Band R3 into
 //! `<dir>/reference`; those files are scored when present.
 //! `RIGWERK_PITCH_ONLY` and `RIGWERK_PITCH_SHIFTS` limit the table.
@@ -16,8 +18,8 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use super::super::tight::spec;
-use super::super::{PitchSettings, PitchShifter, DEFAULT_DELAY_MS};
-use super::gate::{evaluate, failures, on, run, Engine, Row};
+use super::super::{PitchEngine, PitchMode, PitchSettings, PitchShifter, DEFAULT_DELAY_MS};
+use super::gate::{evaluate, failures, on, run, run_settings, Engine, Row};
 use super::material::{all_cases, render, Case, Kind};
 
 /// The shifts of §4.1, and −4 (a common live setting).
@@ -224,10 +226,21 @@ fn phase_0_di_renders() {
     for path in entries {
         let (input, rate) = read_wav(&path);
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("di");
-        for semitones in SHIFTS {
+        for semitones in SHIFTS.into_iter().filter(|&s| shift_kept(s)) {
             let (out, _) = run(&input, rate, semitones, 0, 256);
             let name = format!("{stem}_tight_{semitones:+}.wav");
             write_wav(&out_dir.join(name), &out, rate);
+            for mode in PitchMode::ALL {
+                let settings = PitchSettings {
+                    engine: PitchEngine::Spectral,
+                    mode,
+                    ..on(semitones)
+                };
+                let (out, _) = run_settings(&input, rate, settings, 0, 256);
+                let mode = format!("{mode:?}").to_lowercase();
+                let name = format!("{stem}_{mode}_{semitones:+}.wav");
+                write_wav(&out_dir.join(name), &out, rate);
+            }
         }
         println!("rendered {}", path.display());
     }

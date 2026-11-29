@@ -31,19 +31,23 @@ fn every_mode_takes_its_sizes_from_the_table() {
         assert_eq!(mode.spec(192_000).ns, 4 * base.ns);
         assert_eq!(mode.spec(384_000), mode.spec(192_000));
         assert_eq!(mode.spec(22_050), base);
+        assert!(base.ns <= base.short && base.short <= base.na);
+        assert_eq!(mode.spec(192_000).short, 4 * base.short);
     }
-    assert_eq!(PitchMode::Fast.spec(48_000).latency, 383);
+    // A held note's window is two to three times an onset's.
+    assert_eq!(PitchMode::Ultrafast.spec(48_000).na, 3072);
+    assert_eq!(PitchMode::Ultrafast.spec(48_000).short, 1024);
+    assert_eq!(PitchMode::Balanced.spec(48_000).short, 2048);
+    assert_eq!(PitchMode::Ultrafast.spec(48_000).latency, 255);
     assert_eq!(PitchMode::Balanced.spec(48_000).latency, 511);
-    assert_eq!(PitchMode::Quality.spec(48_000).latency, 1023);
-    // Tight's longest delay.
-    assert_eq!(PitchMode::Ultra.spec(48_000).latency, 1919);
-    assert_eq!(PitchMode::Ultra.spec(192_000).n, 32_768);
+    assert_eq!(PitchMode::Sustain.spec(48_000).latency, 1023);
+    assert_eq!(PitchMode::Sustain.spec(192_000).n, 32_768);
     // The delay is Tight's only.
     let settings = PitchSettings {
         delay_ms: PITCH_MAX_DELAY_MS,
-        ..spectral(PitchMode::Fast, 0)
+        ..spectral(PitchMode::Ultrafast, 0)
     };
-    assert_eq!(pitch_latency_samples(settings, 48_000), 383);
+    assert_eq!(pitch_latency_samples(settings, 48_000), 255);
 }
 
 #[test]
@@ -115,9 +119,12 @@ fn a_sine_lands_on_its_target_in_every_mode() {
 fn resolved_chords_move_every_partial_and_leave_none() {
     let rate = 48_000;
     for (mode, freqs) in [
-        (PitchMode::Fast, vec![300.0, 520.0]),
+        (PitchMode::Ultrafast, vec![300.0, 520.0]),
+        // Only a held note's long window resolves these.
+        (PitchMode::Ultrafast, vec![110.0, 165.0, 220.0]),
         (PitchMode::Balanced, vec![196.0, 262.0, 330.0]),
-        (PitchMode::Quality, vec![82.41, 123.48, 164.81]),
+        (PitchMode::Balanced, vec![82.41, 123.48, 164.81]),
+        (PitchMode::Sustain, vec![82.41, 123.48, 164.81]),
     ] {
         let input: Vec<f32> = (0..(0.8 * rate as f64) as usize)
             .map(|i| {
@@ -264,21 +271,21 @@ fn check_switch(from: PitchSettings, to: PitchSettings) {
 fn a_mode_or_engine_change_dips_without_a_gap_or_a_comb() {
     let off = PitchSettings::default();
     for wet in [1.0, 0.5] {
-        let fast = PitchSettings {
+        let ultrafast = PitchSettings {
             wet,
-            ..spectral(PitchMode::Fast, 0)
+            ..spectral(PitchMode::Ultrafast, 0)
         };
-        let quality = PitchSettings {
+        let sustain = PitchSettings {
             wet,
-            ..spectral(PitchMode::Quality, 0)
+            ..spectral(PitchMode::Sustain, 0)
         };
         let tight = PitchSettings { wet, ..on(0) };
-        check_switch(fast, quality);
-        check_switch(quality, fast);
-        check_switch(tight, quality);
-        check_switch(fast, tight);
-        check_switch(off, fast);
-        check_switch(fast, off);
+        check_switch(ultrafast, sustain);
+        check_switch(sustain, ultrafast);
+        check_switch(tight, sustain);
+        check_switch(ultrafast, tight);
+        check_switch(off, ultrafast);
+        check_switch(ultrafast, off);
     }
 }
 
@@ -341,12 +348,12 @@ fn switching_engines_allocates_and_frees_nothing() {
     let input = signal(48_000, 0.05);
     let mut buf = vec![[0.0f32; 4]; 256];
     let changes = [
-        (spectral(PitchMode::Fast, -5), 48_000),
-        (spectral(PitchMode::Quality, -12), 48_000),
+        (spectral(PitchMode::Ultrafast, -5), 48_000),
+        (spectral(PitchMode::Sustain, -12), 48_000),
         (on(-2), 48_000),
         (spectral(PitchMode::Balanced, 7), 192_000),
-        (spectral(PitchMode::Quality, -2), 192_000),
-        (spectral(PitchMode::Fast, 3), 44_100),
+        (spectral(PitchMode::Sustain, -2), 192_000),
+        (spectral(PitchMode::Ultrafast, 3), 44_100),
         (PitchSettings::default(), 48_000),
     ];
     for (settings, rate) in changes {
@@ -390,5 +397,198 @@ fn a_noise_floor_fits_no_peak_and_a_note_over_it_still_shifts() {
         assert!(shifter.spectral.peaks(mode.index()) > 0, "{mode:?}");
         let got = measured_pitch(&out, rate, target, target * 0.03);
         assert!(cents(got, target).abs() < 2.0, "{mode:?}: {got} Hz");
+    }
+}
+
+#[test]
+fn a_held_note_takes_the_long_window_and_an_onset_or_a_stop_the_short() {
+    let rate = 48_000;
+    let silence = vec![0.0f32; rate as usize / 2];
+    for mode in [
+        PitchMode::Ultrafast,
+        PitchMode::Balanced,
+        PitchMode::Sustain,
+    ] {
+        let index = mode.index();
+        let mut shifter = PitchShifter::new(rate, 0);
+        shifter.update(spectral(mode, -5), rate);
+        drive(&mut shifter, &silence, 128, |_, _| {});
+        assert!(!shifter.spectral.short(index), "{mode:?}: silence");
+        drive(&mut shifter, &sine(rate, 82.41, 0.01), 128, |_, _| {});
+        assert!(shifter.spectral.short(index), "{mode:?}: onset");
+        drive(&mut shifter, &sine(rate, 82.41, 0.5), 128, |_, _| {});
+        assert!(!shifter.spectral.short(index), "{mode:?}: held");
+        // The window choice's newest stretch, and a margin.
+        let stop = (2 * mode.spec(rate).ns).max(rate as usize / 50);
+        drive(&mut shifter, &silence[..stop], 128, |_, _| {});
+        assert!(shifter.spectral.short(index), "{mode:?}: stop");
+    }
+}
+
+#[test]
+fn at_zero_semitones_window_switches_still_pass_the_input() {
+    let rate = 48_000;
+    let source = signal(rate, 3.0);
+    for mode in PitchMode::ALL {
+        // Bursts with hard edges, the gaps longer than the hold, so the
+        // frames keep switching windows.
+        let unit = 2 * mode.spec(rate).na;
+        let input: Vec<f32> = source
+            .iter()
+            .enumerate()
+            .map(|(i, &x)| if (i / unit) % 3 == 0 { 0.0 } else { x })
+            .collect();
+        let (out, _) = run_settings(&input, rate, spectral(mode, 0), 1, 128);
+        let worst = input
+            .iter()
+            .zip(&out)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(worst < 1e-4, "{mode:?}: reconstruction error {worst}");
+        let mut shifter = PitchShifter::new(rate, 1);
+        shifter.update(spectral(mode, 0), rate);
+        let (mut switches, mut short) = (0, false);
+        for chunk in input.chunks(128) {
+            drive(&mut shifter, chunk, 128, |_, _| {});
+            let now = shifter.spectral.short(mode.index());
+            switches += usize::from(now != short);
+            short = now;
+        }
+        assert!(switches >= 6, "{mode:?}: {switches} window switches");
+    }
+}
+
+/// The held partial's power at `freq` through a Hann of 2048 from `start`.
+fn partial_power(signal: &[f32], rate: u32, freq: f64, start: usize) -> f64 {
+    let n = 2048;
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, &x) in signal[start..start + n].iter().enumerate() {
+        let w = (std::f64::consts::PI * (i as f64 + 0.5) / n as f64)
+            .sin()
+            .powi(2);
+        let phase = TAU * freq * (start + i) as f64 / rate as f64;
+        re += x as f64 * w * phase.cos();
+        im -= x as f64 * w * phase.sin();
+    }
+    re * re + im * im
+}
+
+/// A note picked over a ringing string restarts its own phases, not the
+/// string's: restarting the string's phase dips it while the two phases
+/// cross-fade.
+#[test]
+fn a_new_note_leaves_a_ringing_string_alone() {
+    use material::{midi, render, string, Case, Kind};
+    let rate = 48_000;
+    let case = |notes| Case {
+        name: "legato",
+        kind: Kind::Notes,
+        seconds: 1.4,
+        notes,
+        sustain: (0.3, 1.3),
+        signal: None,
+        merge_hz: 0.0,
+    };
+    // A2 rings; F4's partials stay clear of A2's first two.
+    let held = || string(midi(45), 0.05, 0.5, 4.0, 1);
+    let alone = render(&case(vec![held()]), rate, 1.0);
+    let both = render(
+        &case(vec![held(), string(midi(65), 0.8, 0.5, 1.0, 2)]),
+        rate,
+        1.0,
+    );
+    for mode in PitchMode::ALL {
+        let (a, _) = run_settings(&alone, rate, spectral(mode, -5), 0, 256);
+        let (b, _) = run_settings(&both, rate, spectral(mode, -5), 0, 256);
+        for harmonic in [1.0, 2.0] {
+            let freq = 110.0 * harmonic * gate::ratio(-5);
+            let mut worst = 0.0f64;
+            for start in (0.75 * rate as f64) as usize..(1.15 * rate as f64) as usize {
+                if start % 128 != 0 {
+                    continue;
+                }
+                let ratio =
+                    partial_power(&b, rate, freq, start) / partial_power(&a, rate, freq, start);
+                worst = worst.max((10.0 * ratio.log10()).abs());
+            }
+            assert!(worst < 3.0, "{mode:?} harmonic {harmonic}: {worst:.1} dB");
+        }
+    }
+}
+
+/// A chug keeps the short window while it is still in the long one, so
+/// fast palm-mutes never meet the long window; a note left to ring gets it
+/// back.
+#[test]
+fn chugs_hold_the_short_window_and_a_ringing_note_lets_it_go() {
+    use material::{midi, render, string, Case, Kind};
+    let rate = 48_000;
+    let mut notes: Vec<_> = (0..12u64)
+        .map(|i| string(midi(40), 0.05 + 0.1 * i as f64, 0.5, 0.04, i))
+        .collect();
+    notes.push(string(midi(40), 1.3, 0.5, 4.0, 99));
+    let case = Case {
+        name: "chugs then ring",
+        kind: Kind::Notes,
+        seconds: 2.0,
+        notes,
+        sustain: (1.5, 1.9),
+        signal: None,
+        merge_hz: 0.0,
+    };
+    let input = render(&case, rate, 1.0);
+    for mode in PitchMode::ALL {
+        let index = mode.index();
+        let mut shifter = PitchShifter::new(rate, 0);
+        shifter.update(spectral(mode, -5), rate);
+        let mut long_while_chugging = 0;
+        for (i, chunk) in input.chunks(64).enumerate() {
+            drive(&mut shifter, chunk, 64, |_, _| {});
+            let t = (i * 64) as f64 / rate as f64;
+            if (0.3..1.2).contains(&t) && !shifter.spectral.short(index) {
+                long_while_chugging += 1;
+            }
+        }
+        if mode.spec(rate).hold {
+            assert_eq!(long_while_chugging, 0, "{mode:?}: long between chugs");
+        }
+        assert!(!shifter.spectral.short(index), "{mode:?}: the ringing note");
+    }
+}
+
+/// A new note the flux test catches, at a level the window choice does not
+/// count as an event (under 6 dB either way): the hold switches to the
+/// short window, and that switch is neither an onset nor a stop, so no
+/// release follows.
+#[test]
+fn a_switch_the_hold_makes_is_no_release() {
+    let rate = 48_000;
+    let t0 = rate as usize / 2;
+    let input: Vec<f32> = (0..rate as usize)
+        .map(|i| {
+            let t = i as f64 / rate as f64;
+            let held = 0.5 * (TAU * 220.0 * t).sin();
+            if i < t0 {
+                held as f32
+            } else {
+                (0.6 * (held + 0.5 * (TAU * 1500.0 * t).sin())) as f32
+            }
+        })
+        .collect();
+    for mode in [PitchMode::Balanced, PitchMode::Sustain] {
+        let index = mode.index();
+        let mut shifter = PitchShifter::new(rate, 0);
+        shifter.update(spectral(mode, -5), rate);
+        let (mut held_short, mut releasing) = (0, 0);
+        for chunk in input[..t0 / 2].chunks(64) {
+            drive(&mut shifter, chunk, 64, |_, _| {});
+        }
+        for chunk in input[t0 / 2..].chunks(64) {
+            drive(&mut shifter, chunk, 64, |_, _| {});
+            held_short += usize::from(shifter.spectral.short(index));
+            releasing += usize::from(shifter.spectral.releasing(index));
+        }
+        assert!(held_short > 0, "{mode:?}: the new note was not caught");
+        assert_eq!(releasing, 0, "{mode:?}: a release after the new note");
     }
 }
