@@ -157,6 +157,22 @@ RIGWERK_LV2_FIXTURES=.lv2-fixtures/plugins \
 
 This needs `meson` and `ninja`.
 
+### Real DI for the pitch shifter
+
+`test-audio/guitar-techs` holds four short dry DI excerpts (Guitar-TECHS,
+CC BY 4.0; source and changes in its README).  No test reads them: the
+pitch harness renders them through Tight and every spectral mode, and
+`scripts/pitch-di-score.py` scores the renders against Rubber Band R3,
+which stands in for an exact answer real playing does not have.  It needs
+`numpy` and `pylibrb` (which bundles the Rubber Band library); neither is
+a build dependency.  Lower is closer to R3 in every column.
+
+```bash
+RIGWERK_PITCH_RENDER=.pitch-render RIGWERK_PITCH_DI=test-audio/guitar-techs \
+  cargo test --locked --release phase_0_di_renders -- --nocapture
+python3 -I scripts/pitch-di-score.py .pitch-render/di test-audio/guitar-techs
+```
+
 ### The NAM migration null test
 
 `a_migrated_stage_nulls_against_the_old_build` checks that a saved single

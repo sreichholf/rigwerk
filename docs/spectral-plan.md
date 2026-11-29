@@ -88,3 +88,17 @@ a cheaper `lobe()` interpolation.
 - Fuzzy sine/noise/transient classification per bin (Damskägg and
   Välimäki 2017) for the residual's phases.  Suits mixed material more
   than a DI guitar.
+
+## Real DI
+
+The synthetic bench has no string noise, pick attack or player.
+`test-audio/guitar-techs` holds four dry DI excerpts from Guitar-TECHS
+(chugs, palm-mutes, a riff with held notes, chugs between ringing notes),
+and `scripts/pitch-di-score.py` scores the harness's renders of them
+against Rubber Band R3: per third-octave band, the level error and the
+runs that fall under (drops) or rise over (bulges) R3, and the
+long-window spectral error.  R3 is not the truth, least of all for attack
+shape, where its offline look-ahead does what no real-time engine can;
+read a change as an improvement when it holds across the excerpts, not
+from one of them.  A dropout count against the dry input alone misled:
+it took legitimate beating at an octave down for dropouts.
