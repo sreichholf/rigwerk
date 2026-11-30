@@ -1128,7 +1128,7 @@ fn one_block_at_unity_is_the_model_run_by_hand() {
 // `scripts/nam-null-test.sh` writes the reference.  Without
 // `RIGWERK_NAM_REFERENCE` the test does nothing.
 
-/// Vendored nam-rs `tanh` moves a WaveNet by up to 1.2e-5 near 0 dBFS
+/// nam-rs 0.4.1's vectorized `tanh` moves a WaveNet by up to 1.2e-5 near 0 dBFS
 /// (4.3e-6 on this signal), a synthetic model by 2e-7, ReLU not at all.
 const NULL_TOLERANCE: f32 = 2.0e-5;
 

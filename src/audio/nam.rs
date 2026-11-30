@@ -889,6 +889,10 @@ impl NamPark {
     }
 
     /// One try, no allocation.  A full queue or a busy lock hands it back.
+    #[expect(
+        clippy::result_large_err,
+        reason = "the audio thread hands the model back; boxing it would allocate"
+    )]
     pub(crate) fn try_retire(&self, model: nam_rs::Model) -> Result<(), nam_rs::Model> {
         match self.models.try_lock() {
             Ok(mut queue) => park_into(&mut queue, model),
@@ -932,6 +936,10 @@ impl NamPark {
 
 /// `push` cannot allocate.  `Err` hands the model back when the queue
 /// is full.
+#[expect(
+    clippy::result_large_err,
+    reason = "the audio thread hands the model back; boxing it would allocate"
+)]
 fn park_into(queue: &mut Vec<nam_rs::Model>, model: nam_rs::Model) -> Result<(), nam_rs::Model> {
     if queue.len() == queue.capacity() {
         Err(model)
@@ -1664,6 +1672,10 @@ impl NamSlot {
     }
 
     /// `Err` returns it.  The caller still owns it, so it is not dropped.
+    #[expect(
+        clippy::result_large_err,
+        reason = "the audio thread hands the model back; boxing it would allocate"
+    )]
     fn park_model(
         &mut self,
         model: nam_rs::Model,

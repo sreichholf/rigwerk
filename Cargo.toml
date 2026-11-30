@@ -43,7 +43,7 @@ libloading = "0.8"
 # sound-card add/remove and poll() for the fds a CLAP plugin registers; no
 # libudev.
 libc = "0.2"
-nam-rs = "0.4"
+nam-rs = "0.4.1"
 # WAV reader for cabinet impulse responses.  The UI thread is the only
 # caller; the audio callback never opens a file.
 hound = "3.5.1"
@@ -100,10 +100,6 @@ opt-level = 3
 # remove one call per block.
 codegen-units = 1
 
-# nam-rs with faster kernels; vendor/nam-rs/RIGWERK.md says what changed.
-[patch.crates-io]
-nam-rs = { path = "vendor/nam-rs" }
-
 # nam-rs runs at opt-level 3 in every profile, whatever the rest of the
 # build uses.  Unoptimised it is far slower than real time, and its conv
 # tiles only vectorise at 3: at 2 a standard WaveNet costs about four
@@ -122,7 +118,6 @@ opt-level = 3
 
 # Denied on every build, including tests.  `forbid` is unconditional in
 # source outside `cfg(test)`: the test harness inserts `allow(dead_code)`,
-# and an unconditional `forbid` rejects that attribute.  vendor/nam-rs is a
-# separate crate and is not covered.
+# and an unconditional `forbid` rejects that attribute.
 [lints.rust]
 dead_code = "deny"
