@@ -1219,7 +1219,8 @@ impl Windows {
 
     /// The least-squares fit of one lobe to `bins` (bin `lo` onwards): the
     /// frequency within `span` bins of `centre`, and the complex amplitude.
-    /// A grid over ±`span`, then a parabola through the best three.
+    /// A grid over ±`span`, then a parabola through the best three; an
+    /// endpoint has no three around it and is kept as it is.
     fn fit(
         &self,
         bins: &[Complex32],
@@ -1256,7 +1257,11 @@ impl Windows {
                 best = (i, *slot);
             }
         }
-        let i = best.0.clamp(1, 2 * grid - 1);
+        let i = best.0;
+        if i == 0 || i == 2 * grid {
+            let k0 = centre + (i as f64 - grid as f64) * step;
+            return (k0, solve(k0).1);
+        }
         let (a, b, c) = (errors[i - 1], errors[i], errors[i + 1]);
         let denom = a - 2.0 * b + c;
         let offset = if denom > 0.0 {
