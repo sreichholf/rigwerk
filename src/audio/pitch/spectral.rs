@@ -461,15 +461,15 @@ impl ModeState {
         let oldest = self.t.wrapping_sub(self.spec.ns - 1);
         let wet = std::mem::take(&mut self.out[oldest & out_mask]);
         let dry = self.fifo[oldest & fifo_mask];
-        if self.octaves == 0.0 {
-            // At a ratio of 1 the output is the input: no trim.
-            self.trim = 1.0;
-            self.trim_target = 1.0;
-            return (wet, dry);
-        }
         let c = self.trim_coeff;
-        self.wet_power += (wet * wet - self.wet_power) * c;
-        self.dry_power += (dry * dry - self.dry_power) * c;
+        if self.octaves == 0.0 {
+            // At a ratio of 1 the output is the input: the trim slews back
+            // to 1 rather than step there when a glide lands.
+            self.trim_target = 1.0;
+        } else {
+            self.wet_power += (wet * wet - self.wet_power) * c;
+            self.dry_power += (dry * dry - self.dry_power) * c;
+        }
         self.trim += (self.trim_target - self.trim) * c;
         (wet * self.trim, dry)
     }
