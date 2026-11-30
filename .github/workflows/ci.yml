@@ -111,20 +111,6 @@ jobs:
           RIGWERK_LV2_FIXTURES: ${{ github.workspace }}/.lv2-fixtures/plugins
         run: cargo test --locked lv2_fixture -- --nocapture
 
-      # The upstream nam-rs checks (rustfmt, clippy, parity against the NAM
-      # Core fixtures, real-time safety) run against vendor/nam-rs, in the
-      # dev and the release profile RigWerk builds it with.  Its fixtures are not committed.
-      - name: nam-rs parity tests
-        timeout-minutes: 10
-        run: bash scripts/nam-rs-parity.sh .nam-rs-parity
-
-      - name: Upload nam-rs parity report
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: nam-rs-vendor-diff
-          path: .nam-rs-parity/nam-rs-vendor.diff
-
   # Advisories, licences, bans, and sources for the locked crates (deny.toml).
   # No build: the action's image ships cargo-deny, which reads Cargo.lock
   # through `cargo metadata`.

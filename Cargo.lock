@@ -1896,7 +1896,9 @@ dependencies = [
 
 [[package]]
 name = "nam-rs"
-version = "0.4.0"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "90114d7c91b1395084ca8619745e3db3ca3d069dfca706a2984f89a094d46ba7"
 dependencies = [
  "serde",
  "serde_json",
