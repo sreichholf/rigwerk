@@ -361,7 +361,7 @@ fn a_rate_change_with_the_pitch_shifter_on_allocates_nothing() {
     shared.path(0).set_mix(&mix);
     for rate in [48_000, 192_000, 48_000] {
         // Long enough for the switch on to warm, dip and land.
-        for block in 0..32 {
+        for block in 0..80 {
             let guard = RtGuard::enter();
             if block == 0 {
                 mixer.set_direct_rate(rate);

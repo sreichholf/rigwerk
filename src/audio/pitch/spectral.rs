@@ -461,15 +461,15 @@ impl ModeState {
         let oldest = self.t.wrapping_sub(self.spec.ns - 1);
         let wet = std::mem::take(&mut self.out[oldest & out_mask]);
         let dry = self.fifo[oldest & fifo_mask];
-        if self.octaves == 0.0 {
-            // At a ratio of 1 the output is the input: no trim.
-            self.trim = 1.0;
-            self.trim_target = 1.0;
-            return (wet, dry);
-        }
         let c = self.trim_coeff;
-        self.wet_power += (wet * wet - self.wet_power) * c;
-        self.dry_power += (dry * dry - self.dry_power) * c;
+        if self.octaves == 0.0 {
+            // At a ratio of 1 the output is the input: the trim slews back
+            // to 1 rather than step there when a glide lands.
+            self.trim_target = 1.0;
+        } else {
+            self.wet_power += (wet * wet - self.wet_power) * c;
+            self.dry_power += (dry * dry - self.dry_power) * c;
+        }
         self.trim += (self.trim_target - self.trim) * c;
         (wet * self.trim, dry)
     }
@@ -1219,7 +1219,8 @@ impl Windows {
 
     /// The least-squares fit of one lobe to `bins` (bin `lo` onwards): the
     /// frequency within `span` bins of `centre`, and the complex amplitude.
-    /// A grid over ±`span`, then a parabola through the best three.
+    /// A grid over ±`span`, then a parabola through the best three; an
+    /// endpoint has no three around it and is kept as it is.
     fn fit(
         &self,
         bins: &[Complex32],
@@ -1256,7 +1257,11 @@ impl Windows {
                 best = (i, *slot);
             }
         }
-        let i = best.0.clamp(1, 2 * grid - 1);
+        let i = best.0;
+        if i == 0 || i == 2 * grid {
+            let k0 = centre + (i as f64 - grid as f64) * step;
+            return (k0, solve(k0).1);
+        }
         let (a, b, c) = (errors[i - 1], errors[i], errors[i + 1]);
         let denom = a - 2.0 * b + c;
         let offset = if denom > 0.0 {

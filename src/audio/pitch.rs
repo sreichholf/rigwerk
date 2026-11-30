@@ -14,7 +14,8 @@
 //! Switching on, or to another engine or mode, is a pre-warmed dip: the new
 //! state runs beside the old one until warm, and the switch lands at a
 //! block boundary.  The reported latency changes on that block, or on a
-//! delay change.  A non-finite value clears the state.
+//! delay change.  A non-finite value clears the state, muted until it has
+//! refilled.
 
 use serde::{Deserialize, Serialize};
 
@@ -176,6 +177,9 @@ pub(crate) struct PitchShifter {
     switch: Switch,
     /// Samples the warming state still needs.
     warm_left: usize,
+    /// Samples the playing state, cleared by a non-finite value, stays
+    /// muted.
+    refill_left: usize,
     fade: Ramp,
     wet: Ramp,
     bypass: Ramp,
@@ -203,6 +207,7 @@ impl PitchShifter {
             next: None,
             switch: Switch::Steady,
             warm_left: 0,
+            refill_left: 0,
             fade: Ramp::new(1.0),
             wet: Ramp::new(1.0),
             bypass: Ramp::new(0.0),
@@ -261,6 +266,7 @@ impl PitchShifter {
         self.follow_settings(settings, first);
         if first {
             self.active = target;
+            self.refill_left = 0;
             self.fade.snap(1.0);
             self.switch = Switch::Steady;
             return;
@@ -309,13 +315,15 @@ impl PitchShifter {
                 self.clear_state(state);
             }
             self.active = None;
+            self.refill_left = 0;
             self.next = target;
-            self.warm_left = self.latency_of(state) as usize + self.hop_of(state);
+            self.warm_left = self.warm_up(state);
             self.fade.snap(0.0);
             self.switch = Switch::Warming;
             return;
         }
         self.active = target;
+        self.refill_left = 0;
         self.next = target;
         self.warm_left = 0;
         if target.is_some() || self.switch == Switch::Silent {
@@ -381,6 +389,7 @@ impl PitchShifter {
         }
         if self.switch == Switch::Silent {
             self.active = self.next;
+            self.refill_left = 0;
             self.switch = Switch::FadingIn;
             self.fade.set_target(1.0, self.fade_samples());
         }
@@ -453,6 +462,7 @@ impl PitchShifter {
         self.tight.faulted = false;
         self.spectral.clear_all();
         self.active = None;
+        self.refill_left = 0;
         self.next = None;
         self.switch = Switch::Steady;
         self.warm_left = 0;
@@ -485,15 +495,24 @@ impl PitchShifter {
                 }
                 self.warm_left = self.warm_left.saturating_sub(1);
             }
-            let gain = self.fade.next();
+            let mut gain = self.fade.next();
             if let Some(state) = self.active {
                 let (wet, dry, faulted) = self.tick(state, x, count);
                 if faulted {
+                    self.refill_left = self.warm_up(state);
+                }
+                if self.refill_left > 0 {
+                    // The cleared state plays silence and then steps into
+                    // its delayed input: muted until it has refilled.
+                    self.refill_left -= 1;
                     self.fade.snap(0.0);
-                    if matches!(
-                        self.switch,
-                        Switch::Steady | Switch::FadingIn | Switch::Warming
-                    ) {
+                    gain = 0.0;
+                    if self.refill_left == 0
+                        && matches!(
+                            self.switch,
+                            Switch::Steady | Switch::FadingIn | Switch::Warming
+                        )
+                    {
                         self.fade.set_target(1.0, self.fade_samples());
                         if self.switch == Switch::Steady {
                             self.switch = Switch::FadingIn;

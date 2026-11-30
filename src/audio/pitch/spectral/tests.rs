@@ -89,3 +89,63 @@ fn a_steady_sinusoid_sits_at_its_windows_energy_centre_and_a_burst_is_late() {
         assert!(late > ATTACK_LATE * ns as f32, "{mode:?} burst: {late:.1}");
     }
 }
+
+/// A glide that lands on unison slews the level trim back to 1.
+#[test]
+fn a_glide_back_to_unison_does_not_step_the_trim() {
+    let rate = 48_000;
+    let chord = |t: usize| {
+        let s = t as f64 / rate as f64;
+        let partial = |freq: f64, amp: f64| amp * (std::f64::consts::TAU * freq * s).sin();
+        (partial(82.4, 0.2) + partial(123.5, 0.15) + partial(164.8, 0.1)) as f32
+    };
+    for mode in PitchMode::ALL {
+        let mut states = SpectralStates::new(rate);
+        let state = &mut states.modes[mode.index()];
+        let hop = state.spec.hop;
+        state.set_octaves(-7.0 / 12.0, true);
+        let mut t = 0;
+        let mut tick = |state: &mut ModeState| {
+            state.tick(chord(t), (t + 1) % hop == 0, &mut states.scratch);
+            t += 1;
+        };
+        for _ in 0..rate {
+            tick(state);
+        }
+        state.set_octaves(0.0, false);
+        let mut before = state.trim;
+        while state.octaves != 0.0 {
+            before = state.trim;
+            tick(state);
+        }
+        assert!(
+            (state.trim - before).abs() < 1e-3,
+            "{mode:?}: {before} to {}",
+            state.trim
+        );
+    }
+}
+
+/// A lobe past the fit's span: the nearest probe is the answer, not the
+/// neighbour a parabola through the inner three falls back to.
+#[test]
+fn a_lobe_past_the_fit_span_lands_on_the_nearest_probe() {
+    for mode in PitchMode::ALL {
+        for windows in windows_for(mode, 48_000) {
+            let width = (windows.spec.n / windows.support).max(1);
+            let (k, lo) = (40usize, 40 - width);
+            for truth in [-2.5f64, -1.5, 1.5, 2.5] {
+                let bins: Vec<Complex32> = (lo..=k + width)
+                    .map(|j| Complex32::new(0.3, 0.4) * windows.lobe(j as f64 - k as f64 - truth))
+                    .collect();
+                let (k0, _) = windows.fit(&bins, lo, k as f64, 1.0, FIT_GRID);
+                assert!(
+                    (k0 - k as f64 - truth.signum()).abs() < 1e-9,
+                    "{mode:?} support {}: a lobe at {truth:+} fits at {:+.3}",
+                    windows.support,
+                    k0 - k as f64
+                );
+            }
+        }
+    }
+}

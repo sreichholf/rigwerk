@@ -324,22 +324,64 @@ fn a_delay_change_on_the_spectral_engine_lands_without_a_dip() {
 
 #[test]
 fn a_rate_change_fades_the_spectral_engine_in_with_the_new_latency() {
-    let input = sine(48_000, 220.0, 1.0);
+    let input = sine(48_000, 220.0, 2.0);
     let settings = spectral(PitchMode::Balanced, -2);
     let mut shifter = PitchShifter::new(48_000, 1);
     shifter.update(settings, 48_000);
     let (out, latencies) = drive(&mut shifter, &input, 256, |index, s| {
         let next = match index {
             40 => 192_000,
-            100 => 48_000,
+            200 => 48_000,
             _ => return,
         };
         s.update(settings, next);
     });
     assert_eq!(latencies[39], 511);
-    assert!(latencies[60..100].iter().all(|&l| l == 2047));
+    assert!(latencies[150..200].iter().all(|&l| l == 2047));
     assert_eq!(*latencies.last().unwrap(), 511);
     assert!(out.iter().all(|x| x.is_finite()));
+    // A cleared state is silent until its analysis window has filled, not
+    // only its dry delay.
+    let silent =
+        |from: usize, to: usize| latencies[from..to].iter().filter(|&&l| l == 0).count() * 256;
+    let mode = settings.mode.index();
+    assert!(silent(40, 200) >= settings.mode.spec(192_000).warm_up());
+    assert!(silent(200, latencies.len()) >= shifter.spectral.spec(mode).warm_up());
+}
+
+/// The playing state, cleared by a non-finite sample, stays muted until
+/// it has refilled: the dry tap would otherwise step back in once the
+/// clear has passed through it, at full gain on a delay longer than the
+/// fade.
+#[test]
+fn a_non_finite_sample_does_not_step_the_dry_back_in() {
+    let rate = 48_000;
+    let tight = PitchSettings {
+        delay_ms: PITCH_MAX_DELAY_MS,
+        ..on(-5)
+    };
+    let modes = PitchMode::ALL.map(|mode| spectral(mode, -5));
+    for settings in modes.into_iter().chain([tight]) {
+        for (bypass, wet) in [(true, 1.0), (false, 0.5)] {
+            let settings = PitchSettings {
+                bypass,
+                wet,
+                ..settings
+            };
+            let mut input = sine(rate, 196.0, 0.8);
+            // Off the sine's zero crossing, so a step back in would show.
+            let at = rate as usize / 4 + 61;
+            input[at] = f32::NAN;
+            let (out, _) = run_settings(&input, rate, settings, 0, 128);
+            let step = out[at + 1..at + rate as usize / 5]
+                .windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .fold(0.0f32, f32::max);
+            let slope = 0.25 * TAU as f32 * 196.0 / rate as f32;
+            assert!(step < 1.5 * slope, "{settings:?}: a step of {step}");
+            assert!(out[out.len() - 2000..].iter().any(|x| x.abs() > 0.1));
+        }
+    }
 }
 
 #[test]

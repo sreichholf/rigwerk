@@ -529,19 +529,19 @@ fn a_restart_is_off_at_once_and_the_next_update_needs_no_dip() {
 #[test]
 fn a_rate_change_fades_out_then_in_with_the_new_latency() {
     let (low, high) = (192, 768);
-    let input = sine(48_000, 220.0, 1.0);
+    let input = sine(48_000, 220.0, 1.5);
     let mut shifter = PitchShifter::new(48_000, 1);
     shifter.update(on(-2), 48_000);
     let (out, latencies) = drive(&mut shifter, &input, 256, |index, s| {
         let next = match index {
             40 => 192_000,
-            100 => 48_000,
+            160 => 48_000,
             _ => return,
         };
         s.update(on(-2), next);
     });
     let lands = |from: usize, want: u32| {
-        (from..from + 16)
+        (from..from + 100)
             .find(|&index| latencies[index] == want)
             .expect("the rate lands")
     };
@@ -556,14 +556,14 @@ fn a_rate_change_fades_out_then_in_with_the_new_latency() {
             .fold(0.0f32, f32::max)
     };
     let up = lands(40, high);
-    assert!(latencies[up..100].iter().all(|&l| l == high));
-    let down = lands(100, low);
+    assert!(latencies[up..160].iter().all(|&l| l == high));
+    let down = lands(160, low);
     assert!(latencies[down..].iter().all(|&l| l == low));
     assert!(out.iter().all(|x| x.is_finite()));
     // Up to the landing, at most the sine's own step at 48 kHz:
     // 0.25 · 2π · 220 / 48000.
     assert!(steps(39, up) < 0.008, "{}", steps(39, up));
-    assert!(steps(99, down) < 0.008, "{}", steps(99, down));
+    assert!(steps(159, down) < 0.008, "{}", steps(159, down));
     // Fades in from silence on a line that has filled since the clear, so
     // the input does not step in after `D` of silence.
     assert!(out[up * 256].abs() < 1e-3 && out[down * 256].abs() < 1e-3);
@@ -573,7 +573,7 @@ fn a_rate_change_fades_out_then_in_with_the_new_latency() {
     assert!(steps(up, up + 20) < 0.008, "{}", steps(up, up + 20));
     assert!(steps(down, down + 20) < 0.008, "{}", steps(down, down + 20));
     // And is back to the sine's level later on.
-    assert!(out[160 * 256..].iter().any(|x| x.abs() > 0.2));
+    assert!(out[270 * 256..].iter().any(|x| x.abs() > 0.2));
 }
 
 /// A delay change plays like a rate change: the old delay fades out, the
@@ -604,7 +604,7 @@ fn a_delay_change_fades_out_then_in_with_the_new_latency() {
         _ => {}
     });
     let lands = |from: usize, want: u32| {
-        (from..from + 16)
+        (from..from + 64)
             .find(|&index| latencies[index] == want)
             .expect("the delay lands")
     };
