@@ -63,7 +63,7 @@ CLAP log, VST3 unload window, stranded plugin, RT guard, ASIO and drift
 entries below still hold.
 
 - **Loudness.**  Integrated loudness is the last 60 s, not the whole run.
-  *Learn* is one-shot; nothing follows the player.  Learn measures an
+  *Learn* is one-shot.  Learn measures an
   output for 8 s, needs at least 27 absolute-gated 400 ms blocks (about 3 s
   of signal), and writes an output trim of ±12 dB.  There is one match per
   path, measured before the path fader, so it is the same on every output.
@@ -91,13 +91,13 @@ entries below still hold.
   memory and load time, not as a product rule.  Blocks are ordered among
   themselves and sit before or after the plugin effects — the two places
   the built-in stage always had — not between two effects.  A capture at a
-  rate other than the output's still does not install: nothing resamples a
-  file to another rate.  A series of two or more captures that can be
-  oversampled runs each block at twice the output rate through a fixed 2x
-  up/down pair.  What still cannot oversample is an LSTM stack (its
-  recurrence is in samples), a WaveNet with a conv head
-  (`head_kernel_size` above 1, or a post-stack head with a kernel above 1),
-  and a capture whose file rate is not the output rate.  Each capture's
+  rate other than the output's does not install.  Running the group at the
+  capture's rate needs a resampler around it, whose latency would go into
+  path alignment like a plugin's.  A series of two or more captures that
+  can be oversampled runs each block at twice the output rate through a
+  fixed 2x up/down pair.  An LSTM stack (its recurrence is in samples) and
+  a WaveNet with a conv head (`head_kernel_size` above 1, or a post-stack
+  head with a kernel above 1) cannot oversample.  Each capture's
   load figure is measured once off the audio thread, at the current rate,
   factor and output step, and is not measured again when only the buffer
   size changes; a block's runtime cost is not measured per block.  A

@@ -19,11 +19,11 @@ same performance, and an offline render.
 
 ## Two cabinet IRs per path
 
-The NAM blocks hear `(L + R) / 2` and write the same sample to both
-channels, so a path is mono after the amp.  `CabKernel` already holds
-separate left and right taps.
+A stereo WAV already loads as separate left and right taps
+(`load_cab_channels`), so IR A left and IR B right works today as one
+two-channel file.
 
-- IR A on the left, IR B on the right: a stereo cab almost for free.
+- Two files per path, so a pair needs no editing outside RigWerk.
 - A blend mode: two IRs mixed, with a small time or polarity offset
   between them.
 
@@ -32,15 +32,13 @@ separate left and right taps.
 A second guitar from one take: a copy a few to a few tens of ms late,
 with the delay and the pitch drifting slowly and independently, panned
 against the original.  Two or three voices, each with its own small
-offset, sound like separate takes instead of a chorus.  It sits after the
-amp and the cab, so it also gives a mono NAM path a real stereo image.
-It adds no latency: the copies are only ever late.
+offset, sound like separate takes instead of a chorus.  It adds no
+latency: the copies are only ever late.
 
-## NAM at other rates
-
-A capture at a rate other than the output's does not install.  Run the
-NAM group at the capture's rate, with a resampler around it.  That adds
-latency, which goes into path alignment like a plugin's.
+It needs a stage after the cab, which does not exist: plugins run between
+NAM Pre and NAM Post, and a NAM Post block sends `(L + R) / 2` to both
+channels, so a doubler plugin ahead of one is summed back to mono.  After
+the cab it gives a mono NAM path a real stereo image.
 
 ## Correction and delay per output
 
@@ -70,15 +68,8 @@ Next to the tuner and the metronome:
 
 - A looper after the master that follows the metronome tempo.
 - A backing-track player, mixed like the click (not part of the path
-  mix), with a loop section.
-
-## A slow continuous level
-
-An automatic level that keeps riding an output in the background, in case
-a set-once Learn is ever not enough.  It was dropped because in a live rig
-a controller can only follow the player's dynamics: it fights faders,
-lifts noise and pauses, and makes a verse and a chorus arrive at the same
-level.  Learn and Match paths cover the static changes instead.
+  mix), with a loop section.  It reads its file the way the reamp file
+  input above would.
 
 ## Loudness-matched A/B
 
@@ -87,16 +78,23 @@ does not win by default.  Each state is a copy of the path's settings,
 including its effects and NAM blocks, and the switch waits for the path
 gain to reach zero or crossfades, so it does not click.  The comparison
 can build on the path match: each state keeps a trim learned from its own
-reading.  The routing and the device maps stay outside the A/B; this
+reading, which takes a match per state instead of one per path.  A
+session is not this A/B: it also switches the devices.  The routing and the device maps stay outside the A/B; this
 compares a sound, not where it plays.
 
 ## Plugin sidechain inputs
 
-A plugin bus beyond the main stereo pair gets silence
-(`audio/clap/ports.rs`).  Feeding it the dry input or another path would
-make ducking and keyed effects work.
+A plugin bus beyond the main stereo pair gets silence in CLAP
+(`audio/clap/ports.rs`) and LV2 (`audio/lv2/ports.rs`); VST3 has no
+handling for extra buses.  Feeding one the dry input or another path
+would make ducking and keyed effects work.  The gate's `GateKey::Input`
+already keeps a dry key delayed by the chain latency to reuse.
 
 ## Probably not
 
-A built-in reverb, delay or modulation.  Plugins cover them well, and
-an effects return makes one instance serve every path.
+- A built-in reverb, delay or modulation.  Plugins cover them well, and
+  an effects return makes one instance serve every path.
+- A slow continuous level that keeps riding an output.  In a live rig it
+  can only follow the player's dynamics: it fights faders, lifts noise and
+  pauses, and makes a verse and a chorus arrive at the same level.  Learn
+  and Match paths cover the static changes.
