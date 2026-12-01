@@ -1,9 +1,9 @@
 //! No model is dropped by the stage, and no command is lost or spun on.
 
 use super::{
-    can_oversample, estimate_load, measure_load, prepare_nam_json, prepare_nam_json_at,
-    slim_submodel, NamBlockControls, NamFile, NamPosition, NamStack, NamStage, OversampleFilters,
-    PreparedNam,
+    can_oversample, estimate_load, measure_load, nam_kind, prepare_nam_json, prepare_nam_json_at,
+    slim_submodel, NamBlockControls, NamFile, NamKind, NamPosition, NamStack, NamStage,
+    OversampleFilters, PreparedNam,
 };
 use crate::audio::path::PathControls;
 
@@ -782,11 +782,11 @@ fn a_slow_tail_sets_the_measured_peak() {
 
 #[test]
 fn the_estimate_follows_the_rate_and_not_the_buffer() {
-    let at_48k = estimate_load("WaveNet", 48_000.0).share();
-    let at_96k = estimate_load("WaveNet", 96_000.0).share();
+    let at_48k = estimate_load(Some(NamKind::Standard), 48_000.0).share();
+    let at_96k = estimate_load(Some(NamKind::Standard), 96_000.0).share();
     assert!((at_48k - 0.05).abs() < 1.0e-6);
     assert!((at_96k - 0.10).abs() < 1.0e-6);
-    assert!(estimate_load("LSTM", 48_000.0).share() < at_48k);
+    assert!(estimate_load(Some(NamKind::Lstm), 48_000.0).share() < at_48k);
 }
 
 #[test]
@@ -1610,4 +1610,50 @@ fn bypassing_the_last_capture_ramps_normalization_to_the_one_before() {
         after[0],
         ended
     );
+}
+
+/// A trainer preset's config with no weights: only the shape is read.
+fn preset(channels: usize, head: &[usize], tail: &[usize]) -> nam_rs::NamModel {
+    let array = |input: usize, channels: usize, head_size: usize, dilations: &[usize]| {
+        format!(
+            r#"{{ "input_size": {input}, "condition_size": 1, "channels": {channels},
+                "head_size": {head_size}, "kernel_size": 3, "dilations": {dilations:?},
+                "activation": "Tanh", "gated": false, "head_bias": false }}"#
+        )
+    };
+    let json = format!(
+        r#"{{ "version": "0.5.4", "architecture": "WaveNet",
+            "config": {{ "layers": [{}, {}], "head": null, "head_scale": 0.02 }},
+            "weights": [] }}"#,
+        array(1, channels, channels / 2, head),
+        array(channels, channels / 2, 1, tail),
+    );
+    nam_rs::NamModel::from_json_str(&json).expect("the preset parses")
+}
+
+#[test]
+fn the_kind_names_the_trainer_presets_a2_and_lstm() {
+    let full: Vec<usize> = (0..10).map(|bit| 1 << bit).collect();
+    let short: Vec<usize> = (0..7).map(|bit| 1 << bit).collect();
+    let long: Vec<usize> = (7..10).chain(0..10).map(|bit| 1 << bit).collect();
+    assert_eq!(nam_kind(&preset(16, &full, &full)), NamKind::Standard);
+    assert_eq!(nam_kind(&preset(12, &short, &long)), NamKind::Lite);
+    assert_eq!(nam_kind(&preset(8, &short, &long)), NamKind::Feather);
+    assert_eq!(nam_kind(&preset(4, &short, &long)), NamKind::Nano);
+    assert_eq!(nam_kind(&preset(16, &short, &long)), NamKind::A1);
+
+    let tiny = nam_rs::NamModel::from_json_str(TINY).expect("the docs model parses");
+    assert_eq!(nam_kind(&tiny), NamKind::A1, "an A1 no preset made");
+    let nested = nam_rs::NamModel::from_json_str(TINY_NESTED).expect("the nested model parses");
+    assert_eq!(nam_kind(&nested), NamKind::A2, "condition_dsp is A2");
+
+    let mut bottleneck = preset(16, &full, &full);
+    let nam_rs::ModelConfig::WaveNet(config) = &mut bottleneck.config else {
+        panic!("a WaveNet stays one");
+    };
+    config.layers[0].bottleneck = 8;
+    assert_eq!(nam_kind(&bottleneck), NamKind::A2, "a bottleneck is A2");
+
+    let lstm = nam_rs::NamModel::from_json_str(LSTM).expect("the lstm parses");
+    assert_eq!(nam_kind(&lstm), NamKind::Lstm);
 }
