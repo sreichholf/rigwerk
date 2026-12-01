@@ -126,11 +126,9 @@ pub use output_map::{
     LOUDNESS_TARGET_MAX_LUFS, LOUDNESS_TARGET_MIN_LUFS, LOUDNESS_TRIM_MAX_DB, MAX_EXTRA_OUTPUTS,
     MAX_OUTPUT_CHANNELS, VIRTUAL_OUTPUT_ID, VIRTUAL_OUTPUT_NAME,
 };
+pub(crate) use path::sanitize_path_pan;
 pub(crate) use path::PathState;
 pub(crate) use path::{pan_gains, path_level_gain};
-// The mixer strip's pan control will use it outside the tests.
-#[cfg(test)]
-pub(crate) use path::sanitize_path_pan;
 pub use path::{
     sanitize_path_level, sanitize_path_match, sanitize_send, DspTime, LockStats, PathFeed, PathMix,
     PluginLockReport, MAX_PATHS, PATH_LEVEL_MAX_DB, PATH_LEVEL_MIN_DB, PATH_MATCH_MAX_DB,

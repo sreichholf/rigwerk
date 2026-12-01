@@ -8,6 +8,7 @@ mod db;
 mod dot;
 mod fader;
 mod meter;
+mod pan;
 mod popover;
 mod segmented;
 mod slider;
@@ -23,6 +24,7 @@ pub(crate) use db::format_db;
 pub(crate) use dot::path_dot;
 pub(crate) use fader::{fader, fader_height, FaderRange};
 pub(crate) use meter::{horizontal_meter, vertical_meter, MeterChannel};
+pub(crate) use pan::{format_pan, pan_slider};
 pub(crate) use popover::popover;
 pub(crate) use segmented::{segmented, segmented_hinted, segmented_with_tips};
 

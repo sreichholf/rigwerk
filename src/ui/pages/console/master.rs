@@ -46,6 +46,7 @@ impl RigWerkApp {
                 show_scale: true,
                 mute: Some(self.mute),
                 solo: None,
+                pan: None,
                 dim: self.mute,
                 trim_line: None,
             },

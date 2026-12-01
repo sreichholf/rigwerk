@@ -285,3 +285,13 @@ fn two_nam_blocks_at_the_design_size_leave_the_latency_slot() {
         "Post EQ ends at {post_bottom}, fader at {fader_top}"
     );
 }
+
+#[test]
+fn each_path_strip_has_a_pan() {
+    let mut app = blank_app();
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    assert_eq!(node_named(&tree, "Main pan").value(), Some("C"));
+    app.set_path_pan(0, -0.4);
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    assert_eq!(node_named(&tree, "Main pan").value(), Some("L40"));
+}

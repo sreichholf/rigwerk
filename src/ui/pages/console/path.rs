@@ -122,12 +122,16 @@ impl RigWerkApp {
                 mute: Some(path.mix.mute),
                 // A return is solo-safe and has no solo.
                 solo: (!path.mix.is_return()).then_some(path.mix.solo),
+                pan: Some(path.mix.pan),
                 dim: !Self::mix_audible(&path.mix, any_solo),
                 trim_line: match_line.as_deref(),
             },
         );
         if let Some(level) = events.level {
             self.set_path_level(slot, level);
+        }
+        if let Some(pan) = events.pan {
+            self.set_path_pan(slot, pan);
         }
         if events.mute {
             self.set_path_mute(slot, !path.mix.mute);

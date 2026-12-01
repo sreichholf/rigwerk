@@ -99,6 +99,7 @@ impl RigWerkApp {
                 show_scale: !mini,
                 mute: Some(row.settings.mute),
                 solo: None,
+                pan: None,
                 dim: row.settings.mute,
                 trim_line: trim_line.as_deref(),
             },

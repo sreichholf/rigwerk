@@ -11,8 +11,8 @@ use crate::audio::{PathFeed, PATH_LEVEL_MAX_DB, PATH_LEVEL_MIN_DB, SEND_OFF_DB};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole, PATH_COLOUR_NAMES};
 use crate::ui::widgets::{
-    chip, format_db, heading, level_row, row_info, segmented, styled_slider, SliderStyle,
-    TextField, ROW_H, VALUE_W,
+    chip, format_db, format_pan, heading, level_row, pan_slider, row_info, segmented,
+    styled_slider, SliderStyle, TextField, ROW_H, VALUE_W,
 };
 
 use crate::ui::widgets::OutlineButton;
@@ -27,6 +27,7 @@ impl RigWerkApp {
         let colours = palette(ui.ctx());
         let colour = colours.path[path.colour as usize % colours.path.len()];
         let mut level = path.mix.level_db;
+        let mut pan = path.mix.pan;
         let mut match_db = path.mix.match_db;
         let mut enabled = path.mix.output_enabled;
         let mut routes = path.mix.routes;
@@ -196,6 +197,27 @@ impl RigWerkApp {
                         "This path's level, before the master",
                         colours,
                     );
+                    ui.add_space(8.0);
+                    heading(ui, "Pan", colours);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let width = (ui.available_width() - VALUE_W - 8.0).max(80.0);
+                        if pan_slider(ui, &mut pan, width, colour, "Pan").changed() {
+                            self.set_path_pan(slot, pan);
+                        }
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(VALUE_W, ROW_H),
+                            Layout::right_to_left(Align::Center),
+                            |ui| {
+                                ui.set_width(VALUE_W);
+                                ui.label(
+                                    RichText::new(format_pan(pan))
+                                        .font(font(Face::Mono, TypeRole::Secondary))
+                                        .color(colours.text),
+                                );
+                            },
+                        );
+                    });
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
