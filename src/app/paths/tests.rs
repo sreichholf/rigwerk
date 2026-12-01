@@ -893,3 +893,69 @@ fn the_double_counts_as_a_stage_except_on_a_return() {
     app.path_mut().mix.feed = PathFeed::Sends;
     assert_eq!(app.path_infos()[0].stages, 0, "a return never runs it");
 }
+
+#[test]
+fn duplicate_as_double_spreads_a_centred_path_and_mirrors_a_panned_one() {
+    use crate::audio::{DoubleSettings, PathFeed};
+    let mut app = blank_app();
+    app.set_path_level(0, -4.0);
+    app.push_paths_to_engine();
+    let copy = app.duplicate_as_double(0).expect("a free slot");
+    assert_eq!(app.selected_path, copy);
+    let source = app.paths[0].clone().unwrap();
+    let doubled = app.paths[copy].clone().unwrap();
+    assert_eq!((source.mix.pan, doubled.mix.pan), (-0.8, 0.8));
+    assert!(!doubled.mix.mute, "the double plays at once");
+    assert!(!doubled.mix.solo, "nothing is soloed");
+    assert_eq!(doubled.mix.level_db, -4.0);
+    assert!(!source.mix.double.enabled);
+    assert_eq!(
+        doubled.mix.double,
+        DoubleSettings {
+            enabled: true,
+            ..DoubleSettings::default()
+        }
+    );
+    let engine = app.engine.shared.path(copy).mix();
+    assert_eq!((engine.pan, engine.mute), (0.8, false));
+    assert!(engine.double.enabled);
+    assert_eq!(app.engine.shared.path(0).pan(), -0.8);
+    assert_eq!(
+        app.log.last().unwrap().text,
+        format!("Doubled Main as {}.", doubled.name)
+    );
+    // A panned source keeps its pan; the copy mirrors it.
+    app.set_path_pan(0, 0.3);
+    let again = app.duplicate_as_double(0).expect("a free slot");
+    assert_eq!(app.paths[0].as_ref().unwrap().mix.pan, 0.3);
+    assert_eq!(app.paths[again].as_ref().unwrap().mix.pan, -0.3);
+    // A return never runs the stage, so it has no double.
+    let fx = app.add_return().expect("a free slot");
+    assert_eq!(app.paths[fx].as_ref().unwrap().mix.feed, PathFeed::Sends);
+    let count = app.path_count();
+    assert_eq!(app.duplicate_as_double(fx), None);
+    assert_eq!(app.path_count(), count);
+
+    assert!(app.remove_path(fx));
+    assert!(app.remove_path(again));
+    assert!(app.remove_path(copy));
+    // No bridge is running, so the fade ends here and the slot is free.
+    app.engine.service_plugins();
+    app.set_path_solo(0, true);
+    let soloed = app.duplicate_as_double(0).expect("a free slot");
+    let doubled = app.paths[soloed].as_ref().unwrap();
+    assert!(doubled.mix.solo, "a soloed source is heard");
+    assert!(!doubled.mix.mute);
+    let engine = app.engine.shared.path(soloed).mix();
+    assert_eq!((engine.solo, engine.mute), (true, false));
+    app.set_path_solo(0, false);
+    let other = app.duplicate_as_double(0).expect("a free slot");
+    let doubled = app.paths[other].as_ref().unwrap();
+    assert!(doubled.mix.solo, "a solo elsewhere solos the copy");
+    assert!(!doubled.mix.mute);
+    app.set_path_solo(soloed, false);
+    app.set_path_solo(other, false);
+    let quiet = app.duplicate_as_double(0).expect("a free slot");
+    assert!(!app.paths[quiet].as_ref().unwrap().mix.solo);
+    assert!(!app.engine.shared.path(quiet).mix().solo);
+}

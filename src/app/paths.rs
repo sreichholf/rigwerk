@@ -735,6 +735,70 @@ impl RigWerkApp {
     /// and its map, level and polarity on every device.  Selects it.
     /// Returns its slot.
     pub(crate) fn duplicate_path(&mut self, source: usize) -> Option<usize> {
+        let slot = self.copy_path(source)?;
+        let names = self.path_names(source, slot);
+        self.push_log(
+            format!("Duplicated {} as {}, muted.", names.0, names.1),
+            LogTone::Teal,
+        );
+        Some(slot)
+    }
+
+    /// A copy of input path `source` that plays as its double: the Double
+    /// stage on at its defaults, unmuted, and the two panned apart.  A
+    /// centred source goes left and the copy right; a panned one keeps its
+    /// pan and the copy takes the mirror.  The console's menu is what will
+    /// call it.
+    #[cfg(test)]
+    pub(crate) fn duplicate_as_double(&mut self, source: usize) -> Option<usize> {
+        /// Wide, but not hard-panned: each side still reaches the other.
+        const SPREAD: f32 = 0.8;
+        let mix = self.paths.get(source)?.as_ref()?.mix;
+        if mix.is_return() {
+            return None;
+        }
+        let pan = mix.pan;
+        let slot = self.copy_path(source)?;
+        let (source_pan, copy_pan) = if pan == 0.0 {
+            (-SPREAD, SPREAD)
+        } else {
+            (pan, -pan)
+        };
+        self.set_path_pan(source, source_pan);
+        self.set_path_pan(slot, copy_pan);
+        self.set_path_mute(slot, false);
+        // `copy_path` clears solo.  While any path is soloed the copy
+        // would stay silent.
+        if self.any_solo() {
+            self.set_path_solo(slot, true);
+        }
+        if let Some(copy) = self.paths[slot].as_mut() {
+            copy.mix.double = crate::audio::DoubleSettings {
+                enabled: true,
+                ..crate::audio::DoubleSettings::default()
+            };
+        }
+        self.push_paths_to_engine();
+        let names = self.path_names(source, slot);
+        self.push_log(
+            format!("Doubled {} as {}.", names.0, names.1),
+            LogTone::Teal,
+        );
+        Some(slot)
+    }
+
+    fn path_names(&self, first: usize, second: usize) -> (String, String) {
+        let name = |slot: usize| {
+            self.paths[slot]
+                .as_ref()
+                .map(|path| path.name.clone())
+                .unwrap_or_default()
+        };
+        (name(first), name(second))
+    }
+
+    /// [`Self::duplicate_path`] without the log line.
+    fn copy_path(&mut self, source: usize) -> Option<usize> {
         let original = self.paths.get(source)?.clone()?;
         if let Some(key) = self.plugin_gui.as_ref().map(|gui| gui.key) {
             if key.path == source {
@@ -774,14 +838,6 @@ impl RigWerkApp {
         }
         self.push_devices_to_engine();
         self.select_path(slot);
-        self.push_log(
-            format!(
-                "Duplicated {} as {}, muted.",
-                original.name,
-                self.path().name
-            ),
-            LogTone::Teal,
-        );
         Some(slot)
     }
 
