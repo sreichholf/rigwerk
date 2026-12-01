@@ -43,7 +43,7 @@ libloading = "0.8"
 # sound-card add/remove and poll() for the fds a CLAP plugin registers; no
 # libudev.
 libc = "0.2"
-nam-rs = "0.4.1"
+nam-rs = "0.5"
 # WAV reader for cabinet impulse responses.  The UI thread is the only
 # caller; the audio callback never opens a file.
 hound = "3.5.1"

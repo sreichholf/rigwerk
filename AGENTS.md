@@ -182,7 +182,7 @@ its tests there, writes the output to `<dir>/reference` and then runs the
 new test against it.  Without `RIGWERK_NAM_REFERENCE` the test passes
 without doing anything; with it set, a missing file fails.
 `RIGWERK_NAM_CAPTURE=<file.nam>` adds a 48 kHz capture of your own.  The
-difference must be at most 2e-5: nam-rs 0.4.1's vectorized `tanh`
+difference must be at most 2e-5: nam-rs's vectorized `tanh`
 moves a standard WaveNet capture by up to 1.2e-5 when it is driven near
 0 dBFS (4.3e-6 on the test's signal), the synthetic one by 2e-7 and the
 ReLU one not at all.  The bypass case skips the fades, which went from
@@ -193,6 +193,20 @@ the same name in every tree.
 ```bash
 CARGO_TARGET_DIR=$PWD/target scripts/nam-null-test.sh .nam-null
 ```
+
+### nam-rs
+
+`nam-rs` comes from crates.io; `Cargo.toml` builds it at opt-level 3 in
+every profile, where its conv tiles vectorise.  RigWerk's speedups to it
+went upstream in 0.4.1, and 0.5.0 added the LSTM kernel, so there is no
+local copy: bump the version and run `cargo update -p nam-rs`.  Its own
+checks (rustfmt, clippy, the NAM Core parity fixtures, real-time safety)
+run in its repository, not here.
+
+From 0.5.0 its public enums and config structs are `#[non_exhaustive]`, so
+every match in `audio/nam.rs` ends in a wildcard arm.  A new architecture
+needs a decision in `can_oversample` and `double_dilations`, and a new
+`Error` variant a line in `short_error`.
 
 ## When a test fails
 
