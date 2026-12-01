@@ -225,5 +225,16 @@ impl RigWerkApp {
     }
 }
 
+/// A path sheet's edge is its path's colour.
+pub(crate) fn sheet_top_stroke(
+    path_colour: Option<egui::Color32>,
+    line: egui::Color32,
+) -> egui::Stroke {
+    match path_colour {
+        Some(colour) => egui::Stroke::new(2.0, colour),
+        None => egui::Stroke::new(1.0, line),
+    }
+}
+
 #[cfg(test)]
 mod tests;

@@ -19,6 +19,8 @@ const WIRE: f32 = 18.0;
 const ROW_GAP: f32 = 16.0;
 const HEADER: f32 = 40.0;
 const PAD: f32 = 8.0;
+/// Room above the pedals for the *Amp* / *Effects* tags on a one-tier row.
+const TAG_PAD: f32 = 20.0;
 /// Between the upper pedals and the lower well.
 const TIER_GAP: f32 = 16.0;
 /// Quarter-circle on an orthogonal corner.
@@ -28,6 +30,15 @@ const HOP_R: f32 = 5.0;
 const SHORT_RUN: f32 = 16.0;
 /// One lane per path, starting just outside the path cards.
 const LANE: f32 = 16.0;
+/// The master's bus runs in this margin inside the output column.
+const MASTER_BUS_INSET: f32 = 10.0;
+/// Cables fan out where they meet a shared terminal.
+const INPUT_FAN: f32 = 8.0;
+const MASTER_FAN: f32 = 10.0;
+/// A jack's vertical drop moves this far into the gap first.
+const CLEARANCE: f32 = 10.0;
+/// The well's inlet sits inside its left edge, clear of the first pedal.
+pub(super) const WELL_EDGE: f32 = 4.0;
 
 /// What the layout needs. Rects and stage lists, not a live app.
 pub(crate) struct Input {
@@ -53,6 +64,9 @@ pub(crate) struct PathInput {
     /// Current meter level, 0–1. The painter turns it into cable alpha.
     pub level: f32,
     pub colour: u8,
+    /// Lower-well offset in points.  The layout clamps it to
+    /// [`PathRow::middle_scroll_max`].
+    pub(crate) middle_scroll: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,10 +77,16 @@ pub(crate) enum Tier {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Band {
+pub(crate) enum Band {
     Front,
     Middle,
     Back,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PedalKind {
+    Stage(ChainStage),
+    AddEffect,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,12 +98,14 @@ pub(crate) enum Side {
 /// A point a stroke may start or end on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Port {
-    Input(usize),
+    /// Channel, then the path it feeds.
+    Input(usize, usize),
     Inlet(usize),
     Outlet(usize),
     MiddleIn(usize),
     MiddleOut(usize),
-    MasterIn,
+    /// One socket per path on the master's left edge.
+    MasterIn(usize),
     MasterOut,
     Output(usize),
     /// The master bus at one output's inlet y.
@@ -93,22 +115,61 @@ pub(crate) enum Port {
 
 pub(crate) struct Pedal {
     pub rect: Rect,
-    band: Band,
+    pub(crate) kind: PedalKind,
+    pub(crate) band: Band,
 }
 
 pub(crate) struct PathRow {
     pub rect: Rect,
     pub tier: Tier,
     pub pedals: Vec<Pedal>,
+    /// Unshifted overflow of the middle band, kept because the scroll moves
+    /// the pedal rects it was measured from.
+    middle_scroll_max: f32,
+    /// The scroll the layout applied, after clamping.
+    shift: f32,
+    /// The back pedals sit in the lower well because the upper tier is too
+    /// narrow for both ends.
+    back_in_well: bool,
+}
+
+impl PathRow {
+    pub(crate) fn header(&self) -> Rect {
+        Rect::from_min_max(
+            self.rect.min,
+            pos2(self.rect.right(), self.rect.top() + HEADER),
+        )
+    }
+
+    pub(crate) fn middle_well(&self) -> Option<Rect> {
+        (self.tier == Tier::Two).then(|| {
+            let top = lower_top(self.rect);
+            Rect::from_min_max(
+                pos2(self.rect.left(), top),
+                pos2(self.rect.right(), top + PEDAL_H),
+            )
+        })
+    }
+
+    /// Zero when the middle band fits the well, else its overflow at scroll 0.
+    pub(crate) fn middle_scroll_max(&self) -> f32 {
+        self.middle_scroll_max
+    }
+
+    pub(crate) fn back_in_well(&self) -> bool {
+        self.back_in_well
+    }
 }
 
 pub(crate) struct Ports {
-    pub inputs: Vec<Pos2>,
+    /// `[channel][path]`, fanned around the channel's centre.
+    pub inputs: Vec<Vec<Pos2>>,
     pub inlets: Vec<Pos2>,
     pub outlets: Vec<Pos2>,
     pub middle_in: Vec<Option<Pos2>>,
     pub middle_out: Vec<Option<Pos2>>,
-    pub master_in: Pos2,
+    /// One socket per path, fanned around the master's centre.
+    pub master_in: Vec<Pos2>,
     pub master_out: Pos2,
     pub outputs: Vec<Pos2>,
     pub bus: Vec<Pos2>,
@@ -119,12 +180,12 @@ pub(crate) struct Ports {
 impl Ports {
     pub(crate) fn resolve(&self, port: Port) -> Pos2 {
         match port {
-            Port::Input(index) => self.inputs[index],
+            Port::Input(channel, path) => self.inputs[channel][path],
             Port::Inlet(index) => self.inlets[index],
             Port::Outlet(index) => self.outlets[index],
             Port::MiddleIn(index) => self.middle_in[index].unwrap_or(Pos2::ZERO),
             Port::MiddleOut(index) => self.middle_out[index].unwrap_or(Pos2::ZERO),
-            Port::MasterIn => self.master_in,
+            Port::MasterIn(path) => self.master_in[path],
             Port::MasterOut => self.master_out,
             Port::Output(index) => self.outputs[index],
             Port::Bus(index) => self.bus[index],
@@ -230,20 +291,34 @@ fn one_tier_width(front: usize, middle: usize, back: usize) -> f32 {
     width + LEAD
 }
 
+/// Both ends fit side by side on the upper tier, with a wire between.
+fn upper_fits(front: usize, back: usize, width: f32) -> bool {
+    let gap = if front > 0 && back > 0 { WIRE } else { 0.0 };
+    LEAD * 2.0 + group_width(front) + gap + group_width(back) <= width + 0.5
+}
+
 fn row_height(tier: Tier) -> f32 {
     match tier {
         Tier::Collapsed => HEADER,
-        Tier::One => HEADER + PAD + PEDAL_H + PAD,
+        Tier::One => HEADER + TAG_PAD + PEDAL_H + PAD,
         Tier::Two => HEADER + PAD + PEDAL_H + TIER_GAP + PEDAL_H + PAD,
     }
 }
 
-fn upper_top(rect: Rect) -> f32 {
-    rect.top() + HEADER + PAD
+fn tag_pad(tier: Tier) -> f32 {
+    if tier == Tier::One {
+        TAG_PAD
+    } else {
+        PAD
+    }
+}
+
+fn upper_top(rect: Rect, tier: Tier) -> f32 {
+    rect.top() + HEADER + tag_pad(tier)
 }
 
 fn lower_top(rect: Rect) -> f32 {
-    upper_top(rect) + PEDAL_H + TIER_GAP
+    upper_top(rect, Tier::Two) + PEDAL_H + TIER_GAP
 }
 
 fn jack_y(top: f32) -> f32 {
@@ -251,60 +326,94 @@ fn jack_y(top: f32) -> f32 {
 }
 
 fn channel_y(rect: Rect) -> f32 {
-    upper_top(rect) + PEDAL_H + TIER_GAP * 0.5
+    upper_top(rect, Tier::Two) + PEDAL_H + TIER_GAP * 0.5
 }
 
-fn pedal(x: f32, top: f32, band: Band) -> Pedal {
+fn pedal(x: f32, top: f32, kind: PedalKind, band: Band) -> Pedal {
     Pedal {
         rect: Rect::from_min_size(pos2(x, top), Vec2::new(PEDAL_W, PEDAL_H)),
+        kind,
         band,
     }
 }
 
-fn place_band(out: &mut Vec<Pedal>, x: &mut f32, top: f32, count: usize, band: Band) {
-    for index in 0..count {
+fn stage_kinds(stages: &[ChainStage]) -> Vec<PedalKind> {
+    stages.iter().copied().map(PedalKind::Stage).collect()
+}
+
+fn place_band(out: &mut Vec<Pedal>, x: &mut f32, top: f32, kinds: &[PedalKind], band: Band) {
+    for (index, kind) in kinds.iter().enumerate() {
         if index > 0 {
             *x += WIRE;
         }
-        out.push(pedal(*x, top, band));
+        out.push(pedal(*x, top, *kind, band));
         *x += PEDAL_W;
     }
 }
 
-fn place_row(rect: Rect, groups: &Groups, tier: Tier) -> Vec<Pedal> {
-    if tier == Tier::Collapsed {
+fn place_row(row: &PathRow, groups: &Groups) -> Vec<Pedal> {
+    if row.tier == Tier::Collapsed {
         return Vec::new();
     }
+    let rect = row.rect;
     let mut pedals = Vec::new();
-    let upper = upper_top(rect);
-    let front = groups.front.len();
-    let middle = groups.middle.len() + 1;
-    let back = groups.back.len();
-    if tier == Tier::One {
+    let upper = row.header().bottom() + tag_pad(row.tier);
+    let front = stage_kinds(&groups.front);
+    let mut middle = stage_kinds(&groups.middle);
+    middle.push(PedalKind::AddEffect);
+    let back = stage_kinds(&groups.back);
+    if row.tier == Tier::One {
         let mut x = rect.left() + LEAD;
-        place_band(&mut pedals, &mut x, upper, front, Band::Front);
-        if middle > 0 {
-            if front > 0 {
-                x += WIRE;
-            }
-            place_band(&mut pedals, &mut x, upper, middle, Band::Middle);
+        place_band(&mut pedals, &mut x, upper, &front, Band::Front);
+        if !front.is_empty() {
+            x += WIRE;
         }
-        if back > 0 {
-            x = rect.right() - LEAD - group_width(back);
-            place_band(&mut pedals, &mut x, upper, back, Band::Back);
+        place_band(&mut pedals, &mut x, upper, &middle, Band::Middle);
+        if !back.is_empty() {
+            x = rect.right() - LEAD - group_width(back.len());
+            place_band(&mut pedals, &mut x, upper, &back, Band::Back);
         }
         return pedals;
     }
     let mut x = rect.left() + LEAD;
-    place_band(&mut pedals, &mut x, upper, front, Band::Front);
-    if back > 0 {
-        x = rect.right() - LEAD - group_width(back);
-        place_band(&mut pedals, &mut x, upper, back, Band::Back);
+    place_band(&mut pedals, &mut x, upper, &front, Band::Front);
+    if !row.back_in_well && !back.is_empty() {
+        x = rect.right() - LEAD - group_width(back.len());
+        place_band(&mut pedals, &mut x, upper, &back, Band::Back);
     }
     let lower = lower_top(rect);
     let mut x = rect.left() + LEAD;
-    place_band(&mut pedals, &mut x, lower, middle, Band::Middle);
+    place_band(&mut pedals, &mut x, lower, &middle, Band::Middle);
+    if row.back_in_well && !back.is_empty() {
+        x += WIRE;
+        place_band(&mut pedals, &mut x, lower, &back, Band::Back);
+    }
     pedals
+}
+
+/// The last well pedal's right edge is the unshifted stop.
+fn middle_overflow(rect: Rect, pedals: &[Pedal], back_in_well: bool) -> f32 {
+    let Some(last) = pedals
+        .iter()
+        .filter(|pedal| pedal.band == Band::Middle || (back_in_well && pedal.band == Band::Back))
+        .max_by(|left, right| left.rect.left().total_cmp(&right.rect.left()))
+    else {
+        return 0.0;
+    };
+    (last.rect.right() - (rect.right() - LEAD)).max(0.0)
+}
+
+/// The upper tier and the well ports stay put.
+fn scroll_middle(pedals: &mut [Pedal], shift: f32, back_in_well: bool) {
+    if shift <= 0.0 {
+        return;
+    }
+    for pedal in pedals
+        .iter_mut()
+        .filter(|pedal| pedal.band == Band::Middle || (back_in_well && pedal.band == Band::Back))
+    {
+        pedal.rect = pedal.rect.translate(Vec2::new(-shift, 0.0));
+    }
 }
 
 fn jack_pair(pedal: &Pedal) -> (Pos2, Pos2) {
@@ -815,12 +924,20 @@ fn wire_jacks(
 
 /// The elbow is fixed on the well's right edge.  A jack already past
 /// that edge belongs to the scroll and is not drawn back to it.
-fn reach_middle_out(strokes: &mut Vec<Stroke>, row_index: usize, row: &PathRow, path: &PathInput) {
-    let indexes = sorted_indexes(row, Some(Band::Middle));
-    let Some(&first) = indexes.first() else {
+fn reach_middle_out(
+    strokes: &mut Vec<Stroke>,
+    row_index: usize,
+    row: &PathRow,
+    ports: &Ports,
+    path: &PathInput,
+) {
+    let Some(edge) = ports.middle_out[row_index] else {
         return;
     };
-    let edge = pos2(row.rect.right() - LEAD, jack_pair(&row.pedals[first]).0.y);
+    let indexes = sorted_indexes(row, Some(Band::Middle));
+    if indexes.is_empty() {
+        return;
+    }
     let mut ended = false;
     for pair in indexes.windows(2) {
         let from = jack_pair(&row.pedals[pair[0]]).1;
@@ -859,10 +976,29 @@ fn reach_middle_out(strokes: &mut Vec<Stroke>, row_index: usize, row: &PathRow, 
             Port::MiddleOut(row_index),
             path,
         );
+    } else if let Some(&visible) = indexes
+        .iter()
+        .rev()
+        .find(|&&index| jack_pair(&row.pedals[index]).1.x <= edge.x + 0.5)
+    {
+        // The edge cuts through a pedal; the run still ends on the socket.
+        push_run(
+            strokes,
+            vec![jack_pair(&row.pedals[visible]).1, edge],
+            Port::Jack(row_index, visible, Side::Right),
+            Port::MiddleOut(row_index),
+            path,
+        );
     }
 }
 
-fn internal_strokes(row_index: usize, row: &PathRow, path: &PathInput, strokes: &mut Vec<Stroke>) {
+fn internal_strokes(
+    row_index: usize,
+    row: &PathRow,
+    path: &PathInput,
+    ports: &Ports,
+    strokes: &mut Vec<Stroke>,
+) {
     if row.tier == Tier::Collapsed {
         return;
     }
@@ -878,14 +1014,30 @@ fn internal_strokes(row_index: usize, row: &PathRow, path: &PathInput, strokes: 
             &sorted_indexes(row, Some(Band::Front)),
             path,
         );
-        wire_jacks(
-            strokes,
-            row_index,
-            row,
-            &sorted_indexes(row, Some(Band::Back)),
-            path,
-        );
-        reach_middle_out(strokes, row_index, row, path);
+        if row.back_in_well {
+            let well: Vec<usize> = {
+                let mut indexes: Vec<usize> = (0..row.pedals.len())
+                    .filter(|&index| matches!(row.pedals[index].band, Band::Middle | Band::Back))
+                    .collect();
+                indexes.sort_by(|&left, &right| {
+                    row.pedals[left]
+                        .rect
+                        .left()
+                        .total_cmp(&row.pedals[right].rect.left())
+                });
+                indexes
+            };
+            wire_jacks(strokes, row_index, row, &well, path);
+        } else {
+            wire_jacks(
+                strokes,
+                row_index,
+                row,
+                &sorted_indexes(row, Some(Band::Back)),
+                path,
+            );
+            reach_middle_out(strokes, row_index, row, ports, path);
+        }
     }
     let inlet = Port::Inlet(row_index);
     let outlet = Port::Outlet(row_index);
@@ -927,18 +1079,19 @@ fn internal_strokes(row_index: usize, row: &PathRow, path: &PathInput, strokes: 
     if row.tier != Tier::Two {
         return;
     }
-    let Some(middle_in) =
-        index_of(&row.pedals, Band::Middle, false).map(|index| jack_pair(&row.pedals[index]).0)
+    let (Some(middle_in), Some(middle_out)) =
+        (ports.middle_in[row_index], ports.middle_out[row_index])
     else {
         return;
     };
-    let middle_out = pos2(row.rect.right() - LEAD, middle_in.y);
     let y = channel_y(row.rect);
     if let Some(index) = index_of(&row.pedals, Band::Front, true) {
         let from = jack_pair(&row.pedals[index]).1;
+        let clear = pos2(from.x + CLEARANCE, from.y);
         let full = round_corners(dedup(vec![
             from,
-            pos2(from.x, y),
+            clear,
+            pos2(clear.x, y),
             pos2(middle_in.x, y),
             middle_in,
         ]));
@@ -950,12 +1103,26 @@ fn internal_strokes(row_index: usize, row: &PathRow, path: &PathInput, strokes: 
             path,
         );
     }
-    if let Some(index) = index_of(&row.pedals, Band::Back, false) {
+    if let Some(index) = index_of(&row.pedals, Band::Middle, false) {
+        let jack = jack_pair(&row.pedals[index]).0;
+        if jack.x > middle_in.x + 0.5 {
+            push_run(
+                strokes,
+                vec![middle_in, jack],
+                Port::MiddleIn(row_index),
+                Port::Jack(row_index, index, Side::Left),
+                path,
+            );
+        }
+    }
+    if let Some(index) = index_of(&row.pedals, Band::Back, false).filter(|_| !row.back_in_well) {
         let to = jack_pair(&row.pedals[index]).0;
+        let inner = pos2(to.x - CLEARANCE, y);
         let full = round_corners(dedup(vec![
             middle_out,
             pos2(middle_out.x, y),
-            pos2(to.x, y),
+            inner,
+            pos2(inner.x, to.y),
             to,
         ]));
         push_run(
@@ -1009,7 +1176,7 @@ fn gutter_cables(rows: &[PathRow], ports: &Ports, input: &Input) -> Vec<GutterCa
                 }
                 cables.push(GutterCable {
                     path: index,
-                    start: Port::Input(channel),
+                    start: Port::Input(channel, index),
                     end: Port::Inlet(index),
                     poly: Vec::new(),
                 });
@@ -1018,7 +1185,7 @@ fn gutter_cables(rows: &[PathRow], ports: &Ports, input: &Input) -> Vec<GutterCa
         cables.push(GutterCable {
             path: index,
             start: Port::Outlet(index),
-            end: Port::MasterIn,
+            end: Port::MasterIn(index),
             poly: Vec::new(),
         });
         if path.is_return {
@@ -1050,14 +1217,14 @@ fn fill_polys(
     for cable in cables.iter_mut() {
         let lane = lanes[cable.path];
         cable.poly = match (cable.start, cable.end) {
-            (Port::Input(channel), Port::Inlet(path)) => input_poly(
-                ports.inputs[channel],
+            (Port::Input(channel, sender), Port::Inlet(path)) => input_poly(
+                ports.inputs[channel][sender],
                 ports.inlets[path],
                 lane_x(column_left, column_right, lane, false),
             ),
-            (Port::Outlet(path), Port::MasterIn) => master_poly(
+            (Port::Outlet(path), Port::MasterIn(master)) => master_poly(
                 ports.outlets[path],
-                ports.master_in,
+                ports.master_in[master],
                 lane_x(column_left, column_right, lane, true),
             ),
             (Port::Outlet(path), Port::Inlet(target)) => {
@@ -1088,13 +1255,32 @@ pub(crate) fn layout(input: &Input) -> Board {
         } else {
             Tier::Two
         };
+        let back_in_well =
+            tier == Tier::Two && !upper_fits(split.front.len(), split.back.len(), path.width);
         let rect = Rect::from_min_size(
             pos2(input.origin.x, y),
             Vec2::new(path.width, row_height(tier)),
         );
         y += rect.height() + ROW_GAP;
-        let pedals = place_row(rect, &split, tier);
-        rows.push(PathRow { rect, tier, pedals });
+        let mut row = PathRow {
+            rect,
+            tier,
+            pedals: Vec::new(),
+            middle_scroll_max: 0.0,
+            shift: 0.0,
+            back_in_well,
+        };
+        let pedals = place_row(&row, &split);
+        row.pedals = pedals;
+        row.middle_scroll_max = if tier == Tier::Two {
+            middle_overflow(rect, &row.pedals, back_in_well)
+        } else {
+            0.0
+        };
+        let shift = path.middle_scroll.max(0.0).min(row.middle_scroll_max());
+        row.shift = shift;
+        scroll_middle(&mut row.pedals, shift, back_in_well);
+        rows.push(row);
     }
 
     let mut inlets = Vec::with_capacity(rows.len());
@@ -1106,27 +1292,66 @@ pub(crate) fn layout(input: &Input) -> Board {
         let y = if row.tier == Tier::Collapsed {
             row.rect.center().y
         } else {
-            jack_y(upper_top(row.rect))
+            jack_y(upper_top(row.rect, row.tier))
+        };
+        let outlet_y = if row.back_in_well {
+            row.pedals
+                .iter()
+                .filter(|pedal| pedal.band == Band::Middle || pedal.band == Band::Back)
+                .max_by(|left, right| left.rect.left().total_cmp(&right.rect.left()))
+                .map_or(y, |pedal| pedal.rect.center().y)
+        } else {
+            y
         };
         inlets.push(pos2(row.rect.left(), y));
-        outlets.push(pos2(row.rect.right(), y));
-        let lower = row
-            .pedals
-            .iter()
-            .find(|pedal| pedal.band == Band::Middle && row.tier == Tier::Two)
-            .map(|pedal| jack_pair(pedal).0.y);
-        middle_in.push(lower.map(|y| pos2(row.rect.left() + LEAD, y)));
-        middle_out.push(lower.map(|y| pos2(row.rect.right() - LEAD, y)));
+        outlets.push(pos2(row.rect.right(), outlet_y));
+        let lower = row.middle_well();
+        middle_in.push(lower.map(|well| pos2(row.rect.left() + WELL_EDGE, well.center().y)));
+        middle_out.push(lower.map(|well| pos2(row.rect.right() - WELL_EDGE, well.center().y)));
         jacks.push(row.pedals.iter().map(jack_pair).collect());
     }
 
-    let inputs: Vec<Pos2> = input
+    let path_count = input.paths.len();
+    let feeds: Vec<Vec<usize>> = (0..input.channels.len())
+        .map(|channel| {
+            input
+                .paths
+                .iter()
+                .enumerate()
+                .filter(|(_, path)| path.feeds.get(channel).copied().unwrap_or(false))
+                .map(|(index, _)| index)
+                .collect()
+        })
+        .collect();
+    let inputs: Vec<Vec<Pos2>> = input
         .channels
         .iter()
-        .map(|channel| pos2(input.input_card.right(), channel.center().y))
+        .enumerate()
+        .map(|(channel, rect)| {
+            let users = &feeds[channel];
+            (0..path_count)
+                .map(|path| {
+                    let offset = users
+                        .iter()
+                        .position(|&user| user == path)
+                        .map_or(0.0, |rank| {
+                            (rank as f32 - users.len().saturating_sub(1) as f32 * 0.5) * INPUT_FAN
+                        });
+                    pos2(input.input_card.right(), rect.center().y + offset)
+                })
+                .collect()
+        })
         .collect();
-    let master_in = pos2(input.master.left(), input.master.center().y);
-    let master_out = pos2(input.master.center().x, input.master.bottom());
+    let master_in: Vec<Pos2> = (0..path_count)
+        .map(|path| {
+            let offset = (path as f32 - path_count.saturating_sub(1) as f32 * 0.5) * MASTER_FAN;
+            pos2(input.master.left(), input.master.center().y + offset)
+        })
+        .collect();
+    let master_out = pos2(
+        input.master.left() + MASTER_BUS_INSET,
+        input.master.bottom(),
+    );
     let outputs: Vec<Pos2> = input
         .outputs
         .iter()
@@ -1159,7 +1384,7 @@ pub(crate) fn layout(input: &Input) -> Board {
 
     let mut strokes = Vec::new();
     for (index, (row, path)) in rows.iter().zip(&input.paths).enumerate() {
-        internal_strokes(index, row, path, &mut strokes);
+        internal_strokes(index, row, path, &ports, &mut strokes);
     }
 
     let mut cables = gutter_cables(&rows, &ports, input);

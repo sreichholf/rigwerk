@@ -153,7 +153,7 @@ impl RigWerkApp {
         }
     }
 
-    fn path_name(&mut self, ui: &mut egui::Ui, slot: usize, name: &str) {
+    pub(super) fn path_name(&mut self, ui: &mut egui::Ui, slot: usize, name: &str) {
         let colours = palette(ui.ctx());
         let issue = self
             .path_has_issue(slot)
@@ -181,7 +181,7 @@ impl RigWerkApp {
         popover(ui, &response, |ui| self.path_menu(ui, slot, name));
     }
 
-    fn path_menu(&mut self, ui: &mut egui::Ui, slot: usize, name: &str) {
+    pub(super) fn path_menu(&mut self, ui: &mut egui::Ui, slot: usize, name: &str) {
         let colours = palette(ui.ctx());
         ui.set_min_width(200.0);
         let draft_id = egui::Id::unique(("console_rename", slot));
@@ -277,7 +277,7 @@ impl RigWerkApp {
         }
     }
 
-    fn source_popover(&mut self, ui: &mut egui::Ui, slot: usize) {
+    pub(super) fn source_popover(&mut self, ui: &mut egui::Ui, slot: usize) {
         let colours = palette(ui.ctx());
         let Some(mix) = self.paths[slot].as_ref().map(|path| path.mix) else {
             return;

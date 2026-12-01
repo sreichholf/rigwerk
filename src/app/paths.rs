@@ -875,6 +875,9 @@ impl RigWerkApp {
             self.plugin_param_filter.clear();
         }
         let removed = self.paths[slot].take();
+        // The next add takes this free slot; a stale entry would start it
+        // collapsed.
+        self.chrome.collapsed.remove(&slot);
         self.clear_sends_to(slot);
         if self.match_paths_reference == Some(slot) {
             self.match_paths_reference = None;

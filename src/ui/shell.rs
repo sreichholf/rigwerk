@@ -437,6 +437,13 @@ impl RigWerkApp {
             return;
         }
         let colours = palette(ctx);
+        let path_colour = self
+            .chrome
+            .sheet
+            .and_then(Sheet::path)
+            .and_then(|slot| self.paths.get(slot).and_then(Option::as_ref))
+            .map(|path| colours.path[path.colour as usize % colours.path.len()]);
+        let top_stroke = crate::ui::sheets::sheet_top_stroke(path_colour, colours.line);
         // `content_rect` is the console, under the title bar and above the
         // status bar.  The sheet grows up into that area.
         let screen = ctx.content_rect();
@@ -478,8 +485,7 @@ impl RigWerkApp {
                 }
                 ui.painter()
                     .rect_filled(fill, CornerRadius::ZERO, colours.sheet);
-                ui.painter()
-                    .hline(fill.x_range(), fill.top(), Stroke::new(1.0, colours.line));
+                ui.painter().hline(fill.x_range(), fill.top(), top_stroke);
                 let grip = egui::Rect::from_center_size(
                     egui::pos2(fill.center().x, fill.top()),
                     Vec2::new(36.0, 4.0),

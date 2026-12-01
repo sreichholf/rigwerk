@@ -1,33 +1,70 @@
-//! The board body. Cables are the layout's polylines.
+//! The board body.  The layout owns every port and rect; this module reads
+//! it, paints it, and sends every change through `RigWerkApp`.
 
+mod cards;
 mod geom;
+mod paint;
+mod pedal;
 
 use eframe::egui;
-use egui::{pos2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, Vec2};
+use egui::{
+    pos2, Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, UiBuilder, Vec2,
+};
 
-use crate::app::chain::chain_stages;
+use crate::app::chain::{chain_stages, ChainStage};
+use crate::app::paths::PathInfo;
+use crate::app::screen::{format_ms, Sheet};
 use crate::app::RigWerkApp;
 use crate::audio::path_level_gain;
-use crate::ui::theme::{palette, Palette};
-use geom::{layout, Input, PathInput, Stroke as Cable, Tier};
+use crate::audio::{MAX_EFFECTS, MAX_PATHS};
+use crate::ui::fonts::Face;
+use crate::ui::theme::{font, palette, Palette, TypeRole};
+use crate::ui::widgets::{
+    format_db, horizontal_meter, popover, row_info, styled_slider, OutlineButton, SliderStyle,
+};
+use geom::{layout, Band, Board, Input, PathInput, PathRow, Port, Stroke as Cable, Tier};
+use pedal::{PedalEvent, StageSnap};
 
 const INPUT_W: f32 = 184.0;
 const GUTTER: f32 = 96.0;
 const SIDE_W: f32 = 240.0;
-const MASTER_H: f32 = 120.0;
-const OUTPUT_H: f32 = 72.0;
-const OUTPUT_GAP: f32 = 10.0;
-const CHANNEL_H: f32 = 36.0;
+const COLUMN_H: f32 = 30.0;
+/// The scroll thumb's own strip under the lower pedals.
+const BAR_STRIP: f32 = 6.0;
+const MIN_BOARD_H: f32 = 520.0;
+const ADD_H: f32 = 44.0;
+const ADD_GAP: f32 = 12.0;
+
+struct SnapContext<'a> {
+    any_solo: bool,
+    infos: &'a [PathInfo],
+    marker: Option<usize>,
+    sheet: Option<Sheet>,
+    rate: u32,
+}
 
 struct PathSnap {
     slot: usize,
-    stages: Vec<crate::app::chain::ChainStage>,
-    feeds: [bool; 2],
-    sends: [f32; crate::audio::MAX_PATHS],
-    is_return: bool,
-    muted: bool,
-    level: f32,
+    name: String,
     colour: u8,
+    is_return: bool,
+    audible: bool,
+    level_db: f32,
+    mute: bool,
+    solo: bool,
+    meter: f32,
+    stages: Vec<StageSnap>,
+    collapsed: bool,
+    chain_bypass: bool,
+    effects: usize,
+    feeds: [bool; 2],
+    sends: [f32; MAX_PATHS],
+    latency_ms: f32,
+    dsp_load: Option<f32>,
+    dsp_peak: Option<f32>,
+    dsp_marker: bool,
+    source: String,
+    scroll: f32,
 }
 
 impl RigWerkApp {
@@ -36,75 +73,613 @@ impl RigWerkApp {
         let full = ui.available_rect_before_wrap();
         let slots = self.path_slots();
         let output_count = self.output_device_rows().len();
-        let any_solo = self.any_solo();
+        let infos = self.path_infos();
+        let snap_context = SnapContext {
+            any_solo: self.any_solo(),
+            infos: &infos,
+            marker: self.dsp_marker_path(),
+            sheet: self.chrome.sheet,
+            rate: self.nam_rate().max(1),
+        };
 
-        let input_card = Rect::from_min_size(
-            pos2(full.left(), full.top()),
-            Vec2::new(INPUT_W, full.height().max(1.0)),
-        );
+        let body_top = full.top() + COLUMN_H;
         let side_left = full.right() - SIDE_W;
-        let path_w = (side_left - GUTTER - (input_card.right() + GUTTER)).max(480.0);
-        let channels = channel_rects(&input_card);
-        let master = Rect::from_min_size(pos2(side_left, full.top()), Vec2::new(SIDE_W, MASTER_H));
-        let outputs = output_rects(&master, output_count);
+        let path_left = full.left() + INPUT_W + GUTTER;
+        let path_w = (side_left - GUTTER - path_left).max(320.0);
 
-        let mut snaps = Vec::with_capacity(slots.len());
-        for &slot in &slots {
-            let Some(snap) = self.path_snap(slot, any_solo) else {
-                continue;
-            };
-            snaps.push(snap);
-        }
-        let paths = path_inputs(&snaps, path_w);
-        let board = layout(&Input {
-            input_card,
-            channels,
-            origin: pos2(input_card.right() + GUTTER, full.top()),
-            paths,
-            master,
-            outputs: outputs.clone(),
+        let snaps: Vec<PathSnap> = slots
+            .into_iter()
+            .filter_map(|slot| {
+                let scroll = ui.data(|data| data.get_temp::<f32>(middle_id(slot)).unwrap_or(0.0));
+                self.path_snap(slot, &snap_context, scroll)
+            })
+            .collect();
+
+        self.column_header(ui, colours, full, path_left, side_left, snaps.len());
+
+        let probe_master = Rect::from_min_size(
+            pos2(side_left, body_top),
+            Vec2::new(cards::MASTER_W, cards::MASTER_H),
+        );
+        let probe_outputs = cards::output_rects(&probe_master, full.right(), output_count);
+        let probe = layout(&Input {
+            input_card: Rect::from_min_size(pos2(full.left(), body_top), Vec2::new(INPUT_W, 1.0)),
+            channels: Vec::new(),
+            origin: pos2(path_left, body_top),
+            paths: path_inputs(&snaps, path_w),
+            master: probe_master,
+            outputs: probe_outputs.clone(),
         });
+        let rows_h = probe
+            .rows
+            .last()
+            .map_or(0.0, |row| row.rect.bottom() - body_top);
+        let right_h = probe_outputs
+            .last()
+            .map_or(cards::MASTER_H, |rect| rect.bottom() - body_top);
+        let content_h = (rows_h + ADD_GAP + ADD_H)
+            .max(right_h + ADD_GAP + ADD_H)
+            .max(MIN_BOARD_H);
 
-        paint_card(ui, input_card, colours.strip, colours.line, 4);
-        for row in &board.rows {
-            let fill = match row.tier {
-                Tier::Collapsed => colours.slot,
-                Tier::One | Tier::Two => colours.strip,
-            };
-            paint_card(ui, row.rect, fill, colours.line, 4);
-            let painter = ui.painter().with_clip_rect(row.rect);
-            for pedal in &row.pedals {
-                paint_card_with(&painter, pedal.rect, colours.slot, colours.line, 8);
-            }
-        }
-        paint_card(ui, master, colours.strip, colours.line, 4);
-        for rect in &outputs {
-            paint_card(ui, *rect, colours.strip, colours.line, 4);
-        }
-        for stroke in &board.strokes {
-            paint_cable(ui, &board.points(stroke), stroke, colours);
-        }
+        let body_rect = Rect::from_min_max(pos2(full.left(), body_top), full.max);
+        let mut body_ui = ui.new_child(
+            UiBuilder::new()
+                .max_rect(body_rect)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        body_ui.shrink_clip_rect(body_rect.intersect(ui.clip_rect()));
+        let scroll_style = &mut body_ui.spacing_mut().scroll;
+        scroll_style.bar_width = 3.0;
+        scroll_style.floating = true;
+        scroll_style.floating_width = 3.0;
+        scroll_style.floating_allocated_width = 0.0;
+        egui::ScrollArea::vertical()
+            .id_salt("console_board_body")
+            .auto_shrink([false, false])
+            .show(&mut body_ui, |ui| {
+                let (content, _) =
+                    ui.allocate_exact_size(Vec2::new(full.width(), content_h), Sense::hover());
+                self.board_content(ui, colours, &snaps, content);
+            });
         ui.allocate_rect(full, Sense::hover());
     }
 
-    fn path_snap(&self, slot: usize, any_solo: bool) -> Option<PathSnap> {
-        let effects = self.engine_plugin_views(slot).len();
-        let [left, right] = self.meters.path_levels[slot];
+    fn column_header(
+        &mut self,
+        ui: &mut egui::Ui,
+        colours: &Palette,
+        full: Rect,
+        path_left: f32,
+        side_left: f32,
+        paths: usize,
+    ) {
+        super::group_label(ui, pos2(full.left(), full.top()), "Input");
+        let end = super::group_label(
+            ui,
+            pos2(path_left, full.top()),
+            &format!("Paths · {paths} of {MAX_PATHS}"),
+        );
+        let mut x = end + 12.0;
+        for (label, expand) in [("Expand all", true), ("Collapse all", false)] {
+            let (response, width) = header_button(ui, colours, x, full.top(), label);
+            if response.clicked() {
+                if expand {
+                    self.expand_all_paths();
+                } else {
+                    self.collapse_all_paths();
+                }
+            }
+            x += width + 6.0;
+        }
+        super::group_label(ui, pos2(side_left + 8.0, full.top()), "Master · Outputs");
+    }
+
+    fn path_snap(&self, slot: usize, context: &SnapContext<'_>, scroll: f32) -> Option<PathSnap> {
         let path = self.paths.get(slot)?.as_ref()?;
+        let views = self.engine_plugin_views(slot);
         let nam = path.nam_stack();
+        let stages = chain_stages(views.len(), path.mix.gate.slot, &nam, path.mix.is_return());
+        let infos = context.infos.iter().find(|info| info.slot == slot);
+        let time = self.engine_path_dsp_time(slot);
+        let stage_snaps = stages
+            .iter()
+            .map(|&stage| match stage {
+                ChainStage::Double => StageSnap {
+                    stage,
+                    name: "Double".to_owned(),
+                    title: "Double".to_owned(),
+                    readout: crate::ui::sheets::double::row_mark(path.mix.double),
+                    on: path.mix.double.enabled,
+                    off: !path.mix.double.enabled,
+                    bypass: false,
+                    failed: false,
+                    reason: None,
+                    selected: context.sheet == Some(Sheet::Double { path: slot }),
+                    paused: false,
+                    pitch: None,
+                },
+                ChainStage::Pitch => StageSnap {
+                    stage,
+                    name: "Pitch".to_owned(),
+                    title: "Pitch".to_owned(),
+                    readout: crate::ui::sheets::pitch::row_mark(path.mix.pitch),
+                    on: path.mix.pitch.enabled && !path.mix.pitch.bypass,
+                    off: !path.mix.pitch.enabled,
+                    bypass: path.mix.pitch.enabled && path.mix.pitch.bypass,
+                    failed: false,
+                    reason: None,
+                    selected: context.sheet == Some(Sheet::Pitch { path: slot }),
+                    paused: false,
+                    pitch: Some(path.mix.pitch),
+                },
+                ChainStage::PreEq => StageSnap {
+                    stage,
+                    name: "Pre EQ".to_owned(),
+                    title: "Pre EQ".to_owned(),
+                    readout: "EQ".to_owned(),
+                    on: path.mix.eqs[0].enabled,
+                    off: !path.mix.eqs[0].enabled,
+                    bypass: false,
+                    failed: false,
+                    reason: None,
+                    selected: context.sheet
+                        == Some(Sheet::Eq {
+                            path: slot,
+                            post: false,
+                        }),
+                    paused: false,
+                    pitch: None,
+                },
+                ChainStage::Gate => StageSnap {
+                    stage,
+                    name: "Gate".to_owned(),
+                    title: "Gate".to_owned(),
+                    readout: format_db(path.mix.gate.threshold_db, 0),
+                    on: path.mix.gate.enabled,
+                    off: !path.mix.gate.enabled,
+                    bypass: false,
+                    failed: false,
+                    reason: None,
+                    selected: context.sheet == Some(Sheet::Gate { path: slot }),
+                    paused: false,
+                    pitch: None,
+                },
+                ChainStage::Nam(index) => {
+                    let block = path.nam.get(index);
+                    let on = block.is_some_and(|block| block.controls.enabled);
+                    let (title, readout) = match block {
+                        Some(block) => (
+                            if block.name.is_empty() {
+                                "NAM".to_owned()
+                            } else {
+                                block.name.clone()
+                            },
+                            if block.model.trim().is_empty() {
+                                "Off".to_owned()
+                            } else {
+                                format!("{:.0} %", block.load_share(context.rate) * 100.0)
+                            },
+                        ),
+                        None => ("NAM".to_owned(), "Off".to_owned()),
+                    };
+                    StageSnap {
+                        stage,
+                        name: "NAM".to_owned(),
+                        title,
+                        readout,
+                        on,
+                        off: !on,
+                        bypass: false,
+                        failed: block.is_some_and(|block| block.error.is_some()),
+                        reason: block.and_then(|block| block.error.clone()),
+                        selected: context.sheet == Some(Sheet::Nam { path: slot, index }),
+                        paused: false,
+                        pitch: None,
+                    }
+                }
+                ChainStage::Effect(index) => {
+                    let view = views.get(index);
+                    let latency = view.map_or(0.0, |view| {
+                        view.latency as f32 * 1000.0 / context.rate as f32
+                    });
+                    StageSnap {
+                        stage,
+                        name: view.map_or_else(|| "Effect".to_owned(), |view| view.name.clone()),
+                        title: view.map_or_else(|| "Effect".to_owned(), |view| view.name.clone()),
+                        readout: format_ms(latency),
+                        on: view.is_some_and(|view| !view.bypass),
+                        off: false,
+                        bypass: view.is_some_and(|view| view.bypass),
+                        failed: view.is_some_and(|view| view.error.is_some()),
+                        reason: view.and_then(|view| view.error.clone()),
+                        selected: context.sheet == Some(Sheet::Effect { path: slot, index }),
+                        paused: view.is_some_and(|view| view.paused),
+                        pitch: None,
+                    }
+                }
+                ChainStage::Cab => {
+                    let none = path.cab_file.trim().is_empty();
+                    StageSnap {
+                        stage,
+                        name: "Cab".to_owned(),
+                        title: "Cab".to_owned(),
+                        readout: if none {
+                            "Off".to_owned()
+                        } else if path.cab_name.is_empty() {
+                            "…".to_owned()
+                        } else {
+                            path.cab_name.clone()
+                        },
+                        on: path.mix.cab.enabled,
+                        off: !path.mix.cab.enabled,
+                        bypass: false,
+                        failed: path.cab_error.is_some(),
+                        reason: path.cab_error.clone(),
+                        selected: context.sheet == Some(Sheet::Cab { path: slot }),
+                        paused: false,
+                        pitch: None,
+                    }
+                }
+                ChainStage::PostEq => StageSnap {
+                    stage,
+                    name: "Post EQ".to_owned(),
+                    title: "Post EQ".to_owned(),
+                    readout: "EQ".to_owned(),
+                    on: path.mix.eqs[1].enabled,
+                    off: !path.mix.eqs[1].enabled,
+                    bypass: false,
+                    failed: false,
+                    reason: None,
+                    selected: context.sheet
+                        == Some(Sheet::Eq {
+                            path: slot,
+                            post: true,
+                        }),
+                    paused: false,
+                    pitch: None,
+                },
+            })
+            .collect();
+        let [left, right] = self.meters.path_levels[slot];
         Some(PathSnap {
             slot,
-            stages: chain_stages(effects, path.mix.gate.slot, &nam, path.mix.is_return()),
+            name: path.name.clone(),
+            colour: path.colour,
+            is_return: path.mix.is_return(),
+            audible: Self::mix_audible(&path.mix, context.any_solo),
+            level_db: path.mix.level_db,
+            mute: path.mix.mute,
+            solo: path.mix.solo,
+            meter: left.max(right).clamp(0.0, 1.0),
+            stages: stage_snaps,
+            collapsed: self.path_collapsed(slot),
+            chain_bypass: path.mix.chain_bypass,
+            effects: views.len(),
             feeds: [
                 path.mix.routes[0][0] || path.mix.routes[0][1],
                 path.mix.routes[1][0] || path.mix.routes[1][1],
             ],
             sends: path.mix.sends,
-            is_return: path.mix.is_return(),
-            muted: !Self::mix_audible(&path.mix, any_solo),
-            level: left.max(right).clamp(0.0, 1.0),
-            colour: path.colour,
+            latency_ms: infos.map_or(0.0, |info| info.latency_ms),
+            dsp_load: time.map(|time| time.avg_share() * 100.0),
+            dsp_peak: time.map(|time| time.peak_share() * 100.0),
+            dsp_marker: context.marker == Some(slot),
+            source: self.source_label(slot),
+            scroll,
         })
+    }
+
+    fn board_content(
+        &mut self,
+        ui: &mut egui::Ui,
+        colours: &Palette,
+        snaps: &[PathSnap],
+        content: Rect,
+    ) {
+        let output_count = self.output_device_rows().len();
+        let side_left = content.right() - SIDE_W;
+        let path_w = (side_left - GUTTER - (content.left() + INPUT_W + GUTTER)).max(320.0);
+        let top = content.top();
+        let input_card = Rect::from_min_size(
+            pos2(content.left(), top),
+            Vec2::new(INPUT_W, content.height()),
+        );
+        let master = Rect::from_min_size(
+            pos2(side_left, top),
+            Vec2::new(cards::MASTER_W, cards::MASTER_H),
+        );
+        let outputs = cards::output_rects(&master, content.right(), output_count);
+        let channels = cards::channel_rects(&input_card);
+        let board = layout(&Input {
+            input_card,
+            channels,
+            origin: pos2(content.left() + INPUT_W + GUTTER, top),
+            paths: path_inputs(snaps, path_w),
+            master,
+            outputs: outputs.clone(),
+        });
+
+        cards::input(self, ui, input_card);
+        cards::master(self, ui, master);
+        for (device, rect) in outputs.iter().enumerate() {
+            cards::output(self, ui, device, *rect);
+        }
+
+        for (row, snap) in board.rows.iter().zip(snaps) {
+            self.path_row(ui, colours, row, snap);
+        }
+
+        for stroke in &board.strokes {
+            paint::paint_cable(
+                ui,
+                middle_stroke_clip(&board, stroke, content),
+                &board.points(stroke),
+                stroke,
+                colours,
+            );
+        }
+        board_sockets(ui, &board, snaps, colours);
+
+        let rows_bottom = board.rows.last().map_or(top, |row| row.rect.bottom());
+        let add_path_rect = Rect::from_min_size(
+            pos2(content.left() + INPUT_W + GUTTER, rows_bottom + ADD_GAP),
+            Vec2::new(path_w, ADD_H),
+        );
+        cards::add_path(self, ui, add_path_rect);
+
+        let outputs_bottom = outputs.last().map_or(master.bottom(), |rect| rect.bottom());
+        let output_left = master.center().x + cards::OUTPUT_INSET;
+        let add_output_rect = Rect::from_min_size(
+            pos2(output_left, outputs_bottom + ADD_GAP),
+            Vec2::new((content.right() - output_left).max(48.0), ADD_H),
+        );
+        cards::add_output(self, ui, add_output_rect);
+    }
+
+    fn path_row(&mut self, ui: &mut egui::Ui, colours: &Palette, row: &PathRow, snap: &PathSnap) {
+        let fill = if row.tier == Tier::Collapsed {
+            colours.slot
+        } else {
+            colours.strip
+        };
+        paint::card(ui, row.rect, fill, colours.line, 4);
+        paint_cap(
+            ui,
+            row,
+            colours.path[snap.colour as usize % colours.path.len()],
+        );
+
+        if row.tier == Tier::Two {
+            if let Some(well) = row.middle_well() {
+                ui.painter()
+                    .rect_filled(well, CornerRadius::same(6), colours.well);
+                paint::outline(ui, row.rect, colours.line, CornerRadius::same(4));
+                self.middle_scroll(ui, well, row, snap);
+            }
+        }
+
+        self.path_header(ui, colours, row, snap);
+
+        if row.tier == Tier::Collapsed {
+            return;
+        }
+        let well = row.middle_well();
+        for (index, pedal) in row.pedals.iter().enumerate() {
+            let clip = if pedal.band == Band::Middle {
+                well.unwrap_or(row.rect)
+            } else {
+                row.rect
+            };
+            let id = ui.make_persistent_id(("board_pedal", snap.slot, index));
+            match pedal.kind {
+                geom::PedalKind::Stage(stage) => {
+                    let Some(stage_snap) = snap.stages.iter().find(|snap| snap.stage == stage)
+                    else {
+                        continue;
+                    };
+                    let event = pedal::paint_pedal(
+                        ui, colours, pedal.rect, stage_snap, snap.slot, id, clip,
+                    );
+                    match event {
+                        Some(PedalEvent::Open) => {
+                            self.open_sheet(Sheet::for_stage(snap.slot, stage));
+                        }
+                        Some(PedalEvent::OpenEditor) => {
+                            if let ChainStage::Effect(index) = stage {
+                                self.open_effect(snap.slot, index);
+                            }
+                        }
+                        Some(PedalEvent::Bypass) => {
+                            self.set_stage_on(snap.slot, stage, !stage_snap.on);
+                        }
+                        Some(PedalEvent::Pitch(next)) => {
+                            self.apply_pitch(stage_snap.pitch.unwrap_or_default(), next, false);
+                        }
+                        Some(PedalEvent::Chain(event)) => {
+                            self.chain_row_event(
+                                snap.slot,
+                                stage,
+                                Some(event),
+                                stage_snap.menu_on(),
+                            );
+                        }
+                        Some(PedalEvent::Drop { from, delta }) => match stage {
+                            ChainStage::Effect(_) => self.move_effect(snap.slot, from, delta),
+                            ChainStage::Nam(_) => {
+                                self.move_nam_block(snap.slot, from, delta);
+                            }
+                            _ => {}
+                        },
+                        None => {}
+                    }
+                }
+                geom::PedalKind::AddEffect => {
+                    if pedal::paint_add(
+                        ui,
+                        pedal.rect,
+                        snap.effects < MAX_EFFECTS,
+                        clip,
+                        id.with("add"),
+                    ) {
+                        self.open_effect_browser(snap.slot, snap.effects);
+                    }
+                }
+            }
+        }
+        if row.tier == Tier::One {
+            group_tags(ui, row);
+        }
+    }
+
+    fn middle_scroll(&mut self, ui: &mut egui::Ui, well: Rect, row: &PathRow, snap: &PathSnap) {
+        let max = row.middle_scroll_max();
+        if max <= 0.0 {
+            ui.data_mut(|data| data.remove::<f32>(middle_id(snap.slot)));
+            return;
+        }
+        // The thumb gets the row's padding under the pedals; egui would
+        // otherwise draw it in the pedal strip, where the pedals cover it.
+        let bar = Rect::from_min_max(well.min, pos2(well.right(), well.bottom() + BAR_STRIP));
+        let mut well_ui = ui.new_child(
+            UiBuilder::new()
+                .max_rect(bar)
+                .layout(Layout::left_to_right(Align::Min)),
+        );
+        well_ui.shrink_clip_rect(bar.intersect(ui.clip_rect()));
+        let style = &mut well_ui.spacing_mut().scroll;
+        style.bar_width = 3.0;
+        style.floating = true;
+        style.floating_width = 3.0;
+        style.floating_allocated_width = 0.0;
+        let output = egui::ScrollArea::horizontal()
+            .id_salt(("console_board_middle", snap.slot))
+            .horizontal_scroll_offset(snap.scroll)
+            .auto_shrink([false, false])
+            .show(&mut well_ui, |ui| {
+                ui.allocate_exact_size(
+                    Vec2::new(well.width() + max, well.height()),
+                    Sense::hover(),
+                );
+            });
+        let offset = output.state.clamped_offset().x;
+        ui.data_mut(|data| data.insert_temp(middle_id(snap.slot), offset));
+    }
+
+    fn path_header(
+        &mut self,
+        ui: &mut egui::Ui,
+        colours: &Palette,
+        row: &PathRow,
+        snap: &PathSnap,
+    ) {
+        let header = row.header();
+        let content = Rect::from_min_max(
+            pos2(header.left() + 8.0, header.top() + 5.0),
+            pos2(header.right() - 8.0, header.bottom() - 3.0),
+        );
+        let mut hui = ui.new_child(
+            UiBuilder::new()
+                .max_rect(content)
+                .layout(Layout::right_to_left(Align::Center)),
+        );
+        hui.shrink_clip_rect(content.intersect(ui.clip_rect()));
+        hui.spacing_mut().item_spacing.x = 6.0;
+
+        if !snap.is_return
+            && header_toggle(&mut hui, snap.solo, "S", &format!("Solo {}", snap.name))
+        {
+            self.set_path_solo(snap.slot, !snap.solo);
+        }
+        if header_toggle(&mut hui, snap.mute, "M", &format!("Mute {}", snap.name)) {
+            self.set_path_mute(snap.slot, !snap.mute);
+        }
+        let compact = content.width() < 760.0;
+        if !compact {
+            hui.allocate_ui_with_layout(
+                Vec2::new(56.0, 20.0),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    ui.label(
+                        RichText::new(format_db(snap.level_db, 1))
+                            .font(font(Face::Mono, TypeRole::Secondary))
+                            .color(colours.text2),
+                    );
+                },
+            );
+        }
+        let mut level = snap.level_db;
+        let shown = format_db(level, 1);
+        if styled_slider(
+            &mut hui,
+            &mut level,
+            crate::audio::PATH_LEVEL_MIN_DB,
+            crate::audio::PATH_LEVEL_MAX_DB,
+            0.1,
+            SliderStyle::named(colours.meter, format!("{} level", snap.name))
+                .value(shown)
+                .width(96.0),
+        )
+        .changed()
+        {
+            self.set_path_level(snap.slot, level);
+        }
+        if !compact {
+            hui.allocate_ui_with_layout(
+                Vec2::new(56.0, 10.0),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    horizontal_meter(ui, snap.meter, &format!("{} meter", snap.name));
+                },
+            );
+        }
+        if content.width() >= 640.0 {
+            dsp_label(&mut hui, colours, snap);
+        }
+        hui.label(
+            RichText::new(format_ms(snap.latency_ms))
+                .font(font(Face::Mono, TypeRole::Secondary))
+                .color(colours.text2),
+        )
+        .on_hover_text("The chain's latency");
+
+        if !snap.collapsed && snap.effects > 0 && content.width() >= 560.0 {
+            let mut bypassed = snap.chain_bypass;
+            if crate::ui::widgets::bypass_all(&mut hui, &mut bypassed).changed()
+                && self.select_path(snap.slot)
+            {
+                self.set_chain_bypass(bypassed);
+            }
+        }
+        if content.width() >= 420.0 {
+            let source_font = font(Face::SansMedium, TypeRole::Control);
+            let source_w = (crate::ui::widgets::text_width(&hui, &snap.source, &source_font)
+                + 22.0)
+                .clamp(90.0, 190.0)
+                .min(hui.available_width().max(90.0));
+            hui.allocate_ui_with_layout(
+                Vec2::new(source_w, content.height()),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    let button = OutlineButton::new(&snap.source)
+                        .name("Source")
+                        .full_width()
+                        .show(ui)
+                        .on_hover_text("Which input channels feed this path, and stereo or mono");
+                    popover(ui, &button, |ui| self.source_popover(ui, snap.slot));
+                },
+            );
+        }
+        let name_w = (hui.available_width() - 30.0).max(0.0);
+        if name_w > 24.0 {
+            hui.allocate_ui_with_layout(
+                Vec2::new(name_w, content.height()),
+                Layout::left_to_right(Align::Center),
+                |ui| self.path_name(ui, snap.slot, &snap.name),
+            );
+        }
+        if chevron(&mut hui, !snap.collapsed, &snap.name).clicked() {
+            self.set_path_collapsed(snap.slot, !snap.collapsed);
+        }
     }
 }
 
@@ -125,160 +700,222 @@ fn path_inputs(snaps: &[PathSnap], width: f32) -> Vec<PathInput> {
                 }
             }
             PathInput {
-                stages: snap.stages.clone(),
+                stages: snap.stages.iter().map(|stage| stage.stage).collect(),
                 width,
-                collapsed: false,
+                collapsed: snap.collapsed,
                 feeds: snap.feeds,
                 sends,
                 is_return: snap.is_return,
-                muted: snap.muted,
-                level: snap.level,
+                muted: !snap.audible,
+                level: snap.meter,
                 colour: snap.colour,
+                middle_scroll: snap.scroll,
             }
         })
         .collect()
 }
 
-fn channel_rects(input: &Rect) -> Vec<Rect> {
-    (0..2)
-        .map(|index| {
-            Rect::from_min_size(
-                pos2(
-                    input.left() + 12.0,
-                    input.top() + 16.0 + index as f32 * (CHANNEL_H + 8.0),
-                ),
-                Vec2::new((input.width() - 24.0).max(1.0), CHANNEL_H),
-            )
-        })
-        .collect()
+fn middle_id(slot: usize) -> egui::Id {
+    egui::Id::unique(("console_board_middle_offset", slot))
 }
 
-fn output_rects(master: &Rect, count: usize) -> Vec<Rect> {
-    let left = master.center().x + 12.0;
-    let width = (master.right() - left).max(48.0);
-    let top = master.bottom() + 16.0;
-    (0..count)
-        .map(|index| {
-            Rect::from_min_size(
-                pos2(left, top + index as f32 * (OUTPUT_H + OUTPUT_GAP)),
-                Vec2::new(width, OUTPUT_H),
-            )
-        })
-        .collect()
-}
-
-fn paint_card(ui: &egui::Ui, rect: Rect, fill: Color32, line: Color32, radius: u8) {
-    paint_card_with(ui.painter(), rect, fill, line, radius);
-}
-
-fn paint_card_with(painter: &egui::Painter, rect: Rect, fill: Color32, line: Color32, radius: u8) {
-    let radius = CornerRadius::same(radius);
-    painter.rect_filled(rect, radius, fill);
-    painter.rect_stroke(
+fn header_button(
+    ui: &mut egui::Ui,
+    colours: &Palette,
+    x: f32,
+    top: f32,
+    label: &str,
+) -> (egui::Response, f32) {
+    let text_font = font(Face::Sans, TypeRole::Secondary);
+    let width = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), text_font.clone(), colours.text)
+        .size()
+        .x
+        + 16.0;
+    let rect = Rect::from_min_size(
+        pos2(x, top + (COLUMN_H - 22.0) / 2.0),
+        Vec2::new(width, 22.0),
+    );
+    let response = ui.allocate_rect(rect, Sense::click());
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(3), colours.slot);
+    ui.painter().rect_stroke(
         rect,
-        radius,
-        Stroke::new(1.0, line),
+        CornerRadius::same(3),
+        Stroke::new(1.0, colours.line2),
         egui::StrokeKind::Inside,
+    );
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        label,
+        text_font,
+        colours.text2,
+    );
+    row_info(&response, egui::Role::Button, true, label, None, None);
+    crate::ui::widgets::palette_focus(ui, &response, rect);
+    (response.on_hover_text(label), width)
+}
+
+fn header_toggle(ui: &mut egui::Ui, on: bool, label: &str, name: &str) -> bool {
+    let response = super::toggle_visual(ui, on, label);
+    row_info(&response, egui::Role::Button, true, name, Some(on), None);
+    response.on_hover_text(name).clicked()
+}
+
+fn dsp_label(ui: &mut egui::Ui, colours: &Palette, snap: &PathSnap) {
+    let load_text = match snap.dsp_load {
+        Some(share) => format!("DSP {share:.0} %"),
+        None => "DSP –".to_owned(),
+    };
+    let detail = match (snap.dsp_load, snap.dsp_peak) {
+        (Some(share), Some(peak)) => format!(
+            "This path's share of the buffer time: {share:.0} % on average, \
+             {peak:.0} % at its worst in the last two seconds"
+        ),
+        _ => "This path's share of the buffer time".to_owned(),
+    };
+    let response = ui.label(
+        RichText::new(if snap.dsp_marker {
+            format!("▲ {load_text}")
+        } else {
+            load_text
+        })
+        .font(font(Face::Mono, TypeRole::Secondary))
+        .color(if snap.dsp_marker {
+            colours.warn
+        } else {
+            colours.text3
+        }),
+    );
+    if snap.dsp_marker {
+        response.on_hover_text(format!(
+            "The paths need more of the buffer than it has; this path takes the most.  {detail}"
+        ));
+    } else {
+        response.on_hover_text(detail);
+    }
+}
+
+fn chevron(ui: &mut egui::Ui, expanded: bool, name: &str) -> egui::Response {
+    let colours = palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        if expanded { "▾" } else { "▸" },
+        font(Face::SansMedium, TypeRole::Control),
+        colours.text2,
+    );
+    let label = format!("{} {name}", if expanded { "Collapse" } else { "Expand" });
+    row_info(
+        &response,
+        egui::Role::Button,
+        true,
+        label.clone(),
+        None,
+        None,
+    );
+    crate::ui::widgets::palette_focus(ui, &response, rect);
+    response.on_hover_text(label)
+}
+
+fn paint_cap(ui: &egui::Ui, row: &PathRow, colour: Color32) {
+    let cap = Rect::from_min_size(row.rect.min, Vec2::new(row.rect.width(), 3.0));
+    ui.painter().rect_filled(
+        cap,
+        CornerRadius {
+            nw: 4,
+            ne: 4,
+            sw: 0,
+            se: 0,
+        },
+        colour,
     );
 }
 
-fn paint_cable(ui: &egui::Ui, points: &[Pos2], cable: &Cable, colours: &Palette) {
-    if points.len() < 2 {
+fn group_tags(ui: &egui::Ui, row: &PathRow) {
+    let middle: Vec<&geom::Pedal> = row
+        .pedals
+        .iter()
+        .filter(|pedal| pedal.band == Band::Middle)
+        .collect();
+    let Some(top) = middle.first().map(|pedal| pedal.rect.top() - 3.0) else {
         return;
-    }
-    let over = match cable.colour {
-        Some(index) => {
-            let base = colours.path[index as usize % colours.path.len()];
-            let alpha = if cable.muted {
-                0.45
-            } else {
-                0.55 + 0.45 * cable.level
-            };
-            base.gamma_multiply(alpha)
-        }
-        None => colours.text2,
     };
-    let under = Stroke::new(6.0, colours.bar);
-    let over = Stroke::new(3.0, over);
-    if cable.muted {
-        for dash in dashes(points, 2.0, 6.0) {
-            paint_stroke(ui.painter(), dash.clone(), under);
-            paint_stroke(ui.painter(), dash, over);
-        }
-    } else {
-        paint_stroke(ui.painter(), points.to_vec(), under);
-        paint_stroke(ui.painter(), points.to_vec(), over);
-    }
-}
-
-/// egui's open lines have flat ends. A circle of half the width is the round cap.
-fn paint_stroke(painter: &egui::Painter, points: Vec<Pos2>, stroke: Stroke) {
-    if let (Some(first), Some(last)) = (points.first().copied(), points.last().copied()) {
-        let radius = stroke.width * 0.5;
-        painter.circle_filled(first, radius, stroke.color);
-        if (first - last).length() > 0.5 {
-            painter.circle_filled(last, radius, stroke.color);
-        }
-    }
-    painter.add(egui::Shape::line(points, stroke));
-}
-
-/// `2` on, `6` off, measured along the polyline.
-fn dashes(points: &[Pos2], on: f32, off: f32) -> Vec<Vec<Pos2>> {
-    if points.len() < 2 {
-        return Vec::new();
-    }
-    let mut cum = Vec::with_capacity(points.len());
-    cum.push(0.0);
-    for pair in points.windows(2) {
-        let next = cum.last().copied().unwrap_or(0.0) + (pair[1] - pair[0]).length();
-        cum.push(next);
-    }
-    let total = *cum.last().unwrap_or(&0.0);
-    if total < 0.4 {
-        return vec![points.to_vec()];
-    }
-    let mut spans = Vec::new();
-    let mut dist = 0.0;
-    while dist < total - 0.05 && spans.len() < 10_000 {
-        let end = (dist + on).min(total);
-        if end - dist > 0.2 {
-            spans.push(subpath(points, &cum, dist, end));
-        }
-        dist = end + off;
-    }
-    spans
-}
-
-fn point_at(points: &[Pos2], cum: &[f32], dist: f32) -> Pos2 {
-    let total = *cum.last().unwrap_or(&0.0);
-    let dist = dist.clamp(0.0, total);
-    let mut index = cum.partition_point(|at| *at < dist);
-    if index == 0 {
-        return points[0];
-    }
-    index -= 1;
-    if index + 1 >= points.len() {
-        return *points.last().unwrap_or(&points[0]);
-    }
-    let span = (cum[index + 1] - cum[index]).max(1e-4);
-    let t = ((dist - cum[index]) / span).clamp(0.0, 1.0);
-    points[index] + (points[index + 1] - points[index]) * t
-}
-
-fn subpath(points: &[Pos2], cum: &[f32], start: f32, end: f32) -> Vec<Pos2> {
-    let mut out = vec![point_at(points, cum, start)];
-    for (index, point) in points.iter().enumerate().skip(1) {
-        if cum[index] > start + 0.05 && cum[index] < end - 0.05 {
-            out.push(*point);
-        }
-    }
-    let last = point_at(points, cum, end);
-    if out
-        .last()
-        .is_none_or(|point| (*point - last).length() > 0.05)
+    let span = |wanted: fn(&geom::PedalKind) -> bool| {
+        let mut found = middle.iter().filter(|pedal| wanted(&pedal.kind));
+        let first = found.next()?;
+        let last = found.next_back().unwrap_or(first);
+        Some((first.rect.left(), last.rect.left()))
+    };
+    if let Some((left, _)) = span(|kind| matches!(kind, geom::PedalKind::Stage(ChainStage::Nam(_))))
     {
-        out.push(last);
+        paint::group_tag(ui, pos2(left + 2.0, top), "Amp");
     }
-    out
+    if let Some((left, _)) =
+        span(|kind| matches!(kind, geom::PedalKind::Stage(ChainStage::Effect(_))))
+    {
+        paint::group_tag(ui, pos2(left + 2.0, top), "Effects");
+    }
 }
+
+fn board_sockets(ui: &egui::Ui, board: &Board, snaps: &[PathSnap], colours: &Palette) {
+    for (index, (row, snap)) in board.rows.iter().zip(snaps).enumerate() {
+        let colour = colours.path[snap.colour as usize % colours.path.len()];
+        paint::socket(ui, board.ports.inlets[index], 4.5, colour, colours.slot);
+        paint::socket(ui, board.ports.outlets[index], 4.5, colour, colours.slot);
+        if let Some(at) = board.ports.middle_in[index] {
+            paint::socket(ui, at, 4.5, colour, colours.well);
+        }
+        if !row.back_in_well() {
+            if let Some(at) = board.ports.middle_out[index] {
+                paint::socket(ui, at, 4.5, colour, colours.well);
+            }
+        }
+    }
+    for points in std::iter::once(&board.ports.master_in).chain(&board.ports.inputs) {
+        let Some(first) = points.first().copied() else {
+            continue;
+        };
+        let (low, high) = points
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(low, high), point| {
+                (low.min(point.y), high.max(point.y))
+            });
+        let centre = egui::pos2(first.x, (low + high) * 0.5);
+        paint::terminal(ui, centre, high - low + 10.0, colours.line2, colours.slot);
+    }
+    for at in &board.ports.outputs {
+        paint::socket(ui, *at, 4.5, colours.line2, colours.slot);
+    }
+}
+
+fn middle_well_of(board: &Board, port: Port) -> Option<Rect> {
+    match port {
+        Port::Jack(path, index, _) => {
+            let row = board.rows.get(path)?;
+            let pedal = row.pedals.get(index)?;
+            let in_well =
+                pedal.band == Band::Middle || (row.back_in_well() && pedal.band == Band::Back);
+            in_well.then(|| row.middle_well()).flatten()
+        }
+        Port::MiddleOut(path) => board.rows.get(path)?.middle_well(),
+        _ => None,
+    }
+}
+
+/// The middle band's wires stay in the well; the elbows reach out of it.
+fn middle_stroke_clip(board: &Board, stroke: &Cable, default: Rect) -> Rect {
+    match (
+        middle_well_of(board, stroke.start),
+        middle_well_of(board, stroke.end),
+    ) {
+        (Some(well), Some(_)) => well,
+        _ => default,
+    }
+}
+
+#[cfg(test)]
+mod tests;

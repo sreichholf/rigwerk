@@ -106,7 +106,7 @@ impl RigWerkApp {
         }
     }
 
-    fn mini_scope(&self, ui: &mut egui::Ui) -> egui::Response {
+    pub(super) fn mini_scope(&self, ui: &mut egui::Ui) -> egui::Response {
         let colours = palette(ui.ctx());
         let width = ui.available_width();
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, SCOPE_H), Sense::click());
@@ -142,7 +142,7 @@ impl RigWerkApp {
     }
 
     /// Disabled until the bridge runs on that driver, with the reason on hover.
-    fn input_driver_panel(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn input_driver_panel(&mut self, ui: &mut egui::Ui) {
         let side = AsioPanelSide::Input;
         if let Some(ready) = self.driver_panel(side) {
             if asio_panel_chip(
@@ -159,7 +159,11 @@ impl RigWerkApp {
     }
 }
 
-fn issue_marker(ui: &mut egui::Ui, severity: crate::app::issues::IssueSeverity, hover: &str) {
+pub(super) fn issue_marker(
+    ui: &mut egui::Ui,
+    severity: crate::app::issues::IssueSeverity,
+    hover: &str,
+) {
     let colours = palette(ui.ctx());
     let colour = match severity {
         crate::app::issues::IssueSeverity::Error => colours.error,

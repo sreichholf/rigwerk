@@ -1,4 +1,4 @@
-use super::{format_ms, Sheet};
+use super::{format_ms, Chrome, Sheet};
 use crate::app::settings::rate_label;
 
 #[test]
@@ -8,6 +8,47 @@ fn times_and_rates_follow_the_scale() {
     assert_eq!(format_ms(13.4), "13 ms");
     assert_eq!(rate_label(48_000), "48 kHz");
     assert_eq!(rate_label(44_100), "44.1 kHz");
+}
+
+#[test]
+fn the_console_board_opens_from_the_stored_choice_or_the_page_key() {
+    assert!(!Chrome::at_launch_for_page(0.0, false, "console").board);
+    assert!(Chrome::at_launch_for_page(0.0, true, "console").board);
+    assert!(Chrome::at_launch_for_page(0.0, false, "board").board);
+    assert!(
+        Chrome::at_launch_for_page(0.0, false, " Board ").board,
+        "the key is trimmed and lowercased"
+    );
+    assert!(
+        !Chrome::at_launch_for_page(0.0, false, "tuner").board,
+        "another page key does not force the board"
+    );
+    assert!(!Chrome::at_launch_for_page(0.0, false, "setup").board);
+}
+
+#[test]
+fn collapsed_paths_cover_the_paths_that_exist_and_leave_no_stale_slot() {
+    let mut app = crate::app::blank_app();
+    let second = app.add_path().expect("a free slot");
+    assert!(!app.path_collapsed(0));
+    app.set_path_collapsed(0, true);
+    app.set_path_collapsed(second, true);
+    assert!(app.path_collapsed(0) && app.path_collapsed(second));
+    app.set_path_collapsed(0, false);
+    assert!(!app.path_collapsed(0));
+    assert!(app.path_collapsed(second));
+    app.collapse_all_paths();
+    assert!(app.path_collapsed(0) && app.path_collapsed(second));
+    app.expand_all_paths();
+    assert!(!app.path_collapsed(0) && !app.path_collapsed(second));
+
+    app.collapse_all_paths();
+    app.remove_path(second);
+    app.collapse_all_paths();
+    assert!(
+        !app.chrome.collapsed.contains(&second),
+        "a removed path leaves no entry"
+    );
 }
 
 fn with_effects(names: &[&str]) -> crate::app::RigWerkApp {

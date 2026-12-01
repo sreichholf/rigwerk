@@ -1,6 +1,6 @@
 use egui::{pos2, Pos2, Rect, Vec2};
 
-use super::{Board, Input, PathInput, Port, Side, Tier};
+use super::{Band, Board, Input, PathInput, PedalKind, Port, Side, Tier};
 
 fn long_chain() -> Vec<crate::app::chain::ChainStage> {
     use crate::app::chain::ChainStage;
@@ -57,6 +57,7 @@ fn path(
         muted: false,
         level: 0.0,
         colour: 0,
+        middle_scroll: 0.0,
     }
 }
 
@@ -156,16 +157,29 @@ fn assert_jacks(board: &Board) {
 
 fn assert_edges(input: &Input, board: &Board) {
     for (index, channel) in input.channels.iter().enumerate() {
-        let port = board.ports.resolve(Port::Input(index));
-        assert!((port.x - input.input_card.right()).abs() < 0.5);
-        assert!((port.y - channel.center().y).abs() < 0.5);
+        let ports = &board.ports.inputs[index];
+        assert!(ports
+            .iter()
+            .all(|port| (port.x - input.input_card.right()).abs() < 0.5));
+        let centre = ports.iter().map(|port| port.y).sum::<f32>() / ports.len() as f32;
+        assert!((centre - channel.center().y).abs() < 0.5);
     }
     for (index, row) in board.rows.iter().enumerate() {
         let inlet = board.ports.inlets[index];
         let outlet = board.ports.outlets[index];
         assert!((inlet.x - row.rect.left()).abs() < 0.5);
         assert!((outlet.x - row.rect.right()).abs() < 0.5);
-        assert!((inlet.y - outlet.y).abs() < 0.5);
+        if row.back_in_well() {
+            let last = row
+                .pedals
+                .iter()
+                .filter(|pedal| matches!(pedal.band, super::Band::Middle | super::Band::Back))
+                .max_by(|left, right| left.rect.left().total_cmp(&right.rect.left()))
+                .expect("a folded row has a well");
+            assert!((outlet.y - last.rect.center().y).abs() < 0.5);
+        } else {
+            assert!((inlet.y - outlet.y).abs() < 0.5);
+        }
         if row.tier == Tier::Collapsed {
             assert!((inlet.y - row.rect.center().y).abs() < 0.5);
         }
@@ -175,19 +189,21 @@ fn assert_edges(input: &Input, board: &Board) {
                 .iter()
                 .find(|pedal| pedal.band == super::Band::Middle)
                 .unwrap();
-            assert!((middle_in.x - first.rect.left()).abs() < 0.5);
             assert!((middle_in.y - first.rect.center().y).abs() < 0.5);
-            let inset = first.rect.left() - row.rect.left();
+            assert!((middle_in.x - (row.rect.left() + super::WELL_EDGE)).abs() < 0.5);
             let middle_out = board.ports.middle_out[index].unwrap();
-            assert!((middle_out.x - (row.rect.right() - inset)).abs() < 0.5);
+            assert!((middle_out.x - (row.rect.right() - super::WELL_EDGE)).abs() < 0.5);
             assert!((middle_out.y - middle_in.y).abs() < 0.5);
         }
     }
-    let master_in = board.ports.resolve(Port::MasterIn);
-    assert!((master_in.x - input.master.left()).abs() < 0.5);
-    assert!((master_in.y - input.master.center().y).abs() < 0.5);
+    let master_in = &board.ports.master_in;
+    assert!(master_in
+        .iter()
+        .all(|port| (port.x - input.master.left()).abs() < 0.5));
+    let centre = master_in.iter().map(|port| port.y).sum::<f32>() / master_in.len() as f32;
+    assert!((centre - input.master.center().y).abs() < 0.5);
     let master_out = board.ports.resolve(Port::MasterOut);
-    assert!((master_out.x - input.master.center().x).abs() < 0.5);
+    assert!((master_out.x - (input.master.left() + super::MASTER_BUS_INSET)).abs() < 0.5);
     assert!((master_out.y - input.master.bottom()).abs() < 0.5);
     for (index, output) in input.outputs.iter().enumerate() {
         let port = board.ports.resolve(Port::Output(index));
@@ -200,7 +216,7 @@ fn assert_edges(input: &Input, board: &Board) {
 }
 
 fn shares_axis(a: Pos2, b: Pos2) -> bool {
-    (a.x - b.x).abs() < 0.25 || (a.y - b.y).abs() < 0.25
+    (a.x - b.x).abs() < 0.05 || (a.y - b.y).abs() < 0.05
 }
 
 fn axis_dir(a: Pos2, b: Pos2) -> (i8, i8) {
@@ -227,20 +243,24 @@ fn assert_quarter(points: &[Pos2], start: usize, end: usize) {
     let v2 = outgoing.normalized();
     assert!(
         v1.x.abs().min(v1.y.abs()) < 0.05 && v2.x.abs().min(v2.y.abs()) < 0.05,
-        "corner runs are orthogonal"
+        "corner runs are orthogonal: {v1:?} -> {v2:?} at {start}..{end}"
     );
-    assert!((v1.dot(v2)).abs() < 0.05);
+    assert!(
+        (v1.dot(v2)).abs() < 0.05,
+        "quarter turn: {v1:?} -> {v2:?} at {start}..{end}"
+    );
     let corner = if v1.x.abs() < 0.05 {
         pos2(points[start].x, points[end].y)
     } else {
         pos2(points[end].x, points[start].y)
     };
-    let centre = corner - v1 * 14.0 + v2 * 14.0;
+    let radius = (points[start] - corner).length();
+    let centre = corner - v1 * radius + v2 * radius;
     for point in &points[start..=end] {
-        let radius = (*point - centre).length();
+        let sampled = (*point - centre).length();
         assert!(
-            (radius - 14.0).abs() < 0.5,
-            "sample {point:?} is {radius} from {centre:?}"
+            (sampled - radius).abs() < 0.5,
+            "sample {point:?} is {sampled} from {centre:?}, want {radius}"
         );
     }
 }
@@ -272,7 +292,10 @@ fn assert_elbow_polyline(points: &[Pos2]) {
         arcs += 1;
         previous = None;
     }
-    assert_eq!(arcs, 2, "two quarter-circle corners and no second joint");
+    assert!(
+        (2..=3).contains(&arcs),
+        "two quarter-circle corners, plus the clearance stub"
+    );
     assert!(horizontal, "horizontal run");
     assert!(vertical, "vertical run");
 }
@@ -462,7 +485,6 @@ fn the_middle_run_ends_on_middle_out() {
     assert_reaches_middle_out(&overflow, 0);
     let edge = overflow.ports.middle_out[0].unwrap();
     let middle = sorted_band(&overflow.rows[0], super::Band::Middle);
-    let mut crossed = false;
     let mut kept = false;
     for pair in middle.windows(2) {
         let from = overflow.ports.jacks[0][pair[0]].1;
@@ -472,22 +494,18 @@ fn the_middle_run_ends_on_middle_out() {
             Port::Jack(0, pair[0], Side::Right),
             Port::Jack(0, pair[1], Side::Left),
         );
-        if from.x < edge.x - 0.5 && to.x > edge.x + 0.5 {
-            crossed = true;
-            assert!(!stroke_to_jack);
-            assert!(joined(
-                &overflow,
-                Port::Jack(0, pair[0], Side::Right),
-                Port::MiddleOut(0),
-            ));
-        }
         if from.x > edge.x + 0.5 && to.x > edge.x + 0.5 {
             kept = true;
             assert!(stroke_to_jack);
         }
     }
-    assert!(crossed);
     assert!(kept);
+    let run = overflow
+        .strokes
+        .iter()
+        .find(|stroke| stroke.end == Port::MiddleOut(0))
+        .expect("the run reaches the well socket");
+    assert!(overflow.ports.resolve(run.start).x <= edge.x + 0.5);
 }
 
 fn assert_last_middle_jack_reaches_middle_out(board: &Board, index: usize) {
@@ -637,7 +655,7 @@ fn a_return_has_no_input_cable_and_a_send_ends_on_its_inlet() {
     let return_path = 2;
     let sender = 0;
     assert!(board.strokes.iter().all(|stroke| {
-        stroke.end != Port::Inlet(return_path) || !matches!(stroke.start, Port::Input(_))
+        stroke.end != Port::Inlet(return_path) || !matches!(stroke.start, Port::Input(_, _))
     }));
     let send = board
         .strokes
@@ -672,11 +690,11 @@ fn a_return_has_no_input_cable_and_a_send_ends_on_its_inlet() {
     assert!(board
         .strokes
         .iter()
-        .any(|stroke| stroke.start == Port::Input(0) && stroke.end == Port::Inlet(0)));
+        .any(|stroke| stroke.start == Port::Input(0, 0) && stroke.end == Port::Inlet(0)));
     assert!(board
         .strokes
         .iter()
-        .any(|stroke| stroke.end == Port::MasterIn));
+        .any(|stroke| matches!(stroke.end, Port::MasterIn(_))));
     assert!(board
         .strokes
         .iter()
@@ -874,12 +892,12 @@ fn a_short_vertical_run_takes_the_next_lane() {
     let vertical = board
         .strokes
         .iter()
-        .find(|stroke| stroke.start == Port::Input(0) && stroke.end == Port::Inlet(1))
+        .find(|stroke| stroke.start == Port::Input(0, 1) && stroke.end == Port::Inlet(1))
         .expect("short input run");
     let horizontal = board
         .strokes
         .iter()
-        .find(|stroke| stroke.start == Port::Input(1) && stroke.end == Port::Inlet(0))
+        .find(|stroke| stroke.start == Port::Input(1, 0) && stroke.end == Port::Inlet(0))
         .expect("crossing horizontal");
     let vertical_points = board.points(vertical);
     let horizontal_points = board.points(horizontal);
@@ -947,4 +965,236 @@ fn rig() -> (Input, Board) {
         path(long_chain(), 900.0, false, [true, true], vec![], false),
         path(return_chain(), 900.0, false, [true, true], vec![], true),
     ])
+}
+
+fn kinds_of(row: &super::PathRow, band: Band) -> Vec<PedalKind> {
+    sorted_band(row, band)
+        .into_iter()
+        .map(|index| row.pedals[index].kind)
+        .collect()
+}
+
+fn expected_kinds(
+    stages: &[crate::app::chain::ChainStage],
+) -> (Vec<PedalKind>, Vec<PedalKind>, Vec<PedalKind>) {
+    let split = super::split_stages(stages);
+    let wrap = |stages: &[crate::app::chain::ChainStage]| -> Vec<PedalKind> {
+        stages.iter().copied().map(PedalKind::Stage).collect()
+    };
+    let mut middle = wrap(&split.middle);
+    middle.push(PedalKind::AddEffect);
+    (wrap(&split.front), middle, wrap(&split.back))
+}
+
+fn scrolled_row(
+    stages: Vec<crate::app::chain::ChainStage>,
+    width: f32,
+    scroll: f32,
+) -> (Input, Board) {
+    let mut only = path(stages, width, false, [true, false], vec![], false);
+    only.middle_scroll = scroll;
+    fixture(vec![only])
+}
+
+#[test]
+fn pedals_carry_their_stage_and_band() {
+    let stages = long_chain();
+    let (front, middle, back) = expected_kinds(&stages);
+    for width in [1600.0, 900.0] {
+        let (_, board) = one_row(width, false);
+        let row = &board.rows[0];
+        assert_eq!(kinds_of(row, Band::Front), front);
+        assert_eq!(kinds_of(row, Band::Middle), middle);
+        assert_eq!(kinds_of(row, Band::Back), back);
+        assert_eq!(
+            row.pedals
+                .iter()
+                .filter(|pedal| pedal.kind == PedalKind::AddEffect)
+                .count(),
+            1
+        );
+        assert_eq!(
+            kinds_of(row, Band::Middle).last(),
+            Some(&PedalKind::AddEffect),
+            "the add control ends the middle band"
+        );
+    }
+
+    let (_, collapsed) = one_row(1600.0, true);
+    assert!(collapsed.rows[0].pedals.is_empty());
+    assert!(collapsed.rows[0]
+        .pedals
+        .iter()
+        .all(|pedal| pedal.kind != PedalKind::AddEffect));
+}
+
+#[test]
+fn the_header_band_and_the_lower_well_sit_on_the_row() {
+    let (_, narrow) = one_row(900.0, false);
+    let row = &narrow.rows[0];
+    assert_eq!(row.tier, Tier::Two);
+
+    let header = row.header();
+    assert!((header.left() - row.rect.left()).abs() < 0.5);
+    assert!((header.right() - row.rect.right()).abs() < 0.5);
+    assert!((header.top() - row.rect.top()).abs() < 0.5);
+    assert!((header.height() - super::HEADER).abs() < 0.5);
+
+    let well = row.middle_well().expect("two tiers have a well");
+    assert!((well.left() - row.rect.left()).abs() < 0.5);
+    assert!((well.right() - row.rect.right()).abs() < 0.5);
+    assert!((well.height() - super::PEDAL_H).abs() < 0.5);
+    let first = &row.pedals[sorted_band(row, Band::Middle)[0]];
+    assert!((well.top() - first.rect.top()).abs() < 0.5);
+    assert!((well.center().y - first.rect.center().y).abs() < 0.5);
+    assert!((well.center().y - narrow.ports.middle_in[0].unwrap().y).abs() < 0.5);
+
+    let (_, wide) = one_row(1600.0, false);
+    assert!(wide.rows[0].middle_well().is_none());
+    let (_, collapsed) = one_row(1600.0, true);
+    assert!(collapsed.rows[0].middle_well().is_none());
+    assert!((collapsed.rows[0].header().height() - super::HEADER).abs() < 0.5);
+}
+
+#[test]
+fn the_lower_well_scrolls_its_jacks_not_its_ports() {
+    let scroll = 60.0;
+    let (_, still) = scrolled_row(overflowing_middle(), 703.0, 0.0);
+    let (_, moved) = scrolled_row(overflowing_middle(), 703.0, scroll);
+    assert_eq!(still.rows[0].tier, Tier::Two);
+    assert_eq!(moved.rows[0].tier, Tier::Two);
+    assert!(still.rows[0].middle_scroll_max() >= scroll);
+
+    for (index, (before, after)) in still.rows[0]
+        .pedals
+        .iter()
+        .zip(&moved.rows[0].pedals)
+        .enumerate()
+    {
+        let (before_left, before_right) = still.ports.jacks[0][index];
+        let (after_left, after_right) = moved.ports.jacks[0][index];
+        if before.band == Band::Middle {
+            assert!((after.rect.left() - (before.rect.left() - scroll)).abs() < 0.01);
+            assert!((after_left.x - (before_left.x - scroll)).abs() < 0.5);
+            assert!((after_right.x - (before_right.x - scroll)).abs() < 0.5);
+            assert!((after_left.y - before_left.y).abs() < 0.01);
+        } else {
+            assert_eq!(before.rect, after.rect);
+            assert_eq!(before_left, after_left);
+            assert_eq!(before_right, after_right);
+        }
+    }
+
+    // At rest the ports are the end jacks; once scrolled there is no jack
+    // at the edge, so the elbows meet the well's walls.
+    let (still_in, moved_in) = (still.ports.middle_in[0], moved.ports.middle_in[0]);
+    let (still_out, moved_out) = (still.ports.middle_out[0], moved.ports.middle_out[0]);
+    assert_eq!(still_in, moved_in);
+    assert_eq!(still_out, moved_out);
+    assert!((still_in.unwrap().y - moved_in.unwrap().y).abs() < 0.01);
+    assert!((still_out.unwrap().y - moved_out.unwrap().y).abs() < 0.01);
+    assert_eq!(still.ports.inlets[0], moved.ports.inlets[0]);
+    assert_eq!(still.ports.outlets[0], moved.ports.outlets[0]);
+
+    let first = moved.ports.jacks[0][sorted_band(&moved.rows[0], Band::Middle)[0]].0;
+    assert!(first.x < moved_in.unwrap().x);
+
+    for board in [&still, &moved] {
+        let into = board
+            .strokes
+            .iter()
+            .find(|stroke| stroke.end == Port::MiddleIn(0))
+            .expect("elbow ends on middle in");
+        assert_elbow_polyline(&board.points(into));
+        let out_of = board
+            .strokes
+            .iter()
+            .find(|stroke| stroke.start == Port::MiddleOut(0))
+            .expect("elbow starts on middle out");
+        assert_elbow_polyline(&board.points(out_of));
+    }
+}
+
+#[test]
+fn the_lower_scroll_clamps_to_the_band() {
+    let (_, zero) = scrolled_row(overflowing_middle(), 703.0, 0.0);
+    let max = zero.rows[0].middle_scroll_max();
+    assert!(max > 0.0);
+
+    let (_, at_max) = scrolled_row(overflowing_middle(), 703.0, max);
+    let (_, past) = scrolled_row(overflowing_middle(), 703.0, max + 500.0);
+    for (left, right) in at_max.rows[0].pedals.iter().zip(&past.rows[0].pedals) {
+        assert!((left.rect.left() - right.rect.left()).abs() < 0.01);
+    }
+    assert_eq!(at_max.ports.jacks, past.ports.jacks);
+
+    let (_, under) = scrolled_row(overflowing_middle(), 703.0, -80.0);
+    for (left, right) in zero.rows[0].pedals.iter().zip(&under.rows[0].pedals) {
+        assert_eq!(left.rect, right.rect);
+    }
+
+    let add = at_max.rows[0]
+        .pedals
+        .iter()
+        .find(|pedal| pedal.kind == PedalKind::AddEffect)
+        .expect("add control");
+    let edge = at_max.rows[0].rect.right() - super::LEAD;
+    assert!((add.rect.right() - edge).abs() < 0.5);
+}
+
+#[test]
+fn a_middle_band_that_fits_does_not_scroll() {
+    let (_, wide) = one_row(1600.0, false);
+    assert_eq!(wide.rows[0].middle_scroll_max(), 0.0);
+
+    // Two tiers because the whole row overflows, but the middle alone fits.
+    let (_, narrow) = one_row(900.0, false);
+    assert_eq!(narrow.rows[0].tier, Tier::Two);
+    assert_eq!(narrow.rows[0].middle_scroll_max(), 0.0);
+
+    let (_, collapsed) = one_row(1600.0, true);
+    assert_eq!(collapsed.rows[0].middle_scroll_max(), 0.0);
+}
+
+#[test]
+fn a_one_tier_row_ignores_the_middle_scroll() {
+    let (_, still) = one_row(1600.0, false);
+    let (_, moved) = scrolled_row(long_chain(), 1600.0, 120.0);
+    assert_eq!(moved.rows[0].tier, Tier::One);
+    assert_eq!(moved.rows[0].middle_scroll_max(), 0.0);
+    for (before, after) in still.rows[0].pedals.iter().zip(&moved.rows[0].pedals) {
+        assert_eq!(before.rect, after.rect);
+    }
+    assert_eq!(still.ports.jacks, moved.ports.jacks);
+}
+
+#[test]
+fn a_narrow_row_folds_the_back_into_the_well() {
+    let (input, board) = one_row(424.0, false);
+    let row = &board.rows[0];
+    assert_eq!(row.tier, Tier::Two);
+    assert!(row.back_in_well(), "424 pt cannot hold both ends on top");
+    let well = row.middle_well().expect("a folded row keeps the well");
+    for pedal in &row.pedals {
+        if pedal.band == Band::Front {
+            assert!(pedal.rect.bottom() <= well.top() + 0.5);
+        } else {
+            assert!(pedal.rect.top() >= well.top() - 0.5);
+        }
+    }
+    let first = &row.pedals[sorted_band(row, Band::Front)[0]];
+    assert!((board.ports.inlets[0].y - first.rect.center().y).abs() < 0.5);
+    let back = sorted_band(row, Band::Back);
+    let last = &row.pedals[*back.last().expect("a back group")];
+    assert!((board.ports.outlets[0].y - last.rect.center().y).abs() < 0.5);
+    assert!(board.ports.inlets[0].y < board.ports.outlets[0].y);
+
+    for pair in back.windows(2) {
+        assert!(joined(
+            &board,
+            Port::Jack(0, pair[0], Side::Right),
+            Port::Jack(0, pair[1], Side::Left),
+        ));
+    }
+    assert_edges(&input, &board);
 }

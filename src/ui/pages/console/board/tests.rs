@@ -1,0 +1,544 @@
+use egui::{pos2, Rect, Vec2};
+
+use super::geom::{layout, Band, Input, PathInput, Tier};
+use super::pedal::PedalEvent;
+use super::PathSnap;
+use crate::app::blank_app;
+use crate::app::chain::ChainStage;
+use crate::app::screen::Sheet;
+use crate::app::RigWerkApp;
+use crate::ui::theme::{configure_style, palette};
+use crate::ui::widgets::{node_named, run_frame};
+
+fn board_frame(app: &mut RigWerkApp) -> eframe::egui::accesskit::TreeUpdate {
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree")
+}
+
+fn board_ctx() -> eframe::egui::Context {
+    let ctx = eframe::egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    ctx
+}
+
+fn board_input() -> eframe::egui::RawInput {
+    eframe::egui::RawInput {
+        screen_rect: Some(eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::vec2(1500.0, 900.0),
+        )),
+        ..Default::default()
+    }
+}
+
+fn center(tree: &eframe::egui::accesskit::TreeUpdate, name: &str) -> eframe::egui::Pos2 {
+    let bounds = node_named(tree, name).bounds().expect(name);
+    eframe::egui::pos2(
+        ((bounds.x0 + bounds.x1) / 2.0) as f32,
+        ((bounds.y0 + bounds.y1) / 2.0) as f32,
+    )
+}
+
+fn click(
+    input: &mut eframe::egui::RawInput,
+    at: eframe::egui::Pos2,
+    button: eframe::egui::PointerButton,
+) {
+    input.events.push(eframe::egui::Event::PointerMoved(at));
+    for pressed in [true, false] {
+        input.events.push(eframe::egui::Event::PointerButton {
+            pos: at,
+            button,
+            pressed,
+            modifiers: eframe::egui::Modifiers::default(),
+        });
+    }
+}
+
+fn labels(tree: &eframe::egui::accesskit::TreeUpdate) -> Vec<String> {
+    tree.nodes
+        .iter()
+        .filter_map(|(_, node)| node.label().map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn the_board_names_every_stage_and_its_toggles() {
+    let mut app = blank_app();
+    let tree = board_frame(&mut app);
+    for name in [
+        "Pitch",
+        "Pre EQ",
+        "NAM",
+        "Add effect",
+        "Cab",
+        "Gate",
+        "Post EQ",
+        "Mute Main",
+        "Solo Main",
+    ] {
+        let _ = node_named(&tree, name);
+    }
+}
+
+#[test]
+fn a_collapsed_row_keeps_its_name_and_hides_the_pedals() {
+    let mut app = blank_app();
+    app.set_path_collapsed(0, true);
+    let tree = board_frame(&mut app);
+    let _ = node_named(&tree, "Main");
+    let names = labels(&tree);
+    assert!(!names.iter().any(|name| name == "Pre EQ"));
+    assert!(!names.iter().any(|name| name == "Add effect"));
+
+    app.expand_all_paths();
+    let tree = board_frame(&mut app);
+    let names = labels(&tree);
+    assert!(names.iter().any(|name| name == "Pre EQ"));
+    assert!(names.iter().any(|name| name == "Add effect"));
+}
+
+fn long_chain() -> Vec<ChainStage> {
+    let mut stages = vec![
+        ChainStage::Pitch,
+        ChainStage::PreEq,
+        ChainStage::Gate,
+        ChainStage::Nam(0),
+    ];
+    for index in 0..6 {
+        stages.push(ChainStage::Effect(index));
+    }
+    stages.push(ChainStage::Cab);
+    stages.push(ChainStage::PostEq);
+    stages
+}
+
+fn path(stages: Vec<ChainStage>, width: f32, scroll: f32) -> PathInput {
+    PathInput {
+        stages,
+        width,
+        collapsed: false,
+        feeds: [true, false],
+        sends: Vec::new(),
+        is_return: false,
+        muted: false,
+        level: 0.0,
+        colour: 0,
+        middle_scroll: scroll,
+    }
+}
+
+fn board(stages: Vec<ChainStage>, width: f32, scroll: f32) -> super::geom::Board {
+    let input_card = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(184.0, 1200.0));
+    let channels = vec![
+        Rect::from_min_size(pos2(12.0, 26.0), Vec2::new(160.0, 28.0)),
+        Rect::from_min_size(pos2(12.0, 70.0), Vec2::new(160.0, 28.0)),
+    ];
+    let master = Rect::from_min_size(pos2(280.0 + width + 96.0, 0.0), Vec2::new(240.0, 120.0));
+    layout(&Input {
+        input_card,
+        channels,
+        origin: pos2(280.0, 0.0),
+        paths: vec![path(stages, width, scroll)],
+        master,
+        outputs: Vec::new(),
+    })
+}
+
+#[test]
+fn the_middle_scroll_clamps_to_the_two_tier_band() {
+    let zero = board(long_chain(), 703.0, 0.0);
+    assert_eq!(zero.rows[0].tier, Tier::Two);
+    let max = zero.rows[0].middle_scroll_max();
+    assert!(max > 0.0);
+
+    let at_max = board(long_chain(), 703.0, max);
+    let past = board(long_chain(), 703.0, max + 500.0);
+    for (left, right) in at_max.rows[0].pedals.iter().zip(&past.rows[0].pedals) {
+        assert!((left.rect.left() - right.rect.left()).abs() < 0.01);
+    }
+    assert_eq!(at_max.ports.jacks, past.ports.jacks);
+
+    for (index, (still, moved)) in zero.rows[0]
+        .pedals
+        .iter()
+        .zip(&at_max.rows[0].pedals)
+        .enumerate()
+    {
+        if still.band == Band::Middle {
+            assert!((moved.rect.left() - (still.rect.left() - max)).abs() < 0.01);
+            assert_eq!(
+                at_max.ports.jacks[0][index].0.x,
+                zero.ports.jacks[0][index].0.x - max
+            );
+        } else {
+            assert_eq!(still.rect, moved.rect);
+            assert_eq!(zero.ports.jacks[0][index], at_max.ports.jacks[0][index]);
+        }
+    }
+    assert_eq!(at_max.ports.middle_in, past.ports.middle_in);
+    assert_eq!(at_max.ports.middle_out, past.ports.middle_out);
+    assert_eq!(zero.ports.middle_in, at_max.ports.middle_in);
+    assert_eq!(zero.ports.middle_out, at_max.ports.middle_out);
+}
+
+#[test]
+fn a_one_tier_row_ignores_the_middle_scroll() {
+    let still = board(long_chain(), 1600.0, 0.0);
+    let moved = board(long_chain(), 1600.0, 120.0);
+    assert_eq!(moved.rows[0].tier, Tier::One);
+    assert_eq!(moved.rows[0].middle_scroll_max(), 0.0);
+    for (before, after) in still.rows[0].pedals.iter().zip(&moved.rows[0].pedals) {
+        assert_eq!(before.rect, after.rect);
+    }
+}
+
+#[test]
+fn a_path_snapshot_has_every_stage() {
+    let app = blank_app();
+    let infos = app.path_infos();
+    let context = super::SnapContext {
+        any_solo: false,
+        infos: &infos,
+        marker: None,
+        sheet: None,
+        rate: 48_000,
+    };
+    let snaps: Vec<PathSnap> = app
+        .path_slots()
+        .into_iter()
+        .filter_map(|slot| app.path_snap(slot, &context, 0.0))
+        .collect();
+    let snaps_labels: Vec<&str> = snaps[0]
+        .stages
+        .iter()
+        .map(|stage| stage.name.as_str())
+        .collect();
+    assert!(snaps_labels.contains(&"Pitch"));
+    assert!(snaps_labels.contains(&"NAM"));
+    assert!(snaps_labels.contains(&"Post EQ"));
+}
+
+fn three_effects() -> RigWerkApp {
+    let app = blank_app();
+    app.engine.restore_plugins(
+        0,
+        ["A", "B", "C"]
+            .into_iter()
+            .map(|name| crate::audio::PluginPref {
+                name: name.to_owned(),
+                path: format!("{name}.vst3"),
+                ..Default::default()
+            })
+            .collect(),
+    );
+    app
+}
+
+fn effect_names(app: &RigWerkApp) -> Vec<String> {
+    app.engine
+        .plugin_views(0)
+        .iter()
+        .map(|view| view.name.clone())
+        .collect()
+}
+
+#[test]
+fn a_drop_only_lands_on_the_path_the_drag_started_on() {
+    use super::pedal::drop_delta;
+    assert_eq!(drop_delta(Some(0), 0, 2, 0), Some(-2));
+    assert_eq!(drop_delta(Some(0), 0, 0, 2), Some(2));
+    assert_eq!(drop_delta(Some(0), 0, 2, 2), None, "its own pedal");
+    assert_eq!(drop_delta(Some(1), 0, 2, 0), None, "another path's drag");
+    assert_eq!(drop_delta(None, 0, 2, 0), None, "no recorded origin");
+}
+
+#[test]
+fn a_dropped_effect_takes_the_target_index_and_closes_its_editor() {
+    use super::pedal::drop_delta;
+    let mut app = three_effects();
+    app.open_plugin_editor(0);
+    assert!(app.plugin_editor.is_some(), "the editor is open");
+    let delta = drop_delta(Some(0), 0, 0, 2).expect("the same path");
+    app.move_effect(0, 0, delta);
+    assert_eq!(effect_names(&app), ["B", "C", "A"]);
+    assert!(app.plugin_editor.is_none(), "moving closes the editor");
+}
+
+#[test]
+fn a_dropped_nam_block_moves_inside_its_group() {
+    use super::pedal::drop_delta;
+    let mut app = blank_app();
+    let slot = app.path_slots()[0];
+    for _ in 0..3 {
+        app.add_nam_block(slot).expect("a block");
+    }
+    let before = app.paths[slot].as_ref().unwrap().nam_ids();
+    let delta = drop_delta(Some(slot), slot, 2, 0).expect("the same path");
+    app.move_nam_block(slot, 2, delta);
+    let after = app.paths[slot].as_ref().unwrap().nam_ids();
+    assert_eq!(after, [before[2], before[0], before[1]]);
+}
+
+#[test]
+fn the_board_names_the_led_and_the_pedal_bodies() {
+    let mut app = blank_app();
+    let tree = board_frame(&mut app);
+    for name in [
+        "Bypass Pre EQ",
+        "Bypass Gate",
+        "Bypass Cab",
+        "Bypass Post EQ",
+        "Bypass Pitch",
+        "Double on",
+    ] {
+        let _ = node_named(&tree, name);
+    }
+}
+
+#[test]
+fn the_led_bypasses_without_opening_the_stage_sheet() {
+    let mut app = blank_app();
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "Bypass Pre EQ");
+    let before = app.stage_on(0, ChainStage::PreEq);
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    assert_eq!(app.stage_on(0, ChainStage::PreEq), !before);
+    assert_eq!(app.chrome.sheet, None, "the LED does not open the sheet");
+}
+
+#[test]
+fn the_pedal_body_opens_its_stage_sheet() {
+    let mut app = blank_app();
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "Gate");
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    assert_eq!(app.chrome.sheet, Some(Sheet::Gate { path: 0 }));
+}
+
+#[test]
+fn a_pedal_drag_reorders_the_effects() {
+    let mut app = three_effects();
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let from = center(&tree, "A");
+    let to = center(&tree, "B");
+
+    let mut input = board_input();
+    input.events.push(eframe::egui::Event::PointerMoved(from));
+    input.events.push(eframe::egui::Event::PointerButton {
+        pos: from,
+        button: eframe::egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: eframe::egui::Modifiers::default(),
+    });
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+
+    let mut input = board_input();
+    input.events.push(eframe::egui::Event::PointerMoved(to));
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+
+    let mut input = board_input();
+    input.events.push(eframe::egui::Event::PointerButton {
+        pos: to,
+        button: eframe::egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: eframe::egui::Modifiers::default(),
+    });
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    assert_eq!(effect_names(&app), ["B", "A", "C"]);
+}
+
+#[test]
+fn the_effect_menu_moves_the_pedal_with_the_mixers_command() {
+    let mut app = three_effects();
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "A");
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Secondary);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    let _ = run_frame(&ctx, board_input(), |ui| app.console_page(ui));
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    for item in [
+        "Editor",
+        "Controls",
+        "Bypass",
+        "Move up",
+        "Move down",
+        "Remove",
+    ] {
+        let _ = node_named(&tree, item);
+    }
+    let at = center(&tree, "Move down");
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    assert_eq!(effect_names(&app), ["B", "A", "C"]);
+}
+
+#[test]
+fn a_builtin_pedal_menu_only_offers_bypass() {
+    let mut app = blank_app();
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "Gate");
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Secondary);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    let _ = run_frame(&ctx, board_input(), |ui| app.console_page(ui));
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let _ = node_named(&tree, "Bypass");
+    assert!(!labels(&tree).iter().any(|label| label == "Editor"));
+    let at = center(&tree, "Bypass");
+    let before = app.stage_on(0, ChainStage::Gate);
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    assert_eq!(app.stage_on(0, ChainStage::Gate), !before);
+}
+
+#[test]
+fn alt_arrows_move_a_focused_pedal() {
+    let mut app = three_effects();
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let node = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some("B"))
+        .map(|(id, _)| *id)
+        .expect("the B pedal");
+    let mut input = board_input();
+    input
+        .events
+        .push(eframe::egui::Event::AccessKitActionRequest(
+            eframe::egui::accesskit::ActionRequest {
+                action: eframe::egui::accesskit::Action::Focus,
+                target_node: node,
+                target_tree: eframe::egui::accesskit::TreeId::ROOT,
+                data: None,
+            },
+        ));
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+
+    let mut input = board_input();
+    let alt = eframe::egui::Modifiers {
+        alt: true,
+        ..Default::default()
+    };
+    input
+        .events
+        .push(eframe::egui::Event::ModifiersChanged(alt));
+    input.events.push(eframe::egui::Event::Key {
+        key: eframe::egui::Key::ArrowUp,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: alt,
+    });
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    assert_eq!(effect_names(&app), ["B", "A", "C"]);
+}
+
+fn effect_snap() -> super::pedal::StageSnap {
+    super::pedal::StageSnap {
+        stage: ChainStage::Effect(0),
+        name: "Room".to_owned(),
+        title: "Room".to_owned(),
+        readout: "0.0 ms".to_owned(),
+        on: true,
+        off: false,
+        bypass: false,
+        failed: false,
+        reason: None,
+        selected: false,
+        paused: false,
+        pitch: None,
+    }
+}
+
+#[test]
+fn a_double_click_on_an_effect_asks_for_the_editor_not_the_sheet() {
+    let ctx = board_ctx();
+    let snap = effect_snap();
+    let rect = Rect::from_min_size(pos2(100.0, 100.0), Vec2::new(96.0, 148.0));
+    let id = eframe::egui::Id::unique("board_double_click_pedal");
+    let show = |ui: &mut eframe::egui::Ui, events: &mut Vec<PedalEvent>| {
+        if let Some(event) =
+            super::pedal::paint_pedal(ui, palette(ui.ctx()), rect, &snap, 0, id, rect)
+        {
+            events.push(event);
+        }
+    };
+    let _ = run_frame(&ctx, board_input(), |ui| show(ui, &mut Vec::new()));
+
+    let mut input = board_input();
+    let at = pos2(170.0, 170.0);
+    click(&mut input, at, eframe::egui::PointerButton::Primary);
+    click(&mut input, at, eframe::egui::PointerButton::Primary);
+    let mut events = Vec::new();
+    let _ = run_frame(&ctx, input, |ui| show(ui, &mut events));
+    assert_eq!(events, [PedalEvent::OpenEditor]);
+}
+
+#[test]
+fn the_pitch_led_flips_bypass_and_turns_an_off_stage_on() {
+    let on = crate::audio::PitchSettings {
+        enabled: true,
+        bypass: false,
+        ..Default::default()
+    };
+    let bypassed = super::pedal::led_pitch(on);
+    assert!(bypassed.enabled && bypassed.bypass);
+    assert!(super::pedal::led_pitch(bypassed).enabled && !super::pedal::led_pitch(bypassed).bypass);
+
+    let off = crate::audio::PitchSettings {
+        enabled: false,
+        bypass: false,
+        ..Default::default()
+    };
+    let turned = super::pedal::led_pitch(off);
+    assert!(turned.enabled && !turned.bypass);
+}

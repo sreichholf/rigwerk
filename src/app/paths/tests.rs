@@ -973,3 +973,15 @@ fn a_return_or_a_full_rack_blocks_a_double() {
     assert_eq!(app.double_blocker(0), app.add_path_blocker());
     assert!(app.double_blocker(0).is_some());
 }
+
+#[test]
+fn a_removed_slot_does_not_collapse_the_next_path() {
+    let mut app = blank_app();
+    let second = app.add_path().expect("a free slot");
+    app.set_path_collapsed(second, true);
+    assert!(app.remove_path(second));
+    app.engine.service_plugins();
+    let again = app.add_path().expect("the free slot is reused");
+    assert_eq!(again, second);
+    assert!(!app.path_collapsed(again));
+}

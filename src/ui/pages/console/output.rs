@@ -123,7 +123,7 @@ impl RigWerkApp {
         }
     }
 
-    fn plays_dots(&mut self, ui: &mut egui::Ui, device: usize, label: bool) {
+    pub(super) fn plays_dots(&mut self, ui: &mut egui::Ui, device: usize, label: bool) {
         let colours = palette(ui.ctx());
         let paths: Vec<(usize, u8, String)> = self
             .path_slots()
@@ -162,7 +162,7 @@ impl RigWerkApp {
 }
 
 /// `— LUFS` until the first three seconds are in.  The trim has its own line.
-fn loudness_line(reading: LoudnessReading) -> String {
+pub(super) fn loudness_line(reading: LoudnessReading) -> String {
     if reading.short_term_lufs > crate::audio::SILENCE_LUFS {
         format!("{:.1} LUFS", reading.short_term_lufs)
     } else {
@@ -170,7 +170,7 @@ fn loudness_line(reading: LoudnessReading) -> String {
     }
 }
 
-fn badge_chip(ui: &mut egui::Ui, badge: OutputBadge) {
+pub(super) fn badge_chip(ui: &mut egui::Ui, badge: OutputBadge) {
     let colours = palette(ui.ctx());
     let text_font = font(Face::SansMedium, TypeRole::GridHeader);
     let label = badge.label();
@@ -206,7 +206,7 @@ fn badge_chip(ui: &mut egui::Ui, badge: OutputBadge) {
     row_info(&response, egui::Role::Label, true, label, None, None);
 }
 
-fn badge_icon(ui: &mut egui::Ui, badge: OutputBadge) {
+pub(super) fn badge_icon(ui: &mut egui::Ui, badge: OutputBadge) {
     let colours = palette(ui.ctx());
     let letter = match badge {
         OutputBadge::Clock => "C",
@@ -245,7 +245,7 @@ fn badge_icon(ui: &mut egui::Ui, badge: OutputBadge) {
     let _ = response.on_hover_text(badge.label());
 }
 
-fn metronome_toggle(ui: &mut egui::Ui, on: bool, mini: bool) -> egui::Response {
+pub(super) fn metronome_toggle(ui: &mut egui::Ui, on: bool, mini: bool) -> egui::Response {
     let colours = palette(ui.ctx());
     let text_font = font(Face::Sans, TypeRole::Secondary);
     let width = if mini { 28.0 } else { ui.available_width() };
@@ -301,7 +301,7 @@ fn metronome_toggle(ui: &mut egui::Ui, on: bool, mini: bool) -> egui::Response {
     })
 }
 
-fn limiter_bar(ui: &mut egui::Ui, reduction_db: f32) {
+pub(super) fn limiter_bar(ui: &mut egui::Ui, reduction_db: f32) {
     let colours = palette(ui.ctx());
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 4.0), Sense::hover());
