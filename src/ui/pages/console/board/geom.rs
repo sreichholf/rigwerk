@@ -606,6 +606,30 @@ fn away_from_cards(x: f32, column_left: f32, column_right: f32) -> f32 {
     }
 }
 
+/// Positive y is down, so `1` bulges toward the bottom of the screen.  A
+/// centred gap is the same distance from both cards.  The upper edge wins
+/// that tie so the arc does not climb into the card above the gap.
+fn away_from_rows(y: f32, rows: &[PathRow]) -> f32 {
+    let mut best_dist = f32::MAX;
+    let mut best_edge = y;
+    for row in rows {
+        for edge in [row.rect.top(), row.rect.bottom()] {
+            let dist = (y - edge).abs();
+            let closer = dist < best_dist - 0.01;
+            let tied_upper = (dist - best_dist).abs() <= 0.01 && edge < best_edge;
+            if closer || tied_upper {
+                best_dist = dist;
+                best_edge = edge;
+            }
+        }
+    }
+    if best_edge <= y {
+        1.0
+    } else {
+        -1.0
+    }
+}
+
 fn next_free(lanes: &[usize], path: usize, start: usize) -> usize {
     let mut lane = start;
     while lanes
@@ -663,6 +687,7 @@ fn settle_lanes(
 fn hops_for(
     cables: &[GutterCable],
     lanes: &[usize],
+    rows: &[PathRow],
     column_left: f32,
     column_right: f32,
 ) -> Vec<Vec<Hop>> {
@@ -684,7 +709,7 @@ fn hops_for(
         let sign = if further_is_vertical {
             away_from_cards(hit.at.x, column_left, column_right)
         } else {
-            -1.0
+            away_from_rows(hit.at.y, rows)
         };
         hops[cable].push(Hop {
             at: hit.at,
@@ -736,40 +761,113 @@ fn index_of(pedals: &[Pedal], band: Band, last: bool) -> Option<usize> {
     found
 }
 
-fn internal_strokes(row_index: usize, row: &PathRow, path: &PathInput, strokes: &mut Vec<Stroke>) {
-    if row.tier == Tier::Collapsed {
-        return;
+fn sorted_indexes(row: &PathRow, band: Option<Band>) -> Vec<usize> {
+    let mut indexes: Vec<usize> = (0..row.pedals.len())
+        .filter(|&index| band.is_none_or(|band| row.pedals[index].band == band))
+        .collect();
+    indexes.sort_by(|&left, &right| {
+        row.pedals[left]
+            .rect
+            .left()
+            .total_cmp(&row.pedals[right].rect.left())
+    });
+    indexes
+}
+
+fn wire_jacks(
+    strokes: &mut Vec<Stroke>,
+    row_index: usize,
+    row: &PathRow,
+    indexes: &[usize],
+    path: &PathInput,
+) {
+    for pair in indexes.windows(2) {
+        push_run(
+            strokes,
+            vec![
+                jack_pair(&row.pedals[pair[0]]).1,
+                jack_pair(&row.pedals[pair[1]]).0,
+            ],
+            Port::Jack(row_index, pair[0], Side::Right),
+            Port::Jack(row_index, pair[1], Side::Left),
+            path,
+        );
     }
-    let bands = match row.tier {
-        Tier::Two => [Band::Front, Band::Back, Band::Middle],
-        _ => [Band::Front, Band::Middle, Band::Back],
+}
+
+/// The elbow is fixed on the well's right edge.  A jack already past
+/// that edge belongs to the scroll and is not drawn back to it.
+fn reach_middle_out(strokes: &mut Vec<Stroke>, row_index: usize, row: &PathRow, path: &PathInput) {
+    let indexes = sorted_indexes(row, Some(Band::Middle));
+    let Some(&first) = indexes.first() else {
+        return;
     };
-    for band in bands {
-        let mut indexes: Vec<usize> = row
-            .pedals
-            .iter()
-            .enumerate()
-            .filter(|(_, pedal)| pedal.band == band)
-            .map(|(index, _)| index)
-            .collect();
-        indexes.sort_by(|&left, &right| {
-            row.pedals[left]
-                .rect
-                .left()
-                .total_cmp(&row.pedals[right].rect.left())
-        });
-        for pair in indexes.windows(2) {
+    let edge = pos2(row.rect.right() - LEAD, jack_pair(&row.pedals[first]).0.y);
+    let mut ended = false;
+    for pair in indexes.windows(2) {
+        let from = jack_pair(&row.pedals[pair[0]]).1;
+        let to = jack_pair(&row.pedals[pair[1]]).0;
+        if from.x <= edge.x + 0.5 && to.x > edge.x + 0.5 {
             push_run(
                 strokes,
-                vec![
-                    jack_pair(&row.pedals[pair[0]]).1,
-                    jack_pair(&row.pedals[pair[1]]).0,
-                ],
+                vec![from, edge],
+                Port::Jack(row_index, pair[0], Side::Right),
+                Port::MiddleOut(row_index),
+                path,
+            );
+            ended = true;
+        } else {
+            push_run(
+                strokes,
+                vec![from, to],
                 Port::Jack(row_index, pair[0], Side::Right),
                 Port::Jack(row_index, pair[1], Side::Left),
                 path,
             );
         }
+    }
+    if ended {
+        return;
+    }
+    let Some(&last) = indexes.last() else {
+        return;
+    };
+    let from = jack_pair(&row.pedals[last]).1;
+    if from.x <= edge.x + 0.5 {
+        push_run(
+            strokes,
+            vec![from, edge],
+            Port::Jack(row_index, last, Side::Right),
+            Port::MiddleOut(row_index),
+            path,
+        );
+    }
+}
+
+fn internal_strokes(row_index: usize, row: &PathRow, path: &PathInput, strokes: &mut Vec<Stroke>) {
+    if row.tier == Tier::Collapsed {
+        return;
+    }
+    if row.tier == Tier::One {
+        // The three bands share a jack y.  The back pedals are right-aligned,
+        // so the wire into them is the long gap, not a new joint.
+        wire_jacks(strokes, row_index, row, &sorted_indexes(row, None), path);
+    } else {
+        wire_jacks(
+            strokes,
+            row_index,
+            row,
+            &sorted_indexes(row, Some(Band::Front)),
+            path,
+        );
+        wire_jacks(
+            strokes,
+            row_index,
+            row,
+            &sorted_indexes(row, Some(Band::Back)),
+            path,
+        );
+        reach_middle_out(strokes, row_index, row, path);
     }
     let inlet = Port::Inlet(row_index);
     let outlet = Port::Outlet(row_index);
@@ -1051,7 +1149,7 @@ pub(crate) fn layout(input: &Input) -> Board {
     settle_lanes(&mut cables, &mut lanes, |cables, lanes| {
         fill_polys(cables, lanes, &ports, &rows, column_left, column_right);
     });
-    let hops = hops_for(&cables, &lanes, column_left, column_right);
+    let hops = hops_for(&cables, &lanes, &rows, column_left, column_right);
     for (cable, hops) in cables.iter().zip(hops) {
         let shaped = round_corners(insert_hops(&cable.poly, &hops));
         if shaped.len() < 2 {

@@ -2,10 +2,6 @@ use egui::{pos2, Pos2, Rect, Vec2};
 
 use super::{Board, Input, PathInput, Port, Side, Tier};
 
-fn near(a: Pos2, b: Pos2) -> bool {
-    (a - b).length() < 0.5
-}
-
 fn long_chain() -> Vec<crate::app::chain::ChainStage> {
     use crate::app::chain::ChainStage;
     vec![
@@ -89,21 +85,41 @@ fn fixture(paths: Vec<PathInput>) -> (Input, Board) {
     (input, board)
 }
 
-fn assert_ends(board: &Board) {
-    for stroke in &board.strokes {
-        let points = board.points(stroke);
-        assert!(points.len() >= 2);
-        assert!(
-            near(points[0], board.ports.resolve(stroke.start)),
-            "start {points:?} vs {:?}",
-            board.ports.resolve(stroke.start)
-        );
-        assert!(
-            near(*points.last().unwrap(), board.ports.resolve(stroke.end)),
-            "end {points:?} vs {:?}",
-            board.ports.resolve(stroke.end)
-        );
+fn on_span(a: Pos2, b: Pos2, point: Pos2) -> bool {
+    let ab = b - a;
+    let len2 = ab.length_sq();
+    if len2 < 1e-4 {
+        return (point - a).length() < 0.5;
     }
+    let t = (point - a).dot(ab) / len2;
+    if !(0.0..=1.0).contains(&t) {
+        return (point - a).length() < 0.5 || (point - b).length() < 0.5;
+    }
+    (a + ab * t - point).length() < 0.5
+}
+
+fn sorted_band(row: &super::PathRow, band: super::Band) -> Vec<usize> {
+    let mut indexes: Vec<usize> = row
+        .pedals
+        .iter()
+        .enumerate()
+        .filter(|(_, pedal)| pedal.band == band)
+        .map(|(index, _)| index)
+        .collect();
+    indexes.sort_by(|&left, &right| {
+        row.pedals[left]
+            .rect
+            .left()
+            .total_cmp(&row.pedals[right].rect.left())
+    });
+    indexes
+}
+
+fn joined(board: &Board, start: Port, end: Port) -> bool {
+    board
+        .strokes
+        .iter()
+        .any(|stroke| stroke.start == start && stroke.end == end)
 }
 
 fn assert_jacks(board: &Board) {
@@ -183,6 +199,84 @@ fn assert_edges(input: &Input, board: &Board) {
     }
 }
 
+fn shares_axis(a: Pos2, b: Pos2) -> bool {
+    (a.x - b.x).abs() < 0.25 || (a.y - b.y).abs() < 0.25
+}
+
+fn axis_dir(a: Pos2, b: Pos2) -> (i8, i8) {
+    let delta = b - a;
+    (
+        if delta.x.abs() < 0.25 {
+            0
+        } else {
+            delta.x.signum() as i8
+        },
+        if delta.y.abs() < 0.25 {
+            0
+        } else {
+            delta.y.signum() as i8
+        },
+    )
+}
+
+fn assert_quarter(points: &[Pos2], start: usize, end: usize) {
+    assert!(start > 0 && end + 1 < points.len());
+    let incoming = points[start] - points[start - 1];
+    let outgoing = points[end + 1] - points[end];
+    let v1 = incoming.normalized();
+    let v2 = outgoing.normalized();
+    assert!(
+        v1.x.abs().min(v1.y.abs()) < 0.05 && v2.x.abs().min(v2.y.abs()) < 0.05,
+        "corner runs are orthogonal"
+    );
+    assert!((v1.dot(v2)).abs() < 0.05);
+    let corner = if v1.x.abs() < 0.05 {
+        pos2(points[start].x, points[end].y)
+    } else {
+        pos2(points[end].x, points[start].y)
+    };
+    let centre = corner - v1 * 14.0 + v2 * 14.0;
+    for point in &points[start..=end] {
+        let radius = (*point - centre).length();
+        assert!(
+            (radius - 14.0).abs() < 0.5,
+            "sample {point:?} is {radius} from {centre:?}"
+        );
+    }
+}
+
+fn assert_elbow_polyline(points: &[Pos2]) {
+    let mut previous: Option<(i8, i8)> = None;
+    let mut index = 0;
+    let mut arcs = 0;
+    let mut horizontal = false;
+    let mut vertical = false;
+    while index + 1 < points.len() {
+        if shares_axis(points[index], points[index + 1]) {
+            let dir = axis_dir(points[index], points[index + 1]);
+            if let Some(earlier) = previous {
+                assert_eq!(earlier, dir, "sharp corner at {:?}", points[index]);
+            }
+            previous = Some(dir);
+            let span = (points[index + 1] - points[index]).length();
+            horizontal |= dir.0 != 0 && span > 8.0;
+            vertical |= dir.1 != 0 && span > 8.0;
+            index += 1;
+            continue;
+        }
+        let arc_start = index;
+        while index + 1 < points.len() && !shares_axis(points[index], points[index + 1]) {
+            index += 1;
+        }
+        assert_quarter(points, arc_start, index);
+        arcs += 1;
+        previous = None;
+    }
+    assert!(arcs >= 2, "both corners are quarter circles");
+    assert!(horizontal, "horizontal run");
+    assert!(vertical, "vertical run");
+}
+
 fn assert_elbows(board: &Board) {
     for (index, row) in board.rows.iter().enumerate() {
         let into = board
@@ -196,13 +290,19 @@ fn assert_elbows(board: &Board) {
         if row.tier == Tier::Two {
             let into = into.expect("elbow ends on middle in");
             let out_of = out_of.expect("elbow starts on middle out");
-            let into_points = board.points(into);
-            let out_points = board.points(out_of);
-            assert!(near(
-                *into_points.last().unwrap(),
-                board.ports.middle_in[index].unwrap()
-            ));
-            assert!(near(out_points[0], board.ports.middle_out[index].unwrap()));
+            assert_elbow_polyline(&board.points(into));
+            assert_elbow_polyline(&board.points(out_of));
+            let front = sorted_band(row, super::Band::Front);
+            let back = sorted_band(row, super::Band::Back);
+            for &from in &front {
+                for &to in &back {
+                    assert!(!joined(
+                        board,
+                        Port::Jack(index, from, Side::Right),
+                        Port::Jack(index, to, Side::Left),
+                    ));
+                }
+            }
         } else {
             assert!(into.is_none());
             assert!(out_of.is_none());
@@ -301,15 +401,128 @@ fn assert_crossings(board: &Board, expect_hop: bool) {
 }
 
 #[test]
-fn stroke_ends_are_the_ports() {
-    let (_, board) = rig();
-    assert_ends(&board);
-    let (_, wide) = one_row(1600.0, false);
-    assert_ends(&wide);
-    let (_, narrow) = one_row(900.0, false);
-    assert_ends(&narrow);
-    let (_, collapsed) = one_row(1600.0, true);
-    assert_ends(&collapsed);
+fn one_tier_joins_every_adjacent_jack() {
+    let (_, board) = one_row(1600.0, false);
+    assert_eq!(board.rows[0].tier, Tier::One);
+    let row = &board.rows[0];
+    let mut order: Vec<usize> = (0..row.pedals.len()).collect();
+    order.sort_by(|&left, &right| {
+        row.pedals[left]
+            .rect
+            .left()
+            .total_cmp(&row.pedals[right].rect.left())
+    });
+    for pair in order.windows(2) {
+        let start = Port::Jack(0, pair[0], Side::Right);
+        let end = Port::Jack(0, pair[1], Side::Left);
+        let stroke = board
+            .strokes
+            .iter()
+            .find(|stroke| stroke.start == start && stroke.end == end)
+            .expect("adjacent jacks");
+        let from = board.ports.resolve(start);
+        let to = board.ports.resolve(end);
+        for point in &stroke.interior {
+            assert!(
+                on_span(from, to, *point),
+                "interior {point:?} off {from:?} -> {to:?}"
+            );
+        }
+    }
+    let front = sorted_band(row, super::Band::Front);
+    let middle = sorted_band(row, super::Band::Middle);
+    let back = sorted_band(row, super::Band::Back);
+    let after_front = board
+        .ports
+        .resolve(Port::Jack(0, *front.last().unwrap(), Side::Right));
+    let before_middle = board.ports.resolve(Port::Jack(0, middle[0], Side::Left));
+    let after_add = board
+        .ports
+        .resolve(Port::Jack(0, *middle.last().unwrap(), Side::Right));
+    let before_cab = board.ports.resolve(Port::Jack(0, back[0], Side::Left));
+    assert!((after_front - before_middle).length() > 1.0);
+    assert!((after_add - before_cab).length() > (after_front - before_middle).length() + 1.0);
+}
+
+#[test]
+fn the_middle_run_ends_on_middle_out() {
+    let (_, board) = one_row(900.0, false);
+    assert_reaches_middle_out(&board, 0);
+
+    let (_, overflow) = fixture(vec![path(
+        overflowing_middle(),
+        703.0,
+        false,
+        [true, false],
+        vec![],
+        false,
+    )]);
+    assert_eq!(overflow.rows[0].tier, Tier::Two);
+    assert_reaches_middle_out(&overflow, 0);
+    let edge = overflow.ports.middle_out[0].unwrap();
+    let middle = sorted_band(&overflow.rows[0], super::Band::Middle);
+    let mut crossed = false;
+    let mut kept = false;
+    for pair in middle.windows(2) {
+        let from = overflow.ports.jacks[0][pair[0]].1;
+        let to = overflow.ports.jacks[0][pair[1]].0;
+        let stroke_to_jack = joined(
+            &overflow,
+            Port::Jack(0, pair[0], Side::Right),
+            Port::Jack(0, pair[1], Side::Left),
+        );
+        if from.x < edge.x - 0.5 && to.x > edge.x + 0.5 {
+            crossed = true;
+            assert!(!stroke_to_jack);
+            assert!(joined(
+                &overflow,
+                Port::Jack(0, pair[0], Side::Right),
+                Port::MiddleOut(0),
+            ));
+        }
+        if from.x > edge.x + 0.5 && to.x > edge.x + 0.5 {
+            kept = true;
+            assert!(stroke_to_jack);
+        }
+    }
+    assert!(crossed);
+    assert!(kept);
+}
+
+fn assert_reaches_middle_out(board: &Board, index: usize) {
+    let middle_out = board.ports.middle_out[index].expect("middle out");
+    let stroke = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.end == Port::MiddleOut(index))
+        .expect("a stroke ends on middle out");
+    let anchor = stroke
+        .interior
+        .last()
+        .copied()
+        .unwrap_or_else(|| board.ports.resolve(stroke.start));
+    assert!((anchor.y - middle_out.y).abs() < 0.5);
+    assert!(anchor.x <= middle_out.x + 0.5);
+    assert!(board
+        .strokes
+        .iter()
+        .any(|stroke| stroke.start == Port::MiddleOut(index)));
+}
+
+fn overflowing_middle() -> Vec<crate::app::chain::ChainStage> {
+    use crate::app::chain::ChainStage;
+    let mut stages = vec![
+        ChainStage::Pitch,
+        ChainStage::PreEq,
+        ChainStage::Gate,
+        ChainStage::Nam(0),
+    ];
+    for index in 0..6 {
+        stages.push(ChainStage::Effect(index));
+    }
+    stages.push(ChainStage::Cab);
+    stages.push(ChainStage::PostEq);
+    stages
 }
 
 #[test]
@@ -392,19 +605,40 @@ fn cables_cross_only_at_a_hop() {
 fn a_return_has_no_input_cable_and_a_send_ends_on_its_inlet() {
     let (_, board) = rig();
     let return_path = 2;
+    let sender = 0;
     assert!(board.strokes.iter().all(|stroke| {
-        !matches!(stroke.start, Port::Input(_)) || stroke.end != Port::Inlet(return_path)
+        stroke.end != Port::Inlet(return_path) || !matches!(stroke.start, Port::Input(_))
     }));
     let send = board
         .strokes
         .iter()
-        .find(|stroke| stroke.start == Port::Outlet(0) && stroke.end == Port::Inlet(return_path))
+        .find(|stroke| {
+            stroke.start == Port::Outlet(sender) && stroke.end == Port::Inlet(return_path)
+        })
         .expect("send");
-    let points = board.points(send);
-    assert!(near(
-        *points.last().unwrap(),
-        board.ports.inlets[return_path]
-    ));
+    let gap_y = if return_path > sender {
+        (board.rows[return_path - 1].rect.bottom() + board.rows[return_path].rect.top()) * 0.5
+    } else {
+        (board.rows[return_path].rect.bottom() + board.rows[return_path + 1].rect.top()) * 0.5
+    };
+    let column_left = board.rows[sender].rect.left();
+    let column_right = board
+        .rows
+        .iter()
+        .map(|row| row.rect.right())
+        .fold(column_left, f32::max);
+    assert!(send
+        .interior
+        .iter()
+        .any(|point| (point.y - gap_y).abs() < 0.5));
+    assert!(send
+        .interior
+        .iter()
+        .any(|point| point.x > column_right + 0.5));
+    assert!(send
+        .interior
+        .iter()
+        .any(|point| point.x < column_left - 0.5));
     assert!(board
         .strokes
         .iter()
@@ -417,6 +651,76 @@ fn a_return_has_no_input_cable_and_a_send_ends_on_its_inlet() {
         .strokes
         .iter()
         .any(|stroke| matches!(stroke.end, Port::Output(_))));
+}
+
+#[test]
+fn a_horizontal_hop_in_the_send_gap_leaves_the_nearer_card() {
+    // The sender is two lanes out from the path whose vertical crosses the
+    // gap.  One lane is inside the end margin, so that crossing is not a hop.
+    let (_, board) = fixture(vec![
+        path(return_chain(), 900.0, false, [true, false], vec![], true),
+        path(long_chain(), 900.0, false, [true, false], vec![], false),
+        path(long_chain(), 900.0, false, [false, false], vec![], false),
+        path(long_chain(), 900.0, false, [true, false], vec![0], false),
+    ]);
+    let mut found = false;
+    for stroke in &board.strokes {
+        let points = board.points(stroke);
+        let mut index = 0;
+        while index + 1 < points.len() {
+            if shares_axis(points[index], points[index + 1]) {
+                index += 1;
+                continue;
+            }
+            let start = index;
+            while index + 1 < points.len() && !shares_axis(points[index], points[index + 1]) {
+                index += 1;
+            }
+            let arc = &points[start..=index];
+            let chord = *arc.last().unwrap() - arc[0];
+            if chord.y.abs() < 0.5 && (9.0..=11.0).contains(&chord.x.abs()) {
+                let centre = arc[0] + chord * 0.5;
+                if let Some((above, below)) = gap_around(&board.rows, centre.y) {
+                    found = true;
+                    for point in arc {
+                        let radius = (*point - centre).length();
+                        assert!((radius - 5.0).abs() < 0.75, "radius {radius} at {point:?}");
+                    }
+                    let d_above = centre.y - above;
+                    let d_below = below - centre.y;
+                    if d_above <= d_below + 0.25 {
+                        for point in arc {
+                            assert!(
+                                (point.y - above).abs() + 0.05 >= d_above,
+                                "arc {point:?} climbs toward the card above {centre:?}"
+                            );
+                        }
+                    }
+                    if d_below + 0.25 < d_above {
+                        for point in arc {
+                            assert!(
+                                (point.y - below).abs() + 0.05 >= d_below,
+                                "arc {point:?} climbs toward the card below {centre:?}"
+                            );
+                        }
+                    }
+                }
+            }
+            index += 1;
+        }
+    }
+    assert!(found, "horizontal hop in the send gap");
+}
+
+fn gap_around(rows: &[super::PathRow], y: f32) -> Option<(f32, f32)> {
+    for pair in rows.windows(2) {
+        let above = pair[0].rect.bottom();
+        let below = pair[1].rect.top();
+        if y > above + 0.5 && y < below - 0.5 {
+            return Some((above, below));
+        }
+    }
+    None
 }
 
 #[test]
