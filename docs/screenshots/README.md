@@ -133,7 +133,7 @@ Environment variables for screenshot runs:
 
 | Variable | Values |
 | --- | --- |
-| `RIGWERK_PAGE` | `console`, `tuner`, `setup` |
+| `RIGWERK_PAGE` | `console`, `board`, `tuner`, `setup` |
 | `RIGWERK_SHEET` | `double`, `pitch`, `eq`, `gate`, `nam`, `cab`, `effect` (a stand-in effect when the chain is empty), `path`, `output` (the clock output), `match-paths`, `scope`, `diagnostics`; on the selected path, applied after the setup |
 | `RIGWERK_DRAWER` | `browser`, `issues` |
 | `RIGWERK_THEME` | `dark`, `light`: wins over the saved theme for the run |

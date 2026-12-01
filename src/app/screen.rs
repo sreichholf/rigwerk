@@ -1,6 +1,7 @@
 //! One sheet at a time.  A path in a sheet is its engine slot.  *Setup*
 //! opens Setup at a section; Done and Esc return to the console.
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use crate::app::chain::{neighbour_stage, ChainSelection, ChainStage};
@@ -180,6 +181,9 @@ pub(crate) struct Chrome {
     pub(crate) reveal_path: Option<usize>,
     /// The open stage should be scrolled into view in its chain.
     pub(crate) follow_stage: bool,
+    pub(crate) board: bool,
+    /// Collapsed board rows, by engine slot.  Window state, so not saved.
+    pub(crate) collapsed: BTreeSet<usize>,
 }
 
 impl Default for Chrome {
@@ -203,23 +207,31 @@ impl Default for Chrome {
             remove_confirm: None,
             reveal_path: None,
             follow_stage: false,
+            board: false,
+            collapsed: BTreeSet::new(),
         }
     }
 }
 
 impl Chrome {
-    /// Saved sheet height, then the screenshot hooks.
-    pub(crate) fn at_launch(sheet_height: f32) -> Self {
+    pub(crate) fn at_launch(sheet_height: f32, console_board: bool) -> Self {
+        let page = std::env::var("RIGWERK_PAGE").unwrap_or_default();
+        Self::at_launch_for_page(sheet_height, console_board, &page)
+    }
+
+    /// Takes the key, so a test does not change the environment its sibling
+    /// tests share.
+    pub(crate) fn at_launch_for_page(sheet_height: f32, console_board: bool, page: &str) -> Self {
         let mut chrome = Self {
             sheet_height,
             ..Self::default()
         };
-        let page = std::env::var("RIGWERK_PAGE").unwrap_or_default();
         let page = page.trim().to_lowercase();
         let sheet = std::env::var("RIGWERK_SHEET").unwrap_or_default();
         if page == "diagnostics" || sheet.trim().eq_ignore_ascii_case("diagnostics") {
             chrome.sheet = Some(Sheet::Diagnostics);
         }
+        chrome.board = console_board || page == "board";
         let drawer = std::env::var("RIGWERK_DRAWER").unwrap_or_default();
         if drawer.trim().eq_ignore_ascii_case("issues") {
             chrome.drawer = Some(Drawer::Issues);
@@ -467,6 +479,33 @@ impl RigWerkApp {
         let low = available.min(SHEET_MIN);
         let high = available.clamp(low, SHEET_MAX);
         height.clamp(low, high)
+    }
+
+    pub(crate) fn path_collapsed(&self, slot: usize) -> bool {
+        self.chrome.collapsed.contains(&slot)
+    }
+
+    pub(crate) fn set_path_collapsed(&mut self, slot: usize, collapsed: bool) {
+        if collapsed {
+            self.chrome.collapsed.insert(slot);
+        } else {
+            self.chrome.collapsed.remove(&slot);
+        }
+    }
+
+    pub(crate) fn expand_all_paths(&mut self) {
+        self.chrome.collapsed.clear();
+    }
+
+    /// A removed path must not leave its slot behind: the next path to take
+    /// that slot would start collapsed.
+    pub(crate) fn collapse_all_paths(&mut self) {
+        self.chrome.collapsed = self
+            .paths
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, path)| path.is_some().then_some(slot))
+            .collect();
     }
 
     /// Clamps `pitch`, notes a reset or a switch in the log, and sends it

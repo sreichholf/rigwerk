@@ -350,6 +350,7 @@ impl RigWerkApp {
             sessions: self.sessions.clone(),
             session_name: self.session_name.clone(),
             page: page_key(self.page).to_owned(),
+            console_board: self.chrome.board,
             eq_edit: self.eq_edit.index() as u8,
             output_tab_low_latency: self.devices.output_tab_low_latency,
             selected_session: self.selected_session,
@@ -547,6 +548,7 @@ impl RigWerkApp {
             sessions: _,
             session_name: _,
             page: _,
+            console_board: _,
             eq_edit: _,
             output_tab_low_latency: _,
             selected_session: _,
@@ -639,7 +641,8 @@ impl RigWerkApp {
         self.ui_size = preferences.ui_size;
         self.effect_double_click = preferences.effect_double_click;
         self.last_click_mask = preferences.last_click_mask;
-        self.chrome = screen::Chrome::at_launch(preferences.sheet_height);
+        self.chrome =
+            screen::Chrome::at_launch(preferences.sheet_height, preferences.console_board);
         self.drift = preferences.drift;
         self.low_latency_output = if cfg!(target_os = "windows") {
             matches!(wasapi_output_mode, WasapiOutputMode::RealStyle)

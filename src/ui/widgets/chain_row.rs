@@ -140,23 +140,7 @@ pub(crate) fn chain_row(ui: &mut egui::Ui, row: &ChainRow<'_>) -> egui::Response
         event = event.or(arrows(ui, &response));
     }
 
-    let menu = match row.menu {
-        RowMenu::Effect => response.context_menu(|ui| effect_menu(ui, &mut event)),
-        RowMenu::Nam => response.context_menu(|ui| nam_menu(ui, &mut event)),
-        RowMenu::Builtin => response.context_menu(|ui| {
-            if menu_item(ui, "Bypass") {
-                event = Some(ChainEvent::Bypass);
-                ui.close();
-            }
-        }),
-        RowMenu::Switch => response.context_menu(|ui| {
-            if menu_item(ui, if row.on { "Turn off" } else { "Turn on" }) {
-                event = Some(ChainEvent::Bypass);
-                ui.close();
-            }
-        }),
-    };
-    let _ = menu;
+    row_menu(&response, row.menu, row.on, &mut event);
 
     paint(ui, row, rect, led);
     if row.effect() {
@@ -241,7 +225,43 @@ fn ctrl_enter(ui: &egui::Ui) -> bool {
     focused && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter))
 }
 
-fn arrows(ui: &egui::Ui, response: &egui::Response) -> Option<ChainEvent> {
+/// The context menu a row kind offers, shared with the board's pedals.
+/// A switch row reads *Turn on* / *Turn off*, not *Bypass*.
+pub(crate) fn row_menu(
+    response: &egui::Response,
+    menu: RowMenu,
+    on: bool,
+    event: &mut Option<ChainEvent>,
+) {
+    match menu {
+        RowMenu::Effect => {
+            response.clone().context_menu(|ui| effect_menu(ui, event));
+        }
+        RowMenu::Nam => {
+            response.clone().context_menu(|ui| nam_menu(ui, event));
+        }
+        RowMenu::Builtin => {
+            response.clone().context_menu(|ui| {
+                if menu_item(ui, "Bypass") {
+                    *event = Some(ChainEvent::Bypass);
+                    ui.close();
+                }
+            });
+        }
+        RowMenu::Switch => {
+            response.clone().context_menu(|ui| {
+                if menu_item(ui, if on { "Turn off" } else { "Turn on" }) {
+                    *event = Some(ChainEvent::Bypass);
+                    ui.close();
+                }
+            });
+        }
+    }
+}
+
+/// Alt+↑ / Alt+↓ on a focused row.  The focus lock is what keeps the
+/// surrounding scroll area from taking them.
+pub(crate) fn arrows(ui: &egui::Ui, response: &egui::Response) -> Option<ChainEvent> {
     if !response.has_focus() {
         return None;
     }

@@ -31,6 +31,8 @@ pub(crate) struct Preferences {
     pub(crate) sessions: Vec<Session>,
     pub(crate) session_name: String,
     pub(crate) page: String,
+    #[serde(default)]
+    pub(crate) console_board: bool,
     /// 0 pre, 1 post.
     pub(crate) eq_edit: u8,
     pub(crate) output_tab_low_latency: bool,
@@ -191,6 +193,7 @@ impl Default for Preferences {
             sessions: Vec::new(),
             session_name: "My guitar rig".to_owned(),
             page: "console".to_owned(),
+            console_board: false,
             eq_edit: 0,
             output_tab_low_latency: cfg!(target_os = "linux"),
             selected_session: None,

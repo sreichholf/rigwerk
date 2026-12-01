@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RigWerk board view</title>
+<style>
+@font-face { font-family: "IBM Plex Sans"; src: url("../assets/fonts/RigWerkSans-Regular.ttf") format("truetype"); font-weight: 400; }
+@font-face { font-family: "IBM Plex Sans"; src: url("../assets/fonts/RigWerkSans-Medium.ttf") format("truetype"); font-weight: 500; }
+@font-face { font-family: "IBM Plex Sans"; src: url("../assets/fonts/RigWerkSans-SemiBold.ttf") format("truetype"); font-weight: 600; }
+@font-face { font-family: "IBM Plex Mono"; src: url("../assets/fonts/RigWerkMono-Regular.ttf") format("truetype"); font-weight: 400; }
+@font-face { font-family: "IBM Plex Mono"; src: url("../assets/fonts/RigWerkMono-Medium.ttf") format("truetype"); font-weight: 500; }
+body{margin:0}
+.rw{--bg:#121211;--bar:#0d0d0c;--strip:#1a1918;--slot:#222120;--well:#0f0f0e;--line:#2a2825;--line2:#3a3733;--text:#ebe7df;--text2:#b0aa9f;--text3:#948e83;--led-off:#7d776e;--accent:#19c2a9;--accent-text:#5fe3cf;--accent-bg:#102e29;--warn:#ffcc4d;--meter:#cfc8bb;--path0:#7fb2d6;--path1:#c49bd8;--path2:#9cc48a;--path3:#e39aa6;--glow:0.55;--tier2:#0b0b0a}
+.rw{background:var(--bg);color:var(--text);font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:15.6px;min-height:100vh;display:flex;flex-direction:column}
+.rw *{box-sizing:border-box}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+.btn{font:inherit;font-size:16.8px;color:var(--text);background:var(--slot);border:1px solid var(--line2);border-radius:8px;padding:6px 12px;cursor:pointer;line-height:1.2}
+.btn.sm{font-size:14.4px;padding:4px 9px}
+.btn.on{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-text)}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden;background:var(--slot)}
+.seg button{font:inherit;font-size:15px;border:0;background:transparent;color:var(--text2);padding:6px 14px}
+.seg button.act{background:var(--accent-bg);color:var(--accent-text);box-shadow:inset 0 0 0 1px var(--accent)}
+.label{font-size:15.6px;color:var(--text2)}
+.colhead{font-size:15.6px;color:var(--text2);height:34px;display:flex;align-items:center;gap:10px}
+.card{background:var(--strip);border:1px solid var(--line);border-radius:10px}
+.row{position:relative;background:var(--strip);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.row::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--pc)}
+.rowhead{display:flex;align-items:center;gap:10px;padding:0 12px 0 6px;height:44px;margin-top:3px;white-space:nowrap}
+.row.collapsed .rowhead{height:50px}
+.chev{width:32px;height:32px;border-radius:8px;border:0;background:transparent;color:var(--text2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 auto}
+.chev svg{transition:transform .15s}
+.chev.open svg{transform:rotate(90deg)}
+.pname{font-weight:600;font-size:18px}
+.src{font-size:14.4px;color:var(--text2);border:1px solid var(--line2);border-radius:6px;padding:2px 8px;background:var(--slot)}
+.meta{font-size:14.4px;color:var(--text3)}
+.spacer{flex:1 1 auto;min-width:8px}
+.chips{display:flex;gap:4px;align-items:center;overflow:hidden;min-width:0;flex:0 1 auto}
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:13.2px;padding:2px 7px 2px 6px;border-radius:6px;background:var(--slot);border:1px solid var(--line);color:var(--text2);flex:0 0 auto}
+.chip i{width:7px;height:7px;border-radius:50%;display:inline-block;border:1.5px solid var(--led-off)}
+.chip.c-on{color:var(--text)}
+.chip.c-on i{background:var(--accent);border-color:var(--accent)}
+.chip.c-byp i{border-color:var(--warn)}
+.chip.c-off{opacity:.7}
+.chip.amp{border-color:var(--line2);background:var(--bar)}
+.chip-link{width:8px;height:2px;background:var(--pc);opacity:.7;flex:0 0 auto}
+.lvl{display:flex;align-items:center;gap:8px}
+.hmeter{width:90px;height:6px;border-radius:3px;background:var(--well);position:relative;overflow:hidden;border:1px solid var(--line)}
+.hmeter b{position:absolute;left:0;top:0;bottom:0;background:var(--meter)}
+.hfader{width:110px;height:20px;position:relative}
+.hfader .trk{position:absolute;left:0;right:0;top:9px;height:2px;background:var(--line2);border-radius:1px}
+.hfader .cap{position:absolute;top:2px;width:12px;height:16px;margin-left:-6px;border-radius:3px;background:var(--slot);border:1px solid var(--meter)}
+.hfader .cap::after{content:"";position:absolute;left:2px;right:2px;top:6px;height:2px;background:var(--meter)}
+.db{font-size:14.4px;width:62px;text-align:right}
+.ms{font:inherit;font-size:13.2px;font-weight:500;width:28px;height:26px;border-radius:6px;border:1px solid var(--line2);background:var(--slot);color:var(--text);cursor:pointer;padding:0}
+.ms.on{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-text)}
+.board2{position:relative;border-top:1px solid var(--line)}
+.tier{position:relative;height:184px;display:flex;align-items:center;overflow:hidden;background-color:var(--well);background-image:repeating-linear-gradient(180deg,transparent 0 22px,rgba(128,120,110,.07) 22px 23px)}
+.tier.t2{background-color:var(--tier2);border-top:1px solid var(--line);box-shadow:inset 0 8px 10px -8px rgba(0,0,0,.5);padding:0 26px}
+.wire{flex:0 0 18px;height:4px;background:var(--pc);border-radius:2px;position:relative;z-index:1}
+.wire.lead{flex:0 0 14px}
+.wire.fill{flex:1 0 18px}
+.gapfill{flex:1 1 48px;min-width:36px}
+.pedal{flex:0 0 auto;width:120px;height:160px;border-radius:10px;background:var(--slot);border:1px solid var(--line2);position:relative;z-index:1;display:flex;flex-direction:column;padding:11px 10px 10px;box-shadow:0 2px 0 var(--bar),0 6px 14px rgba(0,0,0,.25)}
+.pedal.mini{width:92px;padding:11px 8px 10px}
+.pedal.pitchp{width:108px}
+.pedal::before{content:"";position:absolute;left:8px;right:8px;top:0;height:4px;border-radius:0 0 3px 3px;background:var(--pc)}
+.pedal.amp{width:112px;background:var(--strip);border-color:var(--led-off);padding-top:17px}
+.pedal.amp::before{left:0;right:0;top:0;height:11px;border-radius:9px 9px 0 0;background:repeating-linear-gradient(90deg,var(--pc) 0 2px,transparent 2px 5px);opacity:.75}
+.pedal.st-byp::before{opacity:.35}
+.pedal.st-off::before{background:var(--line2)}
+.pedal.st-off{background:var(--strip);border-style:dashed}
+.pedal.st-off .ptitle,.pedal.st-off .psub,.pedal.st-off .read{color:var(--text3)}
+.pedal.st-byp .ptitle{color:var(--text2)}
+.pedal .jack{position:absolute;top:76px;width:8px;height:12px;background:var(--line2);border-radius:2px}
+.pedal .jack.l{left:-5px}.pedal .jack.r{right:-5px}
+.ptop{display:flex;align-items:center;gap:6px;height:16px}
+.led{width:9px;height:9px;border-radius:50%;flex:0 0 auto;border:1.5px solid var(--led-off)}
+.led.led-on{background:var(--accent);border-color:var(--accent);box-shadow:0 0 8px 1px rgba(25,194,169,var(--glow))}
+.led.led-byp{border-color:var(--warn)}
+.kind{font-size:11.5px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.word{margin-left:auto;font-size:11.5px;color:var(--text2)}
+.st-on .word{color:var(--accent-text)}
+.st-byp .word{color:var(--warn)}
+.mini .kind,.amp .kind{display:none}
+.ptitle{font-weight:600;font-size:15.6px;margin-top:8px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.psub{font-size:12.6px;color:var(--text3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:16px}
+.knobrow{display:flex;align-items:center;gap:8px;margin-top:8px}
+.knob{display:none}
+.knobrow .read{flex:1 1 auto;min-width:0;text-align:center;padding:4px 6px;border-radius:6px;background:var(--well);border:1px solid var(--line);color:var(--text)}
+.st-off .knobrow .read{color:var(--text3)}
+.read{font-size:13.2px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.foot{margin-top:auto;align-self:center;width:38px;height:38px;border-radius:50%;cursor:pointer;border:2px solid var(--line2);background:radial-gradient(circle at 40% 35%,var(--line2),var(--strip) 70%);box-shadow:0 2px 0 var(--bar),inset 0 0 0 4px var(--slot);padding:0}
+.tri{margin-top:auto;display:flex;border:1px solid var(--line2);border-radius:7px;overflow:hidden}
+.tri button{flex:1 1 0;font:inherit;font-size:11px;padding:7px 0;border:0;background:var(--strip);color:var(--text2);cursor:pointer}
+.tri button+button{border-left:1px solid var(--line2)}
+.tri button.a-on{background:var(--accent-bg);color:var(--accent-text)}
+.tri button.a-byp{color:var(--warn);box-shadow:inset 0 -2px 0 var(--warn)}
+.tri button.a-off{background:var(--line);color:var(--text)}
+.addslot{flex:0 0 auto;width:96px;height:160px;border-radius:10px;border:1.5px dashed var(--line2);background:transparent;color:var(--text2);font:inherit;font-size:14.4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.addslot b{font-size:26px;font-weight:400;line-height:1}
+.ampbox{position:absolute;top:6px;bottom:6px;border-radius:12px;border:1px solid var(--line2);background:rgba(128,120,110,.06);z-index:0;pointer-events:none}
+.ampbox .tag{position:absolute;left:12px;bottom:0;transform:translateY(55%);font-size:11.5px;color:var(--text3);background:var(--well);padding:0 6px;white-space:nowrap}
+.ampbox.fxbox .tag{top:0;bottom:auto;transform:translateY(-55%)}
+.grp{position:relative;display:flex;align-items:center;height:168px;margin:0 6px;padding:0 8px;border:1px solid var(--line2);border-radius:12px;background:rgba(128,120,110,.05);flex:0 0 auto}
+.grp .tag{position:absolute;top:0;left:12px;transform:translateY(-55%);font-size:11.5px;color:var(--text3);background:var(--tier2);padding:0 6px;white-space:nowrap}
+.mid{flex:1 1 auto;min-width:0;position:relative;align-self:stretch;margin:12px 0;border-radius:12px;border:1px solid var(--line2);background:rgba(128,120,110,.04)}
+.midscroll{position:absolute;inset:0;display:flex;align-items:center;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.midscroll::-webkit-scrollbar{display:none}
+.fade{position:absolute;top:0;bottom:0;width:56px;z-index:2;pointer-events:none;display:none}
+.fade.show{display:block}
+.fade.l{left:0;border-radius:12px 0 0 12px;background:linear-gradient(90deg,var(--tier2) 20%,transparent)}
+.fade.r{right:0;border-radius:0 12px 12px 0;background:linear-gradient(270deg,var(--tier2) 20%,transparent)}
+.arrow{position:absolute;top:50%;z-index:3;width:32px;height:32px;margin-top:-16px;border-radius:50%;border:1px solid var(--line2);background:var(--slot);color:var(--text);display:none;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.arrow.show{display:flex}
+.arrow.l{left:6px}.arrow.r{right:6px}
+.count{position:absolute;bottom:0;right:12px;z-index:3;font-size:11.5px;color:var(--text3);background:var(--tier2);padding:0 6px;transform:translateY(55%);white-space:nowrap}
+.loopsvg{position:absolute;top:0;height:368px;overflow:visible;pointer-events:none;z-index:4}
+.loopsvg .u{fill:none;stroke:var(--bar);stroke-width:8;stroke-linecap:round}
+.loopsvg .k{fill:none;stroke:var(--pc);stroke-width:4;stroke-linecap:round}
+.gutter{position:relative}
+.gutter svg{position:absolute;left:0;top:0;overflow:visible}
+.lane-u{fill:none;stroke:var(--bar);stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+.lane-k{fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.lane-k.muted{stroke-dasharray:2 7;opacity:.6}
+.sock{fill:var(--slot);stroke:var(--line2);stroke-width:2}
+.sockdot{fill:var(--bar)}
+.inrow{height:68px;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:0 12px;border-top:1px solid var(--line)}
+.inrow .top{display:flex;align-items:center;gap:8px}
+.inname{font-family:"IBM Plex Mono",monospace;font-weight:500;font-size:14.4px}
+.feeds{margin-left:auto;display:flex;gap:4px}
+.feeds i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.out{height:96px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.out .top{display:flex;align-items:center;gap:8px}
+.oname{font-weight:600;font-size:15.6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 auto;min-width:0}
+.badge{font-size:12px;padding:2px 7px;border-radius:5px;background:var(--slot);color:var(--text2);border:1px solid var(--line);white-space:nowrap}
+.badge.clock{color:var(--accent-text);border-color:var(--accent);background:var(--accent-bg)}
+.pdots{display:flex;gap:4px}
+.pdots i{width:9px;height:9px;border-radius:50%;display:inline-block;border:1.5px solid}
+.bus{position:absolute;left:10px;width:3px;background:var(--meter);border-radius:2px;opacity:.75}
+.stub{position:absolute;left:10px;width:20px;height:3px;background:var(--meter);opacity:.75}
+.statusbar{height:32px;background:var(--bar);border-top:1px solid var(--line);display:flex;align-items:center;gap:22px;padding:0 16px;font-family:"IBM Plex Mono",monospace;font-size:13.2px;color:var(--text2)}
+.titlebar{height:54px;background:var(--bar);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 12px;white-space:nowrap}
+.legend{display:flex;gap:14px;align-items:center;font-size:13.2px;color:var(--text3)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+</style>
+</head>
+<body>
+<div class="rw" id="app"></div>
+<script>
+const S = (id, type, name, sub, read, angle, state) => ({ id, type, name, sub, read, angle, state });
+const PATHS = [
+  { id: 'clean', name: 'Clean', pc: 0, src: 'In 1 L + In 1 R · stereo', ins: [0, 1], lat: 'Estimated 1.3 ms', dsp: '1 %', level: '0.0 dB', fader: 83, meter: 58, stages: [
+    S('pitch', 'pitch', 'Pitch', 'Delay 8.0 ms', null, 0, 'off'),
+    S('pre', 'builtin', 'Pre EQ', '3 bands', '+2.0 dB', 40, 'on'),
+    S('nam', 'nam', 'NAM', 'No capture', null, 0, 'off'),
+    S('comp', 'effect', 'ZamCompX2', 'Zam · LV2', '−18 dB', -60, 'on'),
+    S('cab', 'builtin', 'Cab', 'No IR', null, 0, 'off'),
+    S('gate', 'builtin', 'Gate', 'Threshold', '−48 dB', -90, 'off'),
+    S('post', 'builtin', 'Post EQ', '2 bands', '−1.0 dB', -20, 'on')
+  ] },
+  { id: 'room', name: 'Room', pc: 1, src: 'In 1 L · mono', ins: [0], lat: 'Estimated 10 ms', dsp: '11 %', level: '0.0 dB', fader: 83, meter: 64, stages: [
+    S('pitch', 'pitch', 'Pitch', 'Delay 12 ms', '−12 st', -110, 'byp'),
+    S('pre', 'builtin', 'Pre EQ', 'Low cut', '+1.5 dB', 30, 'on'),
+    S('nam1', 'nam', 'Drive Pedal', 'A1 Lite', '0.0 dB', 0, 'on'),
+    S('nam2', 'nam', 'Crunch Amp', 'A1 Standard', '+2.0 dB', 40, 'on'),
+    S('verb', 'effect', 'ZamVerb', 'Zam · VST3', 'Wet 30 %', -50, 'on'),
+    S('max', 'effect', 'ZaMaximX2', 'Zam · VST3 · 10 ms', '−1.0 dB', 90, 'on'),
+    S('cab', 'builtin', 'Cab', '4x12 closed', null, 0, 'on'),
+    S('gate', 'builtin', 'Gate', 'Threshold', '−48 dB', -90, 'off'),
+    S('post', 'builtin', 'Post EQ', '2 bands', '0.0 dB', 0, 'on')
+  ] },
+  { id: 'drive', name: 'Drive', pc: 2, src: 'In 1 L · mono', ins: [0], lat: 'Estimated 12 ms', dsp: '9 %', level: '−2.0 dB', fader: 76, meter: 70, stages: [
+    S('pitch', 'pitch', 'Pitch', 'Delay 8.0 ms', null, 0, 'off'),
+    S('pre', 'builtin', 'Pre EQ', 'Mid push', '+3.0 dB', 60, 'on'),
+    S('nam1', 'nam', 'Drive Pedal', 'A1 Lite', '0.0 dB', 0, 'on'),
+    S('nam2', 'nam', 'Crunch Amp', 'A1 Standard', '+2.0 dB', 40, 'on'),
+    S('verb', 'effect', 'ZamVerb', 'Zam · VST3', 'Wet 20 %', -70, 'on'),
+    S('max', 'effect', 'ZaMaximX2', 'Zam · VST3 · 10 ms', '−1.0 dB', 90, 'on'),
+    S('verb2', 'effect', 'ZamVerb', 'Zam · VST3', 'Wet 60 %', 30, 'byp'),
+    S('delay', 'effect', 'ZamDelay', 'Zam · VST3', '375 ms', 20, 'on'),
+    S('eq2', 'effect', 'ZamEQ2', 'Zam · VST3', '+2.0 dB', 40, 'on'),
+    S('tube', 'effect', 'ZamTube', 'Zam · VST3', 'Drive 4', 10, 'byp'),
+    S('sat', 'effect', 'ZamAutoSat', 'Zam · VST3', 'Wet 50 %', 0, 'on'),
+    S('c670', 'effect', 'ZamComp', 'Zam · VST3', '−12 dB', -40, 'on'),
+    S('geq', 'effect', 'ZamGEQ31', 'Zam · VST3', '31 bands', 0, 'on'),
+    S('deq', 'effect', 'ZamDynamicEQ', 'Zam · VST3', '−3.0 dB', -30, 'byp'),
+    S('gt', 'effect', 'ZamGate', 'Zam · VST3', '−60 dB', -100, 'on'),
+    S('hd', 'effect', 'ZamHeadX2', 'Zam · VST3', 'Width 90 %', 80, 'on'),
+    S('cab', 'builtin', 'Cab', '4x12 closed', null, 0, 'on'),
+    S('gate', 'builtin', 'Gate', 'Threshold', '−48 dB', -90, 'off'),
+    S('post', 'builtin', 'Post EQ', '2 bands', '0.0 dB', 0, 'on')
+  ] },
+  { id: 'stream', name: 'Stream', pc: 3, src: 'In 1 + In 2 · stereo', ins: [0, 1, 2, 3], lat: 'Estimated 0.0 ms', dsp: '0 %', level: '0.0 dB', fader: 83, meter: 0, stages: [
+    S('pitch', 'pitch', 'Pitch', 'Delay 8.0 ms', null, 0, 'off'),
+    S('pre', 'builtin', 'Pre EQ', 'High shelf', '+2.0 dB', 40, 'on'),
+    S('nam', 'nam', 'NAM', 'No capture', null, 0, 'off'),
+    S('cab', 'builtin', 'Cab', 'No IR', null, 0, 'off'),
+    S('gate', 'builtin', 'Gate', 'Threshold', '−48 dB', -90, 'off'),
+    S('post', 'builtin', 'Post EQ', '2 bands', '0.0 dB', 0, 'on')
+  ] }
+];
+const INPUTS = [
+  { name: 'In 1 L', meter: 62 }, { name: 'In 1 R', meter: 58 },
+  { name: 'In 2 L', meter: 12 }, { name: 'In 2 R', meter: 10 }
+];
+const OUTPUTS = [
+  { name: 'Studio Monitors', badge: 'Clock · Low latency', clock: true, map: [1, 1, 1, 0], meter: 64 },
+  { name: 'Desk Speakers', badge: 'In graph', map: [1, 1, 1, 0], meter: 64 },
+  { name: 'RigWerk Out', badge: 'Virtual', map: [1, 1, 1, 1], meter: 66 },
+  { name: 'USB Headphones', badge: 'In graph', map: [1, 1, 1, 0], meter: 64 }
+];
+const LEAD = 14, WIRE = 18, MINI = 92, PITCH = 108, AMP = 112, FX = 120, ADD = 96;
+const T1 = 92, T2 = 276, CH = 184;
+const ROW_ONE = 47 + 184 + 2, ROW_TWO = 47 + 368 + 2, ROW_COL = 56, GAP = 12;
+const IN_TOP = 93, IN_STEP = 68, OUT_TOP = 176, OUT_H = 96, OUT_GAP = 10;
+const FRONT = ['pitch', 'pre'], BACK = ['cab', 'gate', 'post'];
+const WORD = { on: 'On', byp: 'Bypass', off: 'Off' };
+const KIND = { pitch: 'Built-in', builtin: 'Built-in', nam: '', effect: 'Effect' };
+const state = { st: {}, col: { stream: true }, mute: { stream: true }, solo: {} };
+const scrollLeft = {};
+
+function stateOf(p, s) { return state.st[p.id + '.' + s.id] ?? s.state; }
+function esc(v) { return String(v ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+function sizeOf(s) { return s.type === 'pitch' ? 'pitchp' : s.type === 'nam' ? 'amp' : s.type === 'effect' ? '' : 'mini'; }
+
+function pedalHTML(p, s) {
+  const st = stateOf(p, s);
+  const key = p.id + '.' + s.id;
+  const size = sizeOf(s);
+  const knob = s.read ? '<div class="knobrow"><span class="read mono">' + esc(s.read) + '</span></div>' : '';
+  const foot = s.type === 'pitch'
+    ? '<div class="tri">' + ['on', 'byp', 'off'].map((v) => '<button type="button" data-act="seg" data-key="' + key + '" data-v="' + v + '" class="' + (st === v ? 'a-' + v : '') + '">' + WORD[v] + '</button>').join('') + '</div>'
+    : '<button type="button" class="foot" data-act="foot" data-key="' + key + '" data-type="' + s.type + '" data-cur="' + st + '"></button>';
+  return '<div class="pedal st-' + st + (size ? ' ' + size : '') + '"><span class="jack l"></span><span class="jack r"></span>'
+    + '<div class="ptop"><span class="led led-' + st + '"></span><span class="kind">' + KIND[s.type] + '</span><span class="word">' + WORD[st] + '</span></div>'
+    + '<div class="ptitle">' + esc(s.name) + '</div><div class="psub">' + esc(s.sub) + '</div>' + knob + foot + '</div>';
+}
+
+function runsOf(stages) {
+  const middle = stages.filter((s) => s.type === 'nam' || s.type === 'effect');
+  const runs = [];
+  middle.forEach((s) => {
+    const k = s.type === 'nam' ? 'amp' : 'fx';
+    const last = runs[runs.length - 1];
+    if (!last || last.k !== k) runs.push({ k, items: [s] });
+    else last.items.push(s);
+  });
+  if (!runs.some((r) => r.k === 'fx')) runs.push({ k: 'fx', items: [] });
+  return runs;
+}
+
+function stripHTML(p) {
+  return runsOf(p.stages).map((r) => {
+    const body = r.items.map((s, i) => (i ? '<span class="wire"></span>' : '') + pedalHTML(p, s)).join('');
+    const add = r.k === 'fx' ? (r.items.length ? '<span class="wire"></span>' : '') + '<button type="button" class="addslot"><b>+</b>Add effect</button>' : '';
+    return '<div class="grp"><span class="tag">' + (r.k === 'amp' ? 'Amp' : 'Effects') + '</span>' + body + add + '</div>';
+  }).join('');
+}
+
+function rowPedals(p, list, from) {
+  return list.map((s, i) => (i >= from ? '<span class="wire"></span>' : '') + pedalHTML(p, s)).join('');
+}
+
+function chipsHTML(p, front, amps, fx, back) {
+  const bits = [];
+  const push = (label, cls) => bits.push('<span class="chip-link"></span><span class="chip ' + cls + '"><i></i>' + esc(label) + '</span>');
+  front.forEach((s) => push(s.name, 'c-' + stateOf(p, s)));
+  amps.forEach((s) => push(s.name, 'amp c-' + stateOf(p, s)));
+  if (fx.length) push(fx.length + (fx.length === 1 ? ' effect' : ' effects'), 'c-' + (fx.some((s) => stateOf(p, s) === 'on') ? 'on' : 'byp'));
+  back.forEach((s) => push(s.name, 'c-' + stateOf(p, s)));
+  bits.push('<span class="chip-link"></span>');
+  return bits.join('');
+}
+
+function elbows() {
+  const preRight = LEAD + PITCH + WIRE + MINI;
+  const downX = 40;
+  const sendD = 'M ' + preRight + ' ' + T1 + ' L ' + preRight + ' ' + (CH - 14)
+    + ' Q ' + preRight + ' ' + CH + ' ' + (preRight - 14) + ' ' + CH
+    + ' L ' + (downX + 14) + ' ' + CH + ' Q ' + downX + ' ' + CH + ' ' + downX + ' ' + (CH + 14)
+    + ' L ' + downX + ' ' + (T2 - 14) + ' Q ' + downX + ' ' + T2 + ' ' + (downX + 14) + ' ' + T2 + ' L ' + (downX + 22) + ' ' + T2;
+  const cabFromRight = LEAD + 3 * MINI + 2 * WIRE;
+  const RW = cabFromRight + 48;
+  const cabX = RW - cabFromRight;
+  const edgeX = RW - 40;
+  const retD = 'M ' + (edgeX - 22) + ' ' + T2 + ' L ' + (edgeX - 14) + ' ' + T2
+    + ' Q ' + edgeX + ' ' + T2 + ' ' + edgeX + ' ' + (T2 - 14)
+    + ' L ' + edgeX + ' ' + (CH + 14) + ' Q ' + edgeX + ' ' + CH + ' ' + (edgeX - 14) + ' ' + CH
+    + ' L ' + (cabX + 14) + ' ' + CH + ' Q ' + cabX + ' ' + CH + ' ' + cabX + ' ' + (CH - 14) + ' L ' + cabX + ' ' + T1;
+  return '<svg class="loopsvg" style="left:0" width="' + (preRight + 8) + '" height="368" aria-hidden="true"><path d="' + sendD + '" class="u"></path><path d="' + sendD + '" class="k"></path></svg>'
+    + '<svg class="loopsvg" style="right:0" width="' + RW + '" height="368" aria-hidden="true"><path d="' + retD + '" class="u"></path><path d="' + retD + '" class="k"></path></svg>';
+}
+
+function layout(rowW) {
+  let y = 0;
+  return PATHS.map((p) => {
+    const collapsed = !!state.col[p.id];
+    const front = p.stages.filter((s) => FRONT.includes(s.id));
+    const back = p.stages.filter((s) => BACK.includes(s.id));
+    const amps = p.stages.filter((s) => s.type === 'nam');
+    const fx = p.stages.filter((s) => s.type === 'effect');
+    const ampStart = LEAD + PITCH + MINI + 2 * WIRE;
+    const ampSpan = amps.length * AMP + Math.max(0, amps.length - 1) * WIRE;
+    const fxSpan = fx.length * (FX + WIRE) + ADD;
+    const needed = ampStart + ampSpan + WIRE + fxSpan + WIRE + 3 * MINI + 2 * WIRE + LEAD;
+    const inline = needed <= rowW;
+    const h = collapsed ? ROW_COL : inline ? ROW_ONE : ROW_TWO;
+    const jy = y + (collapsed ? 29 : 1 + 47 + 1 + T1);
+    y += h + GAP;
+    return { p, collapsed, muted: !!state.mute[p.id], solo: !!state.solo[p.id], front, back, amps, fx, inline, h, jy, ampStart, ampSpan };
+  });
+}
+
+function render() {
+  const col = document.getElementById('paths');
+  const rowW = Math.max((col ? col.clientWidth : 1048) - 2, 640);
+  const paths = layout(rowW);
+  const pathsH = paths.reduce((sum, row) => sum + row.h, 0) + GAP * (paths.length - 1);
+  const outBottom = OUT_TOP + OUTPUTS.length * (OUT_H + OUT_GAP) - OUT_GAP;
+  const boardH = Math.max(pathsH, outBottom, 520);
+  const kept = {};
+  document.querySelectorAll('.midscroll').forEach((el) => { kept[el.dataset.pid] = el.scrollLeft; });
+
+  const pathHTML = paths.map((row) => {
+    const p = row.p;
+    const pc = 'var(--path' + p.pc + ')';
+    const head = '<div class="rowhead"><button class="chev' + (row.collapsed ? '' : ' open') + '" data-act="col" data-id="' + p.id + '"><svg width="14" height="14" viewBox="0 0 14 14"><path d="M5 3.5l3.5 3.5L5 10.5" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"></path></svg></button>'
+      + '<span class="pname">' + p.name + '</span><span class="src">' + p.src + '</span>'
+      + (row.collapsed ? '<div class="chips">' + chipsHTML(p, row.front, row.amps, row.fx, row.back) + '</div>' : '')
+      + (!row.collapsed && row.fx.length ? '<button class="btn sm" data-act="bypass" data-id="' + p.id + '">Bypass all effects</button>' : '')
+      + '<div class="spacer"></div><span class="meta mono">' + p.lat + '</span><span class="meta mono">DSP ' + p.dsp + '</span>'
+      + '<div class="lvl"><div class="hmeter"><b style="width:' + (row.muted ? 0 : p.meter) + '%"></b></div><div class="hfader"><div class="trk"></div><div class="cap" style="left:' + p.fader + '%"></div></div><span class="mono db">' + p.level + '</span>'
+      + '<button class="ms' + (row.muted ? ' on' : '') + '" data-act="mute" data-id="' + p.id + '">M</button><button class="ms' + (row.solo ? ' on' : '') + '" data-act="solo" data-id="' + p.id + '">S</button></div></div>';
+    let board = '';
+    if (!row.collapsed && row.inline) {
+      const fxL = row.ampStart + row.ampSpan + WIRE - 10;
+      const fxW = row.fx.length * (FX + WIRE) + ADD + 20;
+      board = '<div class="board2" style="height:184px"><div class="tier"><div class="ampbox" style="left:' + (row.ampStart - 10) + 'px;width:' + (row.ampSpan + 20) + 'px"><span class="tag">Amp</span></div>'
+        + (row.fx.length ? '<div class="ampbox fxbox" style="left:' + fxL + 'px;width:' + fxW + 'px"><span class="tag">Effects</span></div>' : '')
+        + '<span class="wire lead"></span>' + rowPedals(p, row.front, 1)
+        + row.amps.map((s) => '<span class="wire"></span>' + pedalHTML(p, s)).join('')
+        + row.fx.map((s) => '<span class="wire"></span>' + pedalHTML(p, s)).join('')
+        + '<span class="wire"></span><button type="button" class="addslot"><b>+</b>Add effect</button><span class="wire fill"></span>'
+        + rowPedals(p, row.back, 1) + '<span class="wire lead"></span></div></div>';
+    } else if (!row.collapsed) {
+      board = '<div class="board2" style="height:368px"><div class="tier"><span class="wire lead"></span>' + rowPedals(p, row.front, 1)
+        + '<span class="gapfill"></span>' + rowPedals(p, row.back, 1) + '<span class="wire lead"></span></div>'
+        + '<div class="tier t2"><span class="wire lead"></span><div class="mid"><span class="count"></span>'
+        + '<div class="fade l"></div><button type="button" class="arrow l" data-act="scroll" data-id="' + p.id + '" data-dir="-1" aria-label="Scroll ' + p.name + ' left"><svg width="14" height="14" viewBox="0 0 14 14"><path d="M8.5 3.5L5 7l3.5 3.5" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round"></path></svg></button>'
+        + '<div class="fade r"></div><button type="button" class="arrow r" data-act="scroll" data-id="' + p.id + '" data-dir="1" aria-label="Scroll ' + p.name + ' right"><svg width="14" height="14" viewBox="0 0 14 14"><path d="M5.5 3.5L9 7l-3.5 3.5" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round"></path></svg></button>'
+        + '<div class="midscroll" data-pid="' + p.id + '">' + stripHTML(p) + '</div></div><span class="wire lead"></span></div>' + elbows() + '</div>';
+    }
+    return '<section class="row' + (row.collapsed ? ' collapsed' : '') + '" style="height:' + row.h + 'px;--pc:' + pc + '">' + head + board + '</section>';
+  }).join('');
+
+  const LANES = [66, 50, 34, 18], RIB = 5, R = 8;
+  const users = INPUTS.map((_, k) => paths.map((row, i) => row.p.ins.includes(k) ? i : -1).filter((i) => i >= 0));
+  const inUnder = [], inOver = [];
+  paths.forEach((row, i) => {
+    const lx = LANES[i], ey = row.jy, color = 'var(--path' + row.p.pc + ')';
+    row.p.ins.forEach((k) => {
+      const u = users[k];
+      const sy = IN_TOP + k * IN_STEP + (u.indexOf(i) - (u.length - 1) / 2) * RIB;
+      const dy = ey - sy;
+      const d = Math.abs(dy) < 2 * R
+        ? 'M -2 ' + sy + ' L ' + (lx - R) + ' ' + sy + ' C ' + lx + ' ' + sy + ', ' + lx + ' ' + ey + ', ' + (lx + R) + ' ' + ey + ' L 84 ' + ey
+        : 'M -2 ' + sy + ' L ' + (lx - R) + ' ' + sy + ' Q ' + lx + ' ' + sy + ' ' + lx + ' ' + (sy + (dy > 0 ? R : -R)) + ' L ' + lx + ' ' + (ey - (dy > 0 ? R : -R)) + ' Q ' + lx + ' ' + ey + ' ' + (lx + R) + ' ' + ey + ' L 84 ' + ey;
+      inUnder.push('<path d="' + d + '" class="lane-u"></path>');
+      inOver.push('<path d="' + d + '" class="lane-k" style="stroke:' + color + '"></path><circle cx="84" cy="' + ey + '" r="5" class="sock" style="stroke:' + color + '"></circle>');
+    });
+  });
+  const jacks = INPUTS.map((_, k) => {
+    const n = Math.max(1, users[k].length);
+    const jh = (n - 1) * RIB + 10;
+    return '<rect x="-6" y="' + (IN_TOP + k * IN_STEP - jh / 2) + '" width="10" height="' + jh + '" rx="4" class="sock"></rect>';
+  }).join('');
+  const OUT_LANES = [14, 28, 42, 56];
+  const outCables = paths.map((row, i) => {
+    const ey = 36 + i * 10, sy = row.jy, lx = OUT_LANES[i], color = 'var(--path' + row.p.pc + ')';
+    const d = 'M -2 ' + sy + ' L ' + (lx - R) + ' ' + sy + ' Q ' + lx + ' ' + sy + ' ' + lx + ' ' + (sy - R) + ' L ' + lx + ' ' + (ey + R) + ' Q ' + lx + ' ' + ey + ' ' + (lx + R) + ' ' + ey + ' L 78 ' + ey;
+    return '<svg width="80" height="' + boardH + '"><path d="' + d + '" class="lane-u"></path><path d="' + d + '" class="lane-k' + (row.muted ? ' muted' : '') + '" style="stroke:' + color + '"></path><circle cx="-2" cy="' + sy + '" r="5" class="sock" style="stroke:' + color + '"></circle><circle cx="78" cy="' + ey + '" r="4" class="sock"></circle></svg>';
+  }).join('');
+  const inputs = INPUTS.map((inp, k) => {
+    const dots = PATHS.filter((p) => p.ins.includes(k)).map((p) => '<i style="background:var(--path' + p.pc + ')"></i>').join('');
+    return '<div class="inrow"><div class="top"><span class="inname">' + inp.name + '</span><span class="feeds">' + dots + '</span></div><div class="hmeter" style="width:130px"><b style="width:' + inp.meter + '%"></b></div></div>';
+  }).join('');
+  const outs = OUTPUTS.map((o) => '<div class="card out"><div class="top"><span class="oname">' + o.name + '</span><span class="badge' + (o.clock ? ' clock' : '') + '">' + o.badge + '</span></div><div class="top"><span class="pdots">' + o.map.map((m, pi) => '<i style="border-color:var(--path' + pi + ');background:' + (m ? 'var(--path' + pi + ')' : 'transparent') + '"></i>').join('') + '</span><div class="spacer"></div><span class="meta mono">−33.4 LUFS</span></div><div class="lvl"><div class="hmeter" style="flex:1"><b style="width:' + o.meter + '%"></b></div><span class="mono db">0.0 dB</span><button class="ms">M</button></div></div>').join('');
+  const stubs = OUTPUTS.map((_, i) => '<div class="stub" style="top:' + (OUT_TOP + i * (OUT_H + OUT_GAP) + OUT_H / 2 - 1) + 'px"></div>').join('');
+  const lastCy = OUT_TOP + (OUTPUTS.length - 1) * (OUT_H + OUT_GAP) + OUT_H / 2 - 1;
+
+  document.getElementById('app').innerHTML = '<div style="min-width:1480px;display:flex;flex-direction:column;min-height:100vh"><header class="titlebar"><svg width="26" height="26" viewBox="0 0 26 26"><rect x="1.5" y="1.5" width="23" height="23" rx="6" style="fill:var(--accent-bg);stroke:var(--accent)"></rect><path d="M6 13h3l2-5 4 10 2-5h3" style="fill:none;stroke:var(--accent-text);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"></path></svg><span style="font-size:18px;font-weight:500;margin-right:8px">RigWerk</span><button class="btn">My guitar rig · edited</button><span style="display:inline-flex;align-items:center;gap:6px;color:var(--accent-text)"><span class="led led-on" style="width:8px;height:8px"></span>Running</span><button class="btn on">Stop</button><span class="mono" style="font-size:14.4px;color:var(--text2)">≈ 13 ms</span><button class="btn">Rec</button><button class="btn on mono">96 4/4 · 2</button><div style="width:18px"></div><div class="seg"><button>Mixer</button><button class="act">Board</button></div><div class="spacer"></div><button class="btn">Tuner</button><button class="btn">Setup</button><button class="btn">Mute</button></header>'
+    + '<main style="flex:1;padding:10px 12px 14px;display:grid;grid-template-columns:184px 88px minmax(0,1fr) 80px 256px"><div class="colhead">Input</div><div></div><div class="colhead"><span>Paths · 4 of 4</span><button class="btn sm" data-act="expand">Expand all</button><button class="btn sm" data-act="collapse">Collapse all</button><div class="spacer"></div><div class="legend"><span><span class="led led-on"></span>On</span><span><span class="led led-byp"></span>Bypass</span><span><span class="led"></span>Off</span></div><button class="btn sm">Match paths</button></div><div></div><div class="colhead" style="padding-left:30px">Master · Outputs</div>'
+    + '<div class="card" style="height:' + boardH + 'px;overflow:hidden"><div style="height:58px;padding:9px 12px 0"><div style="font-weight:600">Guitar Interface</div><div class="mono" style="font-size:12.6px;color:var(--text3);margin-top:3px">PIPEWIRE · 4 ch</div></div>' + inputs + '<div style="border-top:1px solid var(--line);padding:12px"><div class="label" style="font-size:13.2px">Input gain</div><div class="lvl" style="margin-top:6px"><div class="hfader" style="width:104px"><div class="trk"></div><div class="cap" style="left:72%"></div></div><span class="mono db" style="width:auto">0.0 dB</span></div></div></div>'
+    + '<div class="gutter" style="height:' + boardH + 'px"><svg width="88" height="' + boardH + '">' + inUnder.join('') + '</svg><svg width="88" height="' + boardH + '">' + inOver.join('') + jacks + '</svg></div>'
+    + '<div id="paths" style="display:flex;flex-direction:column;gap:12px;min-width:0">' + pathHTML + '</div>'
+    + '<div class="gutter" style="height:' + boardH + 'px">' + outCables + '</div>'
+    + '<div style="position:relative;height:' + boardH + 'px;padding-left:30px"><div class="bus" style="top:150px;height:' + (lastCy - 150) + 'px"></div>' + stubs
+    + '<div class="card" style="position:absolute;left:0;right:0;top:0;height:150px;padding:12px 14px;display:flex;flex-direction:column;gap:10px"><div style="display:flex"><span style="font-weight:600">Master</span><div class="spacer"></div><span class="meta mono">Sum of 4 paths</span></div><div class="hmeter" style="height:7px"><b style="width:66%"></b></div><div class="lvl"><div class="hfader" style="flex:1"><div class="trk"></div><div class="cap" style="left:78%"></div></div><span class="mono db">−1.5 dB</span><button class="ms">M</button></div></div>'
+    + '<div style="position:absolute;left:30px;right:0;top:176px;display:flex;flex-direction:column;gap:10px">' + outs + '</div></div></main>'
+    + '<footer class="statusbar"><span>PIPEWIRE · 48 kHz</span><span>64 smp</span><span>Estimated 2.7 ms · not measured</span><span>+0.0 ppm</span><span>0 dropouts</span><span>22 %</span><div class="spacer"></div><span>No issues</span><span>Log ▴</span></footer></div>';
+
+  document.querySelectorAll('.midscroll').forEach((el) => {
+    const left = kept[el.dataset.pid];
+    if (left) el.scrollLeft = left;
+    else if (scrollLeft[el.dataset.pid]) el.scrollLeft = scrollLeft[el.dataset.pid];
+  });
+  measure();
+}
+
+function measure() {
+  document.querySelectorAll('.midscroll').forEach((el) => {
+    const edge = el.getBoundingClientRect().right;
+    let hidden = 0;
+    el.querySelectorAll('.pedal').forEach((node) => {
+      if (node.getBoundingClientRect().left > edge - 8) hidden += 1;
+    });
+    const mid = el.parentElement;
+    const canL = el.scrollLeft > 2;
+    const canR = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    mid.querySelector('.fade.l').classList.toggle('show', canL);
+    mid.querySelector('.fade.r').classList.toggle('show', canR);
+    mid.querySelector('.arrow.l').classList.toggle('show', canL);
+    mid.querySelector('.arrow.r').classList.toggle('show', canR);
+    mid.querySelector('.count').textContent = hidden > 0 ? hidden + ' more' : '';
+  });
+}
+
+document.getElementById('app').addEventListener('click', (event) => {
+  const t = event.target.closest('[data-act]');
+  if (!t) return;
+  if (t.dataset.act === 'scroll') {
+    const el = document.querySelector('.midscroll[data-pid="' + t.dataset.id + '"]');
+    if (el) el.scrollBy({ left: Number(t.dataset.dir) * Math.max(140, el.clientWidth - 80) });
+    measure();
+    return;
+  }
+  if (t.dataset.act === 'col') state.col[t.dataset.id] = !state.col[t.dataset.id];
+  else if (t.dataset.act === 'mute') state.mute[t.dataset.id] = !state.mute[t.dataset.id];
+  else if (t.dataset.act === 'solo') state.solo[t.dataset.id] = !state.solo[t.dataset.id];
+  else if (t.dataset.act === 'expand') state.col = {};
+  else if (t.dataset.act === 'collapse') state.col = { clean: true, room: true, drive: true, stream: true };
+  else if (t.dataset.act === 'foot') {
+    const cur = state.st[t.dataset.key] ?? t.dataset.cur;
+    state.st[t.dataset.key] = t.dataset.type === 'effect' ? (cur === 'on' ? 'byp' : 'on') : (cur === 'on' ? 'off' : 'on');
+  } else if (t.dataset.act === 'seg') state.st[t.dataset.key] = t.dataset.v;
+  else if (t.dataset.act === 'bypass') {
+    const p = PATHS.find((item) => item.id === t.dataset.id);
+    const fx = p.stages.filter((s) => s.type === 'effect');
+    const anyOn = fx.some((s) => stateOf(p, s) === 'on');
+    fx.forEach((s) => { state.st[p.id + '.' + s.id] = anyOn ? 'byp' : 'on'; });
+  }
+  render();
+});
+document.getElementById('app').addEventListener('scroll', (event) => {
+  if (event.target.classList && event.target.classList.contains('midscroll')) measure();
+}, true);
+render();
+</script>
+</body>
+</html>

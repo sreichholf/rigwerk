@@ -120,6 +120,26 @@ fn round_trip_keeps_everything() {
 }
 
 #[test]
+fn a_save_before_the_console_board_choice_opens_the_mixer() {
+    let loaded = load_preferences(Some(r#"(session_name:"Old")"#), BACKUP);
+    let preferences = loaded.preferences.expect("readable");
+    assert!(!preferences.console_board);
+}
+
+#[test]
+fn the_console_board_choice_round_trips() {
+    let preferences = Preferences {
+        console_board: true,
+        ..Preferences::default()
+    };
+    let text = stored(&preferences);
+    assert!(text.contains("console_board:true"), "{text}");
+    let loaded = load_preferences(Some(&text), BACKUP);
+    assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
+    assert!(loaded.preferences.expect("readable").console_board);
+}
+
+#[test]
 fn damaged_plugin_state_keeps_the_effect() {
     let raw = r#"(plugins:[(path:"C:/Plugins/Amp.clap",format:clap,name:"Amp",params:[(id:3,value:0.5)],state:Some((version:"one",data:12))),(path:"C:/Plugins/Old.vst3",name:"Old")])"#;
     let loaded = load_preferences(Some(raw), BACKUP);
@@ -2415,6 +2435,7 @@ fn golden_preferences() -> Preferences {
         sessions: vec![golden_session()],
         session_name: "Gig".to_owned(),
         page: "mixer".to_owned(),
+        console_board: true,
         eq_edit: 1,
         output_tab_low_latency: true,
         selected_session: Some(0),

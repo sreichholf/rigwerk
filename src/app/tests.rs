@@ -13,6 +13,7 @@ use super::screenshot::{ScreenshotJob, NO_ENDING};
 use super::settings::ExtraOutputPref;
 use super::settings::{
     load_preferences, Preferences, Session, PREFERENCES_BACKUP_KEY, PREFERENCES_KEY,
+    PREFERENCES_SCHEMA,
 };
 use super::startup::{restore_saved_devices, StartupGate};
 use super::{blank_app, repaint_interval, ACTIVE_REPAINT, IDLE_REPAINT};
@@ -112,6 +113,17 @@ fn device_and_clock_setters_are_what_the_preferences_store() {
     assert!(preferences.mute);
     assert_eq!(preferences.bridge_buffer_mode, 2);
     assert_eq!(preferences.bridge_buffer_ms, 12.5);
+}
+
+#[test]
+fn the_console_board_toggle_is_what_the_preferences_store() {
+    let mut app = blank_app();
+    app.chrome.board = true;
+    let (_, preferences) = save_text(&mut app);
+    assert!(preferences.console_board);
+    app.chrome.board = false;
+    app.apply_preferences(&preferences, PREFERENCES_SCHEMA);
+    assert!(app.chrome.board, "a launch restores the stored body");
 }
 
 #[test]

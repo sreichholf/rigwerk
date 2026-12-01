@@ -642,7 +642,7 @@ impl RigWerkApp {
         }
     }
 
-    fn chain_row_event(
+    pub(crate) fn chain_row_event(
         &mut self,
         slot: usize,
         stage: ChainStage,

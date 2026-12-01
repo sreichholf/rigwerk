@@ -2,6 +2,7 @@
 //! method.
 
 mod add_output;
+mod board;
 mod chain;
 mod density;
 mod input;
@@ -101,6 +102,16 @@ fn strips_width(count: usize, width: f32) -> f32 {
 
 impl RigWerkApp {
     pub(crate) fn console_page(&mut self, ui: &mut egui::Ui) {
+        if self.chrome.board {
+            // Console hooks the mixer would have run below: a screenshot
+            // browser opens on the board too, and the mixer's follow state
+            // does not survive the switch.
+            self.open_browser_for_screenshot();
+            self.chrome.reveal_path = None;
+            self.chrome.follow_stage = false;
+            self.board_page(ui);
+            return;
+        }
         self.open_browser_for_screenshot();
         let colours = palette(ui.ctx());
         let full = ui.available_rect_before_wrap();
@@ -323,7 +334,45 @@ impl RigWerkApp {
 
     fn add_path_column(&mut self, ui: &mut egui::Ui, rect: Rect) {
         let blocked = self.add_path_blocker().map(console_reason);
-        let response = add_column(ui, rect, blocked, "Add path");
+        let response = add_column(ui, rect, blocked, "Add path", false);
+        self.add_path_menu(ui, response);
+    }
+
+    pub(crate) fn layout_menu(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button("Apply layout ▸", |ui| {
+            for layout in crate::app::layouts::PathLayout::ALL {
+                if menu_entry(ui, layout.label()) {
+                    if !self.apply_layout(layout) {
+                        self.push_log(
+                            format!("{}: no free path slot yet, try again.", layout.label()),
+                            crate::app::LogTone::Amber,
+                        );
+                    }
+                    ui.close();
+                }
+            }
+        });
+    }
+
+    fn add_output_column(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let blocked = self.add_output_disabled_reason().map(console_reason);
+        let response = add_column(ui, rect, blocked, "Add output", false);
+        popover(ui, &response, |ui| self.add_output_list(ui));
+    }
+
+    pub(super) fn add_path_bar(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let blocked = self.add_path_blocker().map(console_reason);
+        let response = add_column(ui, rect, blocked, "Add path", true);
+        self.add_path_menu(ui, response);
+    }
+
+    pub(super) fn add_output_bar(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let blocked = self.add_output_disabled_reason().map(console_reason);
+        let response = add_column(ui, rect, blocked, "Add output", true);
+        popover(ui, &response, |ui| self.add_output_list(ui));
+    }
+
+    fn add_path_menu(&mut self, ui: &mut egui::Ui, response: egui::Response) {
         let names: Vec<(usize, String, bool)> = self
             .path_slots()
             .into_iter()
@@ -360,28 +409,6 @@ impl RigWerkApp {
             });
             self.layout_menu(ui);
         });
-    }
-
-    pub(crate) fn layout_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("Apply layout ▸", |ui| {
-            for layout in crate::app::layouts::PathLayout::ALL {
-                if menu_entry(ui, layout.label()) {
-                    if !self.apply_layout(layout) {
-                        self.push_log(
-                            format!("{}: no free path slot yet, try again.", layout.label()),
-                            crate::app::LogTone::Amber,
-                        );
-                    }
-                    ui.close();
-                }
-            }
-        });
-    }
-
-    fn add_output_column(&mut self, ui: &mut egui::Ui, rect: Rect) {
-        let blocked = self.add_output_disabled_reason().map(console_reason);
-        let response = add_column(ui, rect, blocked, "Add output");
-        popover(ui, &response, |ui| self.add_output_list(ui));
     }
 }
 
@@ -427,7 +454,13 @@ fn separators(
     }
 }
 
-fn add_column(ui: &mut egui::Ui, rect: Rect, blocked: Option<&str>, name: &str) -> egui::Response {
+fn add_column(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    blocked: Option<&str>,
+    name: &str,
+    horizontal: bool,
+) -> egui::Response {
     let colours = palette(ui.ctx());
     let sense = if blocked.is_none() {
         Sense::click()
@@ -436,17 +469,35 @@ fn add_column(ui: &mut egui::Ui, rect: Rect, blocked: Option<&str>, name: &str) 
     };
     let mut response = ui.allocate_rect(rect, sense);
     crate::ui::widgets::dashed_rect(ui.painter(), rect.shrink(1.0), colours.line2);
-    ui.painter().text(
-        egui::pos2(rect.center().x, rect.top() + 24.0),
-        egui::Align2::CENTER_CENTER,
-        "+",
-        font(Face::Sans, TypeRole::Title),
-        if blocked.is_none() {
-            colours.text2
-        } else {
-            colours.text3
-        },
-    );
+    let ink = if blocked.is_none() {
+        colours.text2
+    } else {
+        colours.text3
+    };
+    if horizontal {
+        ui.painter().text(
+            egui::pos2(rect.left() + 14.0, rect.center().y),
+            egui::Align2::CENTER_CENTER,
+            "+",
+            font(Face::Sans, TypeRole::Title),
+            ink,
+        );
+        ui.painter().text(
+            egui::pos2(rect.left() + 32.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            name,
+            font(Face::Sans, TypeRole::Secondary),
+            ink,
+        );
+    } else {
+        ui.painter().text(
+            egui::pos2(rect.center().x, rect.top() + 24.0),
+            egui::Align2::CENTER_CENTER,
+            "+",
+            font(Face::Sans, TypeRole::Title),
+            ink,
+        );
+    }
     response = match blocked {
         Some(reason) => response.on_hover_text(reason),
         None => response.on_hover_text(name),
@@ -699,6 +750,20 @@ fn level_block(ui: &mut egui::Ui, layout: StripLayout, block: &LevelBlock<'_>) -
 }
 
 fn toggle(ui: &mut egui::Ui, on: bool, label: &str, name: &str) -> egui::Response {
+    let response = toggle_visual(ui, on, label);
+    row_info(
+        &response,
+        egui::Role::Button,
+        ui.is_enabled(),
+        name,
+        Some(on),
+        None,
+    );
+    response.on_hover_text(name)
+}
+
+/// Names nothing: no `row_info`, no hover text, so each caller sets both.
+pub(super) fn toggle_visual(ui: &mut egui::Ui, on: bool, label: &str) -> egui::Response {
     let colours = palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::new(TOGGLE_W, TOGGLE_H), Sense::click());
     let (fill, stroke, ink) = if on {
@@ -720,16 +785,8 @@ fn toggle(ui: &mut egui::Ui, on: bool, label: &str, name: &str) -> egui::Respons
         font(Face::SansMedium, TypeRole::Body),
         ink,
     );
-    row_info(
-        &response,
-        egui::Role::Button,
-        ui.is_enabled(),
-        name,
-        Some(on),
-        None,
-    );
     crate::ui::widgets::palette_focus(ui, &response, rect);
-    response.on_hover_text(name)
+    response
 }
 
 #[cfg(test)]

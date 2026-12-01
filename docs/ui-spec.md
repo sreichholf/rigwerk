@@ -4,7 +4,8 @@ The layout spec and glossary for the console, the tuner and the setup screen.
 It is live: the UI follows it, and the glossary test in `src/tests.rs` mirrors
 section 2.1.
 
-Mockups: the "RigWerk UI concept" canvas (boards 1-7).  Where a mockup and
+Mockups: the "RigWerk UI concept" canvas (boards 1-7), and
+`docs/board-preview.html` for the console's board view.  Where a mockup and
 this file disagree, this file wins.
 
 ## 0. Scope
@@ -239,6 +240,8 @@ Left to right:
 - **Metronome**: tempo, rhythm, and the beat number with the downbeat in the
   accent while it runs (today's BEAT).  A click starts or stops it; the arrow
   opens tempo (40–240 BPM), rhythm and level.
+- **Mixer / Board**: the console body (§3.3).  Shown only on the console;
+  *Mixer* is the default.
 - **Tuner** (Ctrl+T).
 - **Setup** (Ctrl+,).
 - **Mute**: mutes the master (Ctrl+Shift+M).  While muted it is filled with
@@ -266,7 +269,13 @@ opens Setup at that section.  The status bar stays on every screen.
 
 ### 3.3 Console
 
-The home screen (boards 1, 6).  Groups in a row, each with a small label:
+The home screen (boards 1, 6).  A *Mixer* / *Board* control in the title bar,
+shown only on the console, switches the body between the mixer and the board
+below.  *Mixer* is the default; the choice is remembered (`console_board`,
+`#[serde(default)]`).  `RIGWERK_PAGE=board` opens the console on the board;
+a screenshot run that does not set it takes the mixer.
+
+Groups in a row, each with a small label:
 **Input**, **Paths · n of 4**, **Master**, **Outputs**.  Strips inside a
 group are separated by 1 pt lines.  A dashed *add* column (32 pt) follows
 Paths and Outputs.  At the limit it stays, disabled, with the reason on
@@ -341,6 +350,137 @@ on paths, then the pan), so the faders line up across the screen.
 - One meter bar per device channel (2–8; thinner when there are more), the
   level fader, M.
 - Clicking the strip anywhere else opens its output sheet (§6.2).
+
+#### Board view
+
+The chain drawn as pedals on a floor: one row per path, the input card on the
+left, the master and the outputs on the right, and the cables in the two
+gutters.  It is another view of the same setup: every pedal but *+ Add
+effect* is a stage of §4.2, and a pedal opens the same sheet.  The body
+scrolls vertically when the rows do not fit.
+
+The column header (30 pt) reads *Input*, *Paths · n of 4* and
+*Master · Outputs*.  The *Paths* header carries *Expand all* and
+*Collapse all*.  Collapsing is window state, so it is not saved.
+
+**Path row**
+
+- A card with 4 pt corners, a 3 pt cap in the path colour along its top
+  edge, and a 40 pt header.  Rows are 16 pt apart.
+- Header, left to right: the collapse chevron, the name and its menu (the
+  mixer strip's actions), *Source*, *Bypass all*, the chain latency
+  (`1.3 ms`, hover *The chain's latency*), the DSP load, a meter, the level
+  fader and its value, *M* and *S*.  *Bypass all* shows while the row is open
+  and the path has an effect.  A narrow column hides the meter and the level
+  value, then the DSP load, *Bypass all* and *Source*.
+- In signal order: *Double*, *Pitch* (neither on a return), *Pre EQ* and a
+  *Gate* before the effects on the upper tier; the NAM stages, the effects
+  and *+ Add effect* in the middle; *Cab*, a *Gate* after the effects and
+  *Post EQ* on the upper tier when it fits.
+- One tier when all of it fits the path column, with a longer wire before
+  the back pedals.  Otherwise the front and the back stay on the upper tier
+  and the whole middle moves into a lower well that scrolls sideways as one,
+  with a 3 pt thumb.  When the column is too narrow for both ends together,
+  the back joins the middle in the well and the path's outlet leaves at that
+  tier's jack height.  The elbows into and out of the well turn with a 14 pt
+  radius after a 10 pt stub from the jack, so the drop clears the pedal
+  beside it; a cable inside the well stops at its edge.  The well's in and
+  out sockets sit 4 pt inside their edges, each with a lead to the nearest
+  pedal.
+- A collapsed row is the header alone, in the `slot` fill, with the chevron
+  pointing right.
+- The group names *Amp* and *Effects* sit above their runs, in the padding
+  over the cable, on a one-tier row only.
+
+**Pedals**
+
+- 96 × 148 pt, 8 pt corners, `slot` fill and a 1 pt `line2` border.  Off: a
+  dashed border and `bg` fill.  A jack on each side at the vertical centre;
+  every cable ends on that point.
+- The top line: the LED on the left, a word on the right — *On*, *Bypass*,
+  *Off* or *!*.  The LED is filled with the accent when on, an amber ring
+  when bypassed, a `led_off` ring when off, and a red ring with the nameplate
+  in `error_text` when the stage failed; the hover gives the reason.
+- The nameplate is the stage's name, or for a NAM stage its model.  Under it
+  one mono readout in a `well` box, the value the chain row already shows:
+  *Double*'s delay, *Pitch*'s mark (`−2 st`, *Bypass*, *Off*), `EQ` for the
+  two EQs, *Gate*'s threshold, a NAM stage's load or *Off*, an effect's
+  latency, *Cab*'s name or *Off*.  No knob.
+- The footswitch, a 26 pt circle at the bottom centre, switches the stage on
+  or off; on an effect that is its bypass.  *Pitch* has the three-way *On* /
+  *Bypass* / *Off* instead.
+- Selected: the accent outline, as on a selected chain row.
+- *+ Add effect* is the dashed pedal at the end of the middle.  A click opens
+  the browser at the end of the chain; at 32 effects it is disabled with *32
+  effects is the most*.
+
+**Cables**
+
+- Left gutter: one cable from every input channel that feeds the path, to
+  the path's inlet.  A return has none.
+- Right gutter: one cable from each path's outlet to the master's inlet; all
+  of them end on that point.
+- The master's bottom left sends a bus down the 10 pt margin inside the
+  output column, to the last output's inlet height, with a stub into each
+  output's inlet.  It is `text2`, not a path colour.
+- A path that sends to a return, with the send above off, gets a second cable
+  from its outlet to the return's inlet.  It leaves into a lane in the output
+  gutter, crosses the 16 pt gap beside the return, and comes back in to the
+  inlet from the input gutter.
+- Lanes are vertical tracks in a gutter, one per path, counted outward from
+  the path cards, so a row's own vertical run does not cross a neighbour's
+  horizontal run when the rows are in order.  A crossing that remains gets a
+  5 pt semicircle hop centred on it, bulging away from the cards, on the
+  cable in the outer lane.  A vertical run under 16 pt cannot hop, so that
+  cable takes the next lane.
+- A live cable is the path colour at `0.85 + 0.15 ×` the path's meter, 3 pt
+  wide with round ends, over a 6 pt `bar` stroke.  A muted path, and one
+  dimmed because another is soloed, draws dashed: 2 on, 6 off, at 0.5.
+- The input channel's fan and the master's per-path inlets each leave one
+  rounded `line2` terminal on the card edge, wide enough for the fanned
+  cables.  The path inlet and outlet and the well's in and out carry a jack:
+  a ringed socket in the path colour, `slot` fill, 4.5 pt radius.  The
+  output inlets use the same socket with a `line2` ring.
+
+**Cards**
+
+- *Input*: the device name (a click opens Setup › Input), driver and channel
+  count, *In 1* / *In 2*, the scope (a click opens the scope sheet), *Driver
+  panel* for ASIO, and input gain over a stereo meter.
+- *Master*: the name and the path count over a meter, the level fader, its
+  value and *M*.
+- *Master* spans the whole output column; the output cards start 30 pt in
+  under it, leaving the bus margin.
+- One card per output: name and badge, *Plays* dots and *Metronome*, the
+  buffer line, loudness, the limiter bar, the trim line while it is not zero,
+  and a meter, level fader, value and *M*.  A click elsewhere opens the
+  output sheet.
+- *Add path* under the rows opens *Empty path*, *Effects return*,
+  *Duplicate ▸*, *Duplicate as double ▸* and *Apply layout ▸*; *Add
+  output* under the outputs opens the device list.  Both carry the mixer's
+  disabled reasons.
+
+**Editing from the board**
+
+- A click on a pedal opens its sheet; a double-click on an effect opens its
+  editor, or its controls (Setup › Effects).
+- Drag an effect among the path's effects, or a NAM stage among the path's
+  NAM stages, to reorder it; the built-in stages do not move.  A 2 pt accent
+  line shows where the drag would land.  A move closes the effect's open
+  editor.  Alt+↑ / Alt+↓ moves the focused effect or NAM stage.
+- The context menu is the chain row's: an effect's is *Editor*, *Controls*,
+  *Bypass*, *Move up*, *Move down*, *Remove*; a NAM stage's is *Bypass*,
+  *Move up*, *Move down*, *Remove*; *Pre EQ*, *Gate*, *Cab* and *Post EQ*
+  offer *Bypass*; *Double* and *Pitch* read *Turn on* / *Turn off*.
+- The LED switches the stage: it bypasses an effect and switches the other
+  stages on or off; on *Pitch* it toggles *Bypass*, and turns the stage on
+  when it is off.
+- The chevron collapses one row; *Expand all* and *Collapse all* do every
+  row.
+- The sheets are unchanged, with one addition: a sheet on a path — a
+  stage's or the path's — carries the path colour at 2 pt along its top
+  edge; the output, scope, match paths and diagnostics sheets keep the 1 pt
+  `line` edge (§4.3).
 
 ### 3.4 Tuner
 
@@ -470,7 +610,9 @@ A bottom sheet over the console, for one thing at a time (boards 2, 7).
 
 - Height 40 % of the console, at least 300 pt, resizable by its top edge.
   The height is a preference (`sheet_height`, `#[serde(default)]`, clamped
-  in `sanitize_preferences`).
+  in `sanitize_preferences`).  The edge itself is a 1 pt `line` stroke, or
+  the path colour at 2 pt while the sheet is on a path or one of its
+  stages.
 - Header: the path dot and name, `/`, the item's name, its switches, *‹
   previous* and *next ›* through the chain, *×*.
 - It covers the lower part of the strips, faders included.  While it is
@@ -1017,7 +1159,8 @@ src/ui/
   theme.rs         Palette (dark, light), type scale, style setup
   fonts.rs         font loading
   menus/           session, record, metronome
-  pages/console.rs (+ console/: input, path, master, output, chain, density)
+  pages/console.rs (+ console/: input, path, master, output, chain, density,
+                   board)
   pages/tuner.rs   (keeps gauge.rs, rows.rs)
   pages/setup.rs   (+ setup/: devices, latency, clock, appearance, help)
   sheets/          pitch, eq, gate, effect, path, output, scope, diagnostics
@@ -1037,7 +1180,8 @@ src/ui/
 
 The test moves below are history; the screenshot flags are live.
 
-- `RIGWERK_PAGE` takes `console`, `tuner`, `setup`.  `RIGWERK_SHEET`
+- `RIGWERK_PAGE` takes `console`, `board`, `tuner`, `setup`; `board` opens
+  the console on the board (§3.3).  `RIGWERK_SHEET`
   (`double`, `pitch`, `eq`, `gate`, `nam`, `cab`, `effect`, `path`,
   `output`, `match-paths`, `scope`, `diagnostics`) and `RIGWERK_DRAWER`
   (`browser`, `issues`) replace `RIGWERK_MIXER_STAGE`.

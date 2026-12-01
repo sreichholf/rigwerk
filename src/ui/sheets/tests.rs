@@ -1,6 +1,20 @@
+use eframe::egui;
+
 use crate::app::blank_app;
 use crate::app::screen::Sheet;
+use crate::ui::sheets::sheet_top_stroke;
 use crate::ui::widgets::{accesskit_frame, node_named};
+
+#[test]
+fn sheet_top_stroke_takes_the_path_colour() {
+    let line = egui::Color32::from_gray(90);
+    let colour = egui::Color32::from_rgb(0x7f, 0xb2, 0xd6);
+    assert_eq!(
+        sheet_top_stroke(Some(colour), line),
+        egui::Stroke::new(2.0, colour)
+    );
+    assert_eq!(sheet_top_stroke(None, line), egui::Stroke::new(1.0, line));
+}
 
 #[test]
 fn a_stage_sheet_header_names_its_stage_and_its_controls() {
