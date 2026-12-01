@@ -2906,7 +2906,7 @@ dependencies = [
 
 [[package]]
 name = "rigwerk"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "arboard",
  "azo",
