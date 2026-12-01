@@ -391,6 +391,9 @@ impl RigWerkApp {
         if let Sheet::Effect { path, .. } = sheet {
             self.add_screenshot_effect(path);
         }
+        if let Sheet::Double { path } = sheet {
+            self.turn_double_on_for_screenshot(path);
+        }
         self.open_sheet(sheet);
     }
 

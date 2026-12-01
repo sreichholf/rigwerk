@@ -282,4 +282,21 @@ impl RigWerkApp {
             self.set_stage_on(slot, crate::app::chain::ChainStage::Cab, true);
         }
     }
+
+    /// The double-sheet capture shows the stage on.  The showcase leaves
+    /// it off, and any other shot does too.
+    pub(crate) fn turn_double_on_for_screenshot(&mut self, slot: usize) {
+        if self.screenshot.is_none() {
+            return;
+        }
+        if self
+            .paths
+            .get(slot)
+            .and_then(Option::as_ref)
+            .is_some_and(|path| path.mix.is_return())
+        {
+            return;
+        }
+        self.set_stage_on(slot, crate::app::chain::ChainStage::Double, true);
+    }
 }

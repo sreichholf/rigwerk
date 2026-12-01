@@ -42,19 +42,20 @@ shot() {
 
 | File | Command | Shows |
 | --- | --- | --- |
-| `console.png` | `RIGWERK_PAGE=console shot console.png` | the console with two paths (Clean and Room) |
-| `console-4-paths.png` | `RIGWERK_ROUTING_SETUP=showcase4 shot console-4-paths.png` | four paths, four outputs and a long chain |
-| `console-light.png` | `RIGWERK_THEME=light shot console-light.png` | the same console in the light theme |
+| `console.png` | `RIGWERK_PAGE=console shot console.png` | the console with two paths (Clean and Room); Room keeps one effect row and the tail under it, and the latency line stays above the fader |
+| `console-4-paths.png` | `RIGWERK_ROUTING_SETUP=showcase4 shot console-4-paths.png` | four paths, four outputs and a long chain; the effects group scrolls and the latency line stays above the fader |
+| `console-light.png` | `RIGWERK_THEME=light shot console-light.png` | the same console in the light theme; Room keeps one effect row, and the latency line stays above the fader |
 | `nam-sheet.png` | `RIGWERK_SHEET=nam shot nam-sheet.png` | the first NAM block's sheet on Room |
 | `cab-sheet.png` | `RIGWERK_SHEET=cab shot cab-sheet.png` | the cab sheet on Room |
 | `eq-sheet.png` | `RIGWERK_SHEET=eq shot eq-sheet.png` | the Pre EQ sheet on Room |
+| `double-sheet.png` | `RIGWERK_SHEET=double shot double-sheet.png` | the double sheet on Room, with Double on |
 | `pitch-sheet.png` | `RIGWERK_SHEET=pitch shot pitch-sheet.png` | the pitch sheet on Room |
 | `output-sheet.png` | `RIGWERK_SHEET=output shot output-sheet.png` | the clock output's sheet |
 | `match-paths.png` | `RIGWERK_ROUTING_SETUP=showcase RIGWERK_MATCH_PATHS=1 RIGWERK_SHEET=match-paths shot match-paths.png` | the Match paths sheet after a measurement |
 | `browser.png` | `RIGWERK_DRAWER=browser shot browser.png` | the effect browser |
 | `tuner.png` | `RIGWERK_PAGE=tuner shot tuner.png` | the tuner screen |
 | `setup.png` | `RIGWERK_PAGE=setup shot setup.png` | Setup |
-| `console-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_PAGE=console shot console-1040x700.png` | the console at the minimum window size; the chains overflow the strips there, so their last rows (*Post EQ* and the latency line among them) are cut |
+| `console-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_PAGE=console shot console-1040x700.png` | the console at the minimum window size; the chain scrolls inside the strip with the same fade the effects group uses, and the latency line stays above the fader |
 
 The large Xvfb screen keeps the pointer, which starts in its centre, off
 the window, so no tooltip shows.  `LP_NUM_THREADS=1` keeps Mesa's software
