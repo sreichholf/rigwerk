@@ -436,12 +436,114 @@ impl LegacyNamSettings {
     }
 }
 
+/// What a capture is, as the NAM community names it.  An A1 file the
+/// trainer's presets did not make is `A1`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NamKind {
+    Standard,
+    Lite,
+    Feather,
+    Nano,
+    A1,
+    A2,
+    Lstm,
+}
+
+impl NamKind {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Standard => "A1 Standard",
+            Self::Lite => "A1 Lite",
+            Self::Feather => "A1 Feather",
+            Self::Nano => "A1 Nano",
+            Self::A1 => "A1",
+            Self::A2 => "A2",
+            Self::Lstm => "LSTM",
+        }
+    }
+}
+
+/// A2 is a `SlimmableContainer`, or a WaveNet using any field A1 lacks.
+pub(crate) fn nam_kind(parsed: &nam_rs::NamModel) -> NamKind {
+    match &parsed.config {
+        nam_rs::ModelConfig::Lstm(_) => NamKind::Lstm,
+        nam_rs::ModelConfig::Slimmable(_) => NamKind::A2,
+        nam_rs::ModelConfig::WaveNet(config) => {
+            if config.post_stack_head.is_some()
+                || config.condition_dsp.is_some()
+                || !config.layers.iter().all(is_a1_array)
+            {
+                NamKind::A2
+            } else {
+                a1_preset(&config.layers).unwrap_or(NamKind::A1)
+            }
+        }
+    }
+}
+
+fn is_a1_array(array: &nam_rs::LayerArrayConfig) -> bool {
+    let films = [
+        &array.conv_pre_film,
+        &array.conv_post_film,
+        &array.input_mixin_pre_film,
+        &array.input_mixin_post_film,
+        &array.activation_pre_film,
+        &array.activation_post_film,
+        &array.layer1x1_post_film,
+        &array.head1x1_post_film,
+    ];
+    array.bottleneck == array.channels
+        && array.head_kernel_size == 1
+        && array.groups_input == 1
+        && array.groups_input_mixin == 1
+        && array.layer1x1.active
+        && array.layer1x1.groups == 1
+        && !array.head1x1.active
+        && films.iter().all(|film| !film.active)
+        && array
+            .gating_modes
+            .iter()
+            .all(|mode| *mode != nam_rs::GatingMode::Blended)
+}
+
+/// The trainer's `standard`, `lite`, `feather` and `nano` (NAM
+/// `nam/train/core.py`): two arrays of kernel 3, ungated, the second half
+/// as wide.
+fn a1_preset(layers: &[nam_rs::LayerArrayConfig]) -> Option<NamKind> {
+    let [head, tail] = layers else {
+        return None;
+    };
+    let octaves = |from: u32, to: u32| (from..=to).map(|bit| 1usize << bit);
+    let full: Vec<usize> = octaves(0, 9).collect();
+    let short: Vec<usize> = octaves(0, 6).collect();
+    let long: Vec<usize> = octaves(7, 9).chain(octaves(0, 9)).collect();
+    let plain = |array: &nam_rs::LayerArrayConfig| {
+        array.kernel_sizes.iter().all(|&kernel| kernel == 3)
+            && array
+                .gating_modes
+                .iter()
+                .all(|mode| *mode == nam_rs::GatingMode::None)
+    };
+    if !plain(head) || !plain(tail) || tail.channels * 2 != head.channels {
+        return None;
+    }
+    let standard = head.dilations == full && tail.dilations == full;
+    let small = head.dilations == short && tail.dilations == long;
+    match (head.channels, standard, small) {
+        (16, true, false) => Some(NamKind::Standard),
+        (12, false, true) => Some(NamKind::Lite),
+        (8, false, true) => Some(NamKind::Feather),
+        (4, false, true) => Some(NamKind::Nano),
+        _ => None,
+    }
+}
+
 /// Built on the UI thread.  The runtime model is not.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct NamCatalogEntry {
     pub path: String,
     pub name: String,
-    pub arch: String,
+    pub kind: NamKind,
     pub file_rate: u32,
     /// SlimmableContainer.
     pub slimmable: bool,
@@ -470,11 +572,12 @@ pub(crate) fn scan_nam_folder(folder: &str) -> Vec<NamCatalogEntry> {
         let Ok(model) = nam_rs::NamModel::from_file(&path) else {
             continue;
         };
-        let load = estimate_load(&model.architecture, model.expected_sample_rate());
+        let kind = nam_kind(&model);
+        let load = estimate_load(Some(kind), model.expected_sample_rate());
         entries.push(NamCatalogEntry {
             path: path.to_string_lossy().into_owned(),
             name: display_name(&model, &path),
-            arch: model.architecture.clone(),
+            kind,
             file_rate: model.expected_sample_rate().round() as u32,
             slimmable: matches!(model.config, nam_rs::ModelConfig::Slimmable(_)),
             load,
@@ -555,7 +658,7 @@ pub(crate) struct LoadedNam {
     pub file_rate: u32,
     /// UI only.  The audio thread never reads it.
     pub gear_type: Option<String>,
-    pub arch: String,
+    pub kind: NamKind,
     /// dBu at 0 dBFS, when the file has them.
     pub level_in_dbu: Option<f32>,
     pub level_out_dbu: Option<f32>,
@@ -682,7 +785,7 @@ fn prepare_parsed(
         slim_steps,
         file_rate,
         gear_type,
-        arch: parsed.architecture.clone(),
+        kind: nam_kind(&parsed),
         level_in_dbu: finite_level(metadata.input_level_dbu),
         level_out_dbu: finite_level(metadata.output_level_dbu),
         loudness_db: finite_level(metadata.loudness),
@@ -827,11 +930,10 @@ fn load_from_times(times: &mut [f64], block_seconds: f64) -> NamLoad {
 
 /// Before [`measure_load`]: about 5% for a WaveNet and 2% for an LSTM
 /// at 48 kHz.  Cost is per sample, so the share follows the rate.
-pub(crate) fn estimate_load(arch: &str, rate: f64) -> NamLoad {
-    let base = match arch {
-        "LSTM" => 0.02,
-        "SlimmableContainer" => 0.05,
-        // WaveNet, and anything this build does not know: the safe guess.
+pub(crate) fn estimate_load(kind: Option<NamKind>, rate: f64) -> NamLoad {
+    let base = match kind {
+        Some(NamKind::Lstm) => 0.02,
+        // A WaveNet, and anything not yet loaded: the safe guess.
         _ => 0.05,
     };
     let rate = if rate.is_finite() && rate > 0.0 {

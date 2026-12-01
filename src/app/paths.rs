@@ -10,7 +10,7 @@ use crate::app::nam::NamInstall;
 use crate::app::settings::{default_path_name, ExtraOutputPref, PathPref};
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
-use crate::audio::nam::NamLoad;
+use crate::audio::nam::{NamKind, NamLoad};
 use crate::audio::{
     low_bits, path_level_gain, sanitize_path_level, sanitize_send, EngineState, EqSettings,
     GateSettings, MapPreset, NamBlockControls, NamBlockSettings, NamPosition, NamStack,
@@ -43,8 +43,8 @@ pub(crate) struct NamBlock {
     /// Gear type of the loaded capture, trimmed.  UI only: the audio
     /// thread never sees it.  Cleared when the model is cleared or fails.
     pub(crate) gear: Option<String>,
-    /// The file's architecture, for the badge and the estimate.
-    pub(crate) arch: String,
+    /// For the caption and the estimate.  `None` until a capture loads.
+    pub(crate) kind: Option<NamKind>,
     /// Every submodel of the loaded capture is a WaveNet whose dilations
     /// scale with a doubled rate.  The UI counts these per group to decide
     /// whether a block runs at 1x or 2x.
@@ -69,7 +69,7 @@ impl NamBlock {
             file_rate: 0,
             install: NamInstall::default(),
             gear: None,
-            arch: String::new(),
+            kind: None,
             oversample: false,
             load: None,
         }
@@ -95,7 +95,7 @@ impl NamBlock {
         self.mismatch = false;
         self.file_rate = 0;
         self.gear = None;
-        self.arch.clear();
+        self.kind = None;
         self.oversample = false;
         self.load = None;
         self.controls.level_in_dbu = None;
@@ -131,9 +131,9 @@ impl NamBlock {
     /// The share of one block the block is expected to take, measured when
     /// there is a measurement, estimated from its architecture otherwise.
     pub(crate) fn load_share(&self, rate: u32) -> f32 {
-        self.load.map(NamLoad::share).unwrap_or_else(|| {
-            crate::audio::nam::estimate_load(&self.arch, f64::from(rate)).share()
-        })
+        self.load
+            .map(NamLoad::share)
+            .unwrap_or_else(|| crate::audio::nam::estimate_load(self.kind, f64::from(rate)).share())
     }
 }
 

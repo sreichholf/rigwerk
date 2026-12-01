@@ -717,7 +717,7 @@ impl RigWerkApp {
                 block.slim_steps = loaded.slim_steps;
                 block.mismatch = false;
                 block.file_rate = loaded.file_rate;
-                block.arch = loaded.arch;
+                block.kind = Some(loaded.kind);
                 block.oversample = loaded.oversample;
                 block.load = loaded.load;
                 block.controls.level_in_dbu = loaded.level_in_dbu;
@@ -736,7 +736,7 @@ impl RigWerkApp {
                 block.mismatch = true;
                 block.oversample = false;
                 block.file_rate = file_rate;
-                block.arch.clear();
+                block.kind = None;
                 block.load = None;
                 true
             }
@@ -748,7 +748,7 @@ impl RigWerkApp {
                 block.mismatch = false;
                 block.oversample = false;
                 block.file_rate = 0;
-                block.arch.clear();
+                block.kind = None;
                 block.load = None;
                 true
             }

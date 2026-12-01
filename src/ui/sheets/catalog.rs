@@ -26,6 +26,8 @@ pub(crate) struct CatalogRow<'a> {
     /// row that is not a file.
     pub key: &'a str,
     pub selected: bool,
+    /// A short tag drawn dim at the right, such as a capture's kind.
+    pub detail: Option<&'a str>,
 }
 
 /// The sentence for an empty folder.  `no_files` is the line used when the
@@ -122,7 +124,7 @@ fn catalog_list(
     ui.spacing_mut().item_spacing.y = 2.0;
     let mut pick = None;
     if let Some(row) = leading {
-        let response = catalog_row(ui, row.selected, row.name);
+        let response = catalog_row(ui, row);
         if response.clicked() {
             pick = Some(CatalogPick::Leading);
         }
@@ -141,7 +143,7 @@ fn catalog_list(
         }
     } else {
         for (index, row) in entries.iter().enumerate() {
-            let response = catalog_row(ui, row.selected, row.name);
+            let response = catalog_row(ui, *row);
             if response.clicked() {
                 pick = Some(CatalogPick::Entry(index));
             }
@@ -167,7 +169,13 @@ fn reveal(ui: &egui::Ui, id: &str, response: &egui::Response, key: &str) {
     ui.data_mut(|data| data.insert_temp(memory, key));
 }
 
-fn catalog_row(ui: &mut egui::Ui, selected: bool, name: &str) -> egui::Response {
+fn catalog_row(ui: &mut egui::Ui, row: CatalogRow<'_>) -> egui::Response {
+    let CatalogRow {
+        name,
+        selected,
+        detail,
+        ..
+    } = row;
     let colours = palette(ui.ctx());
     let width = ui.available_width();
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, CONTROL_H), Sense::click());
@@ -190,8 +198,19 @@ fn catalog_row(ui: &mut egui::Ui, selected: bool, name: &str) -> egui::Response 
             egui::StrokeKind::Inside,
         );
     }
+    let mut room = rect.width() - 16.0;
+    if let Some(detail) = detail {
+        let tag = ui.painter().text(
+            egui::pos2(rect.right() - 8.0, rect.center().y),
+            Align2::RIGHT_CENTER,
+            detail,
+            font(Face::Sans, TypeRole::Secondary),
+            colours.text3,
+        );
+        room -= tag.width() + 12.0;
+    }
     let text_font = font(Face::Sans, TypeRole::Body);
-    let shown = fit_text(ui, name, &text_font, (rect.width() - 16.0).max(8.0));
+    let shown = fit_text(ui, name, &text_font, room.max(8.0));
     ui.painter().text(
         egui::pos2(rect.left() + 8.0, rect.center().y),
         Align2::LEFT_CENTER,
@@ -202,11 +221,15 @@ fn catalog_row(ui: &mut egui::Ui, selected: bool, name: &str) -> egui::Response 
     if shown != name {
         response = response.on_hover_text(name);
     }
+    let label = match detail {
+        Some(detail) => format!("{name}, {detail}"),
+        None => name.to_owned(),
+    };
     row_info(
         &response,
         egui::Role::Button,
         ui.is_enabled(),
-        name,
+        &label,
         Some(selected),
         None,
     );

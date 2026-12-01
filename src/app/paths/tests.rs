@@ -1,6 +1,7 @@
 use super::EffectKey;
 use crate::app::blank_app;
 use crate::app::paths::{NamBlock, SignalPath};
+use crate::audio::nam::NamKind;
 use crate::audio::{
     ChannelMap, NamBlockControls, NamPosition, OutputDeviceSettings, PathMapSettings, PathState,
     PluginPref, MAX_PATHS,
@@ -15,7 +16,7 @@ fn capture(id: u32, position: NamPosition, oversample: bool) -> NamBlock {
             ..NamBlockControls::default()
         },
         model: format!("/captures/{id}.nam"),
-        arch: "WaveNet".to_owned(),
+        kind: Some(NamKind::Standard),
         oversample,
         ..NamBlock::new(id)
     }

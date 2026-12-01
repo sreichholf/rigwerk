@@ -4,7 +4,7 @@ use egui::{pos2, Event, Modifiers, Pos2};
 use crate::app::screen::Sheet;
 use crate::app::{blank_app, RigWerkApp};
 use crate::audio::cab::CabCatalogEntry;
-use crate::audio::nam::{NamCatalogEntry, NamLoad};
+use crate::audio::nam::{NamCatalogEntry, NamKind, NamLoad};
 use crate::ui::theme;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
 
@@ -43,7 +43,7 @@ fn seed_models(app: &mut RigWerkApp, count: usize) {
         .map(|index| NamCatalogEntry {
             path: format!("/models/{index}.nam"),
             name: format!("Model {index}"),
-            arch: "WaveNet".to_owned(),
+            kind: NamKind::Standard,
             file_rate: 48_000,
             slimmable: false,
             load: NamLoad::default(),
@@ -113,8 +113,8 @@ fn the_list_stays_beside_the_settings() {
     seed_block(&mut nam_app);
     seed_models(&mut nam_app, 30);
     let nam = accesskit_frame(|ui| nam_app.sheet_body(ui, 600.0));
-    let model = bounds(&nam, "Model 0");
-    let last = bounds(&nam, "Model 29");
+    let model = bounds(&nam, "Model 0, A1 Standard");
+    let last = bounds(&nam, "Model 29, A1 Standard");
     let before = bounds(&nam, "Before effects");
     let input = bounds(&nam, "Input");
 
@@ -203,7 +203,7 @@ fn the_list_fills_the_given_sheet_height() {
         "a long list changed the sheet body ({})",
         end.y0
     );
-    let model = bounds(&tree, "Model 0");
+    let model = bounds(&tree, "Model 0, A1 Standard");
     let before = bounds(&tree, "Before effects");
     assert!(
         (model.y0 - before.y0).abs() < 24.0,
@@ -212,7 +212,7 @@ fn the_list_fills_the_given_sheet_height() {
         before.y0
     );
     assert!(
-        bounds(&tree, "Model 39").y0 > before.y1,
+        bounds(&tree, "Model 39, A1 Standard").y0 > before.y1,
         "the list does not scroll past the settings"
     );
 }
@@ -238,7 +238,7 @@ fn each_sheet_scrolls_to_its_own_selection() {
     path.cab_file = "/captures/20".to_owned();
     let nam = settle(&ctx, &mut app, |app, ui| app.sheet_body(ui, 280.0));
     let input = bounds(&nam, "Input");
-    let model = bounds(&nam, "Model 20");
+    let model = bounds(&nam, "Model 20, A1 Standard");
     assert!(
         model.y0 < input.y0 + 220.0,
         "the selected capture was left below the sheet ({}, settings at {})",
@@ -266,7 +266,7 @@ fn choosing_a_row_selects_that_file() {
     let mut app = blank_app();
     seed_models(&mut app, 4);
     let tree = tree_of(&ctx, &mut app, |app, ui| app.nam_sheet(ui, 0, 0));
-    let at = centre(bounds(&tree, "Model 2"));
+    let at = centre(bounds(&tree, "Model 2, A1 Standard"));
     click(&ctx, &mut app, at, |app, ui| app.nam_sheet(ui, 0, 0));
     assert_eq!(app.paths[0].as_ref().unwrap().nam[0].model, "/models/2.nam");
 

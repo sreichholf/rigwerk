@@ -136,6 +136,7 @@ impl RigWerkApp {
                 name: entry.name.as_str(),
                 key: entry.path.as_str(),
                 selected: entry.path == file,
+                detail: None,
             })
             .collect();
         let empty = entries
@@ -149,6 +150,7 @@ impl RigWerkApp {
                 name: "None",
                 key: "none",
                 selected: file.trim().is_empty(),
+                detail: None,
             }),
             &rows,
             empty.as_deref(),

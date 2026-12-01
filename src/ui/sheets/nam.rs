@@ -152,6 +152,7 @@ impl RigWerkApp {
                 name: entry.name.as_str(),
                 key: entry.path.as_str(),
                 selected: entry.path == model,
+                detail: Some(entry.kind.label()),
             })
             .collect();
         let empty = entries
@@ -171,7 +172,7 @@ impl RigWerkApp {
         let overloaded =
             self.issue_state.dsp.severity() == Some(crate::app::issues::IssueSeverity::Error);
         let name = block.as_ref().map(|b| b.name.clone()).unwrap_or_default();
-        let arch = block.as_ref().map(|b| b.arch.clone()).unwrap_or_default();
+        let kind = block.as_ref().and_then(|b| b.kind);
         let error = block.as_ref().and_then(|b| b.error.clone());
         let slimmable = block
             .as_ref()
@@ -382,10 +383,9 @@ impl RigWerkApp {
                     );
                 }
                 if !name.is_empty() {
-                    let caption = if arch.is_empty() {
-                        name.clone()
-                    } else {
-                        format!("{name} · {arch}")
+                    let caption = match kind {
+                        Some(kind) => format!("{name} · NAM {}", kind.label()),
+                        None => name.clone(),
                     };
                     ui.label(
                         RichText::new(caption)
