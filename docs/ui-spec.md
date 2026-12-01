@@ -77,17 +77,19 @@ reads.
 | **Source** | Which input channels feed a path, and whether it is *Stereo* or *Mono*. | routes, layer 1, mono sum |
 | **Path outputs** | Whether a path's L and R play at all (*L*, *R*), before any output. | OUT 1 / OUT 2 (for this) |
 | **Chain** | A path's stages, in the order the sound passes them. | signal chain, rack |
-| **Stage** | One step of a chain: *Pitch*, *Pre EQ*, *Amp*, an effect, *Cab*, *Gate*, *Post EQ*. | slot, block |
-| **Pitch** | The built-in pitch shifter, first in a path's chain; a return has none.  *On*, *Bypass* or *Off*: off takes it and its latency out of the chain.  Low latency, for single notes and power chords; full chords chorus. | harmonizer, Mix (for its wet) |
-| **Delay** | *Pitch*'s reported latency and the wait it plays at, 4–40 ms: shorter for single notes and power chords, longer for full chords (the splices sit further apart).  The read delay still moves around it.  Not an echo. | splice, lookahead |
+| **Stage** | One step of a chain: *Double*, *Pitch*, *Pre EQ*, *Amp*, an effect, *Cab*, *Gate*, *Post EQ*. | slot, block |
+| **Double** | The stage that plays a path late and steps that time at each attack, first in an input path's chain; a return has none.  *On* or *Off*.  Its delay is not latency: the other paths do not wait for it.  *Duplicate as double* makes a copy with it on, panned against the original. | doubler |
+| **Pitch** | The built-in pitch shifter, after *Double*; a return has none.  *On*, *Bypass* or *Off*: off takes it and its latency out of the chain.  Low latency, for single notes and power chords; full chords chorus. | harmonizer, Mix (for its wet) |
+| **Delay** | *Pitch*'s reported latency and the wait it plays at, 4–40 ms: shorter for single notes and power chords, longer for full chords (the splices sit further apart).  The read delay still moves around it.  On the *Double* sheet, how late the path plays, 5–60 ms, not latency.  Never an echo. | splice, lookahead |
 | **Effect** | A VST3 or CLAP plugin placed in a chain. | insert, plug |
 | **Plugin** | The installed VST3 or CLAP file: the format, the scan, the plugin's own window. | (kept) |
 | **Editor** | The window a plugin draws itself. | plugin interface, own editor |
 | **Controls** | RigWerk's list of an effect's parameters. | parameters, plugin controls |
 | **Wet** | How much of an effect's or the pitch shifter's output is mixed with the dry signal, 0–100 %. | mix (for an effect) |
-| **Bypass** | A stage in use passes the sound unchanged and keeps its latency.  *Bypass all* does that for every effect on a path.  *Pitch* off is not bypassed: it has no latency. | BYP, FX |
+| **Bypass** | A stage in use passes the sound unchanged and keeps its latency.  *Bypass all* does that for every effect on a path.  *Pitch* off is not bypassed: it has no latency.  *Double* has *On* and *Off* and no bypass. | BYP, FX |
 | **Master** | The sum of all paths, with one level and one mute, before the outputs. | Output stage, MIX, master mix |
 | **Level** | A fader's value in dB: path, master, output, and a path's level on one output. | volume, LEVEL HERE |
+| **Pan** | Where a path sits between left and right, on every output it plays on; its sends follow it.  Constant power, the centre unchanged; on a stereo path, a balance. | (kept) |
 | **Channel map** | Which path channels play on which output channels. | routing (noun), layer 2, map |
 | **Map preset** | A button that fills one path's channel map: *Out 1/2*, *Out 3/4*, *Out 1/2 + 3/4*, *Mono to all*, *Swap L/R*, *Clear*. | Stereo (for this), preset (alone) |
 | **Channels nothing plays** | What an output's unmapped channels play: *Mono copy* or *Silent*. | Unused channels |
@@ -99,7 +101,7 @@ reads.
 | **Output mode** | How the clock output opens its device.  Linux: *Standard* or *Low latency*.  Windows WASAPI: *Shared*, *Shared, smallest buffer*, *Exclusive*.  ASIO, DirectSound and MME have none. | REAL-style, REAL |
 | **Dropout** | An audible gap: an output or a bridge buffer ran dry. | underrun, xrun, drop, ran dry |
 | **Lost samples** | Audio a take could not write in time. | overrun |
-| **Drift** | How far two clocks run apart, in ppm.  *Drift correction* holds it. | (kept) |
+| **Drift** | How far two clocks run apart, in ppm.  *Drift correction* holds it.  On the *Double* sheet, how far an attack may land early or late, 0–25 ms. | (kept) |
 | **Latency** | Time from the input to an output.  Always *estimated* or *measured*. | PATH, HEARD, US · AFTER, budget |
 | **Measure latency** | Plays a test click through a loopback and times its return. | calibration |
 | **Test click** | The sound *Measure latency* plays. | (click, alone) |
@@ -121,6 +123,8 @@ reads.
   `0.0 dB` on faders.  Off is `−∞`.
 - Times: one decimal below 10 ms (`1.3 ms`), none from 10 ms (`13 ms`);
   trims two decimals (`+0.25 ms`).
+- Pan: `C` at the centre, else the side and hundredths of it: `L40`,
+  `R80`.
 - Buffer sizes: `64 samples` in settings, `64 smp` in the status bar.
 - Rates: `48 kHz`, `44.1 kHz` (`rate_label` in `app/settings` prints them
   this way).  Drift `+0.4 ppm`.  DSP load `61 %`.
@@ -267,13 +271,15 @@ The home screen (boards 1, 6).  Groups in a row, each with a small label:
 group are separated by 1 pt lines.  A dashed *add* column (32 pt) follows
 Paths and Outputs.  At the limit it stays, disabled, with the reason on
 hover (*Four paths is the most*, *Four extra outputs is the most*, *A
-removed path is still fading out*).  With two or more paths, the Paths
+removed path is still fading out*).  The Paths add column opens *Empty
+path*, *Effects return*, *Duplicate ▸*, *Duplicate as double ▸* (input
+paths only) and *Apply layout ▸*.  With two or more paths, the Paths
 header ends with a *Match paths* button, right-aligned on the group edge,
 that opens the Match paths sheet (§6.7).  One path hides it: matching a
 path to itself means nothing.
 
 Every strip ends in the same row: meter and fader, value, then *M* (and *S*
-on paths), so the faders line up across the screen.
+on paths, then the pan), so the faders line up across the screen.
 
 **Input strip**
 
@@ -289,20 +295,24 @@ on paths), so the faders line up across the screen.
 
 - A 3 pt cap in the path colour, then the name.  An issue marker follows
   the name when an issue points at this path.  The name's menu: *Rename*
-  (names are unique), *Colour ▸*, *Duplicate (muted)*, *Apply layout ▸*,
-  *Remove* (two-click confirm: it drops the path's effects).
+  (names are unique), *Colour ▸*, *Duplicate (muted)*, *Duplicate as
+  double* (disabled on a return or when no path can be added, the reason
+  on hover), *Apply layout ▸*, *Remove* (two-click confirm: it drops the
+  path's effects).
 - *Source* button: `In 1 · mono`.  It opens the source popover: a 2 × 2
   grid (In 1, In 2 → L, R) and *Stereo* / *Mono*.  When the path outputs
   are not both on, the button adds `· L only` or `· R only`.
-- The chain (§4.2), in signal order: *Pitch* (not on a return), *Pre EQ*,
+- The chain (§4.2), in signal order: *Double* and *Pitch* (neither on a
+  return), *Pre EQ*,
   *Gate* when it sits before the effects, *Amp* when it sits before the
   effects, the effects group, *Amp* when after, *Cab*, *Gate* when after,
   *Post EQ*.
 - The chain's latency and the path's DSP load.  The DSP alarm is raised on
   the total (as today, `app::issues`); the strip of the path with the
   largest share carries its marker.
-- Level fader, M, S.  A muted path dims its fader and lights M.  While any
-  path is soloed, the others dim.  Under the fader readout, *match +2.5*
+- Level fader, M, S, then the pan and its value (`C`, `L40`;
+  double-click centres it).  A muted path dims its fader and lights M.
+  While any path is soloed, the others dim.  Under the fader readout, *match +2.5*
   in the accent colour while the path's loudness match is not zero; a
   click opens the path sheet.  Nothing is drawn at 0 dB.
 
@@ -433,17 +443,19 @@ Right: time and preferences.
 ### 4.2 Chain rows
 
 - 28 pt high, 3 pt corners, `slot` fill.  An LED dot (filled: on; ring:
-  bypassed, or off for *Pitch*), the name, then a mini curve (EQ), the
-  threshold (Gate), the shift (*Pitch*: `−2 st`, `−1.95 st` with cents,
-  *Bypass*, *Off*) or the latency (effect).
+  bypassed, or off for *Double* and *Pitch*), the name, then a mini curve
+  (EQ), the threshold (Gate), the delay (*Double*: `20 ms`, *Off*), the
+  shift (*Pitch*: `−2 st`, `−1.95 st` with cents, *Bypass*, *Off*) or the
+  latency (effect).
 - Selected: accent outline and `accent_bg`.  Failed to load: the name in
   `error_text` with an icon, *Didn't load* and the reason on hover.  Paused
   while restarting: a pause glyph.
 - Click selects and opens its sheet.  Click the LED to bypass; on the
-  *Pitch* row it switches the stage on or off (its bypass is in the sheet).
+  *Double* and *Pitch* rows it switches the stage on or off (*Pitch*'s
+  bypass is in its sheet; *Double* has none).
   Double-click an effect opens its editor or its controls (Setup).
   Right-click: *Editor*, *Controls*, *Bypass*, *Move up*, *Move down*,
-  *Remove*; on the *Pitch* row, *Turn on* or *Turn off*.
+  *Remove*; on the *Double* and *Pitch* rows, *Turn on* or *Turn off*.
 - Drag a row to reorder inside its chain; the list scrolls at its edges.
   Alt+↑/↓ moves the focused row.  Moving an effect closes its open editor,
   as `move_plugin` does today; the hover on the drag handle says so.
@@ -539,17 +551,29 @@ table.
 
 ### 5.3 Chain height: 32 effects
 
-- *Pitch* (on or off, like *Pre EQ*; absent on a return), *Pre EQ*,
-  either *Gate*, the NAM rows, *Cab* and *Post EQ* are pinned; only the
-  effects group scrolls.
-- The group gets the height left after the fixed rows and the fader.  With
-  the default chain (one NAM row, the gate after the effects) that is four
-  rows at 1440 × 900; at 1040 × 700 the pinned rows already fill the strip,
-  so the group keeps its floor of one row.
-- On overflow: a 3 pt scroll thumb, a fade at the bottom edge, *n more ·
-  scroll* in the fade.  The wheel scrolls the group, not the console.
+- The chain column is at most the height the strip gives it.  The latency
+  line keeps the 24 pt under that column, and a chain row does not paint
+  over the fader.  The latency line and every chain row stay reachable.
+- *Double* and *Pitch* (on or off, like *Pre EQ*; absent on a return),
+  *Pre EQ*, *Gate* when it sits before the effects, and the NAM rows before
+  the effects stay above the effects.  The tail under them is *+ Add
+  effect*, the NAM rows after the effects, *Cab*, *Gate* when it sits
+  there, and *Post EQ*.
+- When those rows and at least one effect row fit, the effects group gets
+  the height left over and scrolls, and the tail stays pinned under it.
+  The group has no 64 pt minimum, so a short group is actually short.  It
+  is not held open for a row when that row is taller than the space left.
+  At 1440 × 900 a chain with two NAM blocks still fits one effect row, so
+  the tail stays pinned and the latency line keeps its slot.
+- When they do not fit (the 1040 × 700 minimum), the effect rows are laid
+  out in the column and the whole column scrolls inside that height.  The
+  latency line stays outside the scroll.  One scroll at a time: the
+  effects group is not a scroll inside the column.
+- While the effects group scrolls: a 3 pt thumb, a fade at the bottom
+  edge, *n more · scroll*.  While the column scrolls, the same thumb and
+  the same fade.  The wheel scrolls whichever one is open, not the console.
 - The selected effect, and one being dragged, stays in view.
-- Each path's group scrolls on its own, so the faders stay on one line.
+- Each path scrolls on its own, so the faders stay on one line.
 
 ### 5.4 Other lists
 
@@ -578,13 +602,23 @@ its value and today's hover text; a reduction meter (audio addition, §0);
 *Before effects* / *After effects*; *Listens to*: *Gated signal* /
 *Dry input*; *Reset* (keeps on/off).
 
+**Double**: header *On* / *Off* (no bypass); *Delay* (5–60 ms in 1 ms
+steps, default 20 ms, shown as `20 ms`) and *Drift* (0–25 ms, default
+2 ms: how far an attack may land early or late; the copy stays at least
+5 ms behind the dry path, and that is the stored value);
+the summary says it is first in the chain and the other paths do not wait
+for it; under the controls, what it is for and *Duplicate as double*;
+*Reset* (delay and drift; keeps *On* / *Off*).  A *Delay* change crossfades.
+Not on a return: a path that becomes one closes the sheet.
+
 **Pitch**: header *On* / *Bypass* / *Off* (off takes the stage and its
 latency out of the chain; bypass plays the dry signal at the same delay, so
 the alignment does not move); *Semitones* (−12 to +12, a track with − and
 +), *Cents* (−50 to +50), *Wet* (default 100 %), *Delay* (4–40 ms in
 1 ms steps, default 4 ms, shown as `4 ms`; its hover: shorter for single
-notes and power chords, longer for full chords); the latency in ms at the
-shown rate in the summary line, and what the shifter is for (attacks
+notes and power chords, longer for full chords); the summary says it is
+after *Double*, that it sums a stereo source to mono and the path waits
+the latency at the shown rate, and what the shifter is for (attacks
 intact, best for single notes and power chords; full chords chorus, less
 with a longer delay); *Engine* *Tight* / *Spectral* (default *Tight*);
 for *Spectral*, *Mode* *Ultrafast* / *Balanced* / *Sustain* (default
@@ -608,14 +642,16 @@ listed here.
 grid and *Stereo* / *Mono*), the sends (*Send to* each return, or on a
 return *Send from* each path, *Off* at the bottom), *Path
 outputs* L and R *(the chips that were OUT 1 / OUT 2 on Live)*, level,
-mute, solo (not on a return), *Match*: a drag value in dB (±24, 0.1 dB
-steps, double-click 0), then *Clear* and the *Match paths…* link.  The
-link is hidden with only one path, as the header button is.  The caption
-says the match is set by Match paths or dragged, and applied before the
-fader.  *Duplicate (muted)*, *Apply layout ▸* with *Custom · edited
-from Blend clean* when the setup no longer matches one, *Remove*, and on
-every output it plays on its latency only; the per-output Match buttons
-are gone.
+*Pan* (`C`, `L40`; double-click centres it), mute, solo (not on a
+return), *Match*: a drag value in dB (±24, 0.1 dB steps, double-click 0),
+then *Clear* and the *Match paths…* link.  The link is hidden with only
+one path, as the header button is.  The caption says the match is set by
+Match paths or dragged, and applied before the fader.  *Duplicate (muted)*
+and *Duplicate as double* (disabled on a return or when no path can be
+added, the reason on hover), *Apply layout ▸* with *Custom · edited from
+Blend clean* when the setup no longer matches one, *Remove*, and on every
+output it plays on its latency only; the per-output Match buttons are
+gone.
 
 ### 6.2 Output sheet
 
@@ -907,7 +943,7 @@ control, reading and state went.  Every row was checked in the running app.
 
 | Today | After |
 |---|---|
-| Path chips, *+ Path* (Empty, Duplicate muted) | Strips; add column (*Empty path*, *Effects return*, *Duplicate ▸*, *Apply layout ▸*) |
+| Path chips, *+ Path* (Empty, Duplicate muted) | Strips; add column (*Empty path*, *Effects return*, *Duplicate ▸*, *Duplicate as double ▸*, *Apply layout ▸*) |
 | Path menu: rename (unique names), colour, duplicate, remove | Name menu, path sheet; remove with confirm |
 | Input stage | Input strip |
 | Pre EQ / Post EQ inspector | EQ sheet |
@@ -1002,15 +1038,15 @@ src/ui/
 The test moves below are history; the screenshot flags are live.
 
 - `RIGWERK_PAGE` takes `console`, `tuner`, `setup`.  `RIGWERK_SHEET`
-  (`pitch`, `eq`, `gate`, `nam`, `cab`, `effect`, `path`, `output`,
-  `match-paths`, `scope`, `diagnostics`) and `RIGWERK_DRAWER` (`browser`,
-  `issues`) replace `RIGWERK_MIXER_STAGE`.
+  (`double`, `pitch`, `eq`, `gate`, `nam`, `cab`, `effect`, `path`,
+  `output`, `match-paths`, `scope`, `diagnostics`) and `RIGWERK_DRAWER`
+  (`browser`, `issues`) replace `RIGWERK_MIXER_STAGE`.
   `RIGWERK_THEME` (`dark`, `light`) overrides the preference.
   `RIGWERK_SCREENSHOT_SIZE=<w>x<h>` *(new)* replaces the fixed 1440 × 1080
   (`app/screenshot.rs`).
 - README set: console (2 paths), console with 4 paths, console light, NAM
-  sheet, cab sheet, EQ sheet, output sheet, match paths, browser, tuner,
-  setup, at 1440 x 900; one console at 1040 x 700.  The set and how to take
+  sheet, cab sheet, EQ sheet, double sheet, pitch sheet, output sheet,
+  match paths, browser, tuner, setup, at 1440 x 900; one console at 1040 x 700.  The set and how to take
   it again are in `docs/screenshots/README.md`.
 - No test is deleted or weakened (AGENTS.md).  The UI tests live in a
   `tests.rs` beside each page and module.  Each moved with its code, or to

@@ -54,7 +54,7 @@ shot() {
 | `browser.png` | `RIGWERK_DRAWER=browser shot browser.png` | the effect browser |
 | `tuner.png` | `RIGWERK_PAGE=tuner shot tuner.png` | the tuner screen |
 | `setup.png` | `RIGWERK_PAGE=setup shot setup.png` | Setup |
-| `console-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_PAGE=console shot console-1040x700.png` | the console at the minimum window size |
+| `console-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_PAGE=console shot console-1040x700.png` | the console at the minimum window size; the chains overflow the strips there, so their last rows (*Post EQ* and the latency line among them) are cut |
 
 The large Xvfb screen keeps the pointer, which starts in its centre, off
 the window, so no tooltip shows.  `LP_NUM_THREADS=1` keeps Mesa's software
@@ -133,7 +133,7 @@ Environment variables for screenshot runs:
 | Variable | Values |
 | --- | --- |
 | `RIGWERK_PAGE` | `console`, `tuner`, `setup` |
-| `RIGWERK_SHEET` | `pitch`, `eq`, `gate`, `nam`, `cab`, `effect` (a stand-in effect when the chain is empty), `path`, `output` (the clock output), `match-paths`, `scope`, `diagnostics`; on the selected path, applied after the setup |
+| `RIGWERK_SHEET` | `double`, `pitch`, `eq`, `gate`, `nam`, `cab`, `effect` (a stand-in effect when the chain is empty), `path`, `output` (the clock output), `match-paths`, `scope`, `diagnostics`; on the selected path, applied after the setup |
 | `RIGWERK_DRAWER` | `browser`, `issues` |
 | `RIGWERK_THEME` | `dark`, `light`: wins over the saved theme for the run |
 | `RIGWERK_ROUTING_SETUP` | `showcase` (the README setup); `showcase4` (the showcase plus Drive with ten bypassed copies of the room's first effect and an empty Stream path); `drywet`, `sum3`, `blend`, `dualamp-off` (alignment off, the red warning) for the alignment and routing cases |

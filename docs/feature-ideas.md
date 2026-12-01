@@ -27,26 +27,6 @@ two-channel file.
 - A blend mode: two IRs mixed, with a small time or polarity offset
   between them.
 
-## A doubler
-
-A second guitar from one take: a path that plays the input a few to a few
-tens of ms late, with the delay drifting slowly, mapped to the other side
-from the original.  The moving delay is also the pitch drift, as tape ADT
-did, so the pitch shifter and its chord artifacts stay out of it.
-
-- A *Double* stage at the very front of a path.  Its delay is an offset
-  on top of path alignment: counted as latency, alignment would delay
-  every other path to match and cancel it.
-- *Duplicate as double*: copies a path's chain and mirrors its channel
-  map, so the copy only needs a different capture, gain or EQ.
-
-A path, not a stage inside one, because what makes a double worth having
-is a different chain.  With the same chain it is no better than a delay
-after the cab: a NAM capture is time-invariant, so a fixed delay before
-it equals the same delay after it.  The cost is a second chain and one of
-the four paths.  Neither copies what makes a real double: each note
-starting and landing a little differently.
-
 ## Correction and delay per output
 
 - An EQ per output: headphones and monitors want different curves.

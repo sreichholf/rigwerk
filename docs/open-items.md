@@ -168,7 +168,7 @@ entries below still hold.
   seconds, so a large offset at start, or a Minimum bridge buffer, can
   have a dropout once before it has learned the offset.  A large bridge buffer cut
   pops the excess, which the resampler turns into a short crossfade.
-- **Pitch shifter.**  One mono shifter per path, first in the chain; a
+- **Pitch shifter.**  One mono shifter per path, after *Double*; a
   return has none.  It follows a period from 20 Hz to 1.3 kHz and
   splices in phase with it.  A chord no period fits, or a note above
   1.3 kHz, is spliced out of phase: full chords chorus.  A longer *Delay*
@@ -180,3 +180,8 @@ entries below still hold.
   period fits.  On an up-shift it sweeps well above the *Delay* (a ringing
   chord at +12 and 4 ms about 15–45 ms).  With *Wet* under 100 % the shifted sustain then flams
   against the dry signal, most on an up-shift.
+- **Double.**  The stored drift is at most 25 ms, and never so large
+  that the copy comes within 5 ms of the dry path.  The time steps only
+  at an attack, by at most the drift, and a held note does not move.  Above 192 kHz the delay
+  line caps the delay: 60 ms comes out around 32 ms at 384 kHz.  The
+  rate menu stops at 96 kHz.  It never runs on a return.
