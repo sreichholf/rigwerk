@@ -2355,6 +2355,7 @@ fn golden_path(name: &str) -> PathPref {
         } else {
             vec![crate::audio::SEND_OFF_DB, -12.0]
         },
+        double: crate::audio::DoubleSettings::default(),
         pitch: crate::audio::PitchSettings::default(),
         nam_blocks: Vec::new(),
         amp: crate::audio::LegacyNamSettings::default(),
@@ -2713,4 +2714,54 @@ fn a_pan_round_trips_and_a_centred_one_is_not_written() {
         .expect("readable");
     let pans: Vec<f32> = preferences.paths.iter().map(|path| path.pan).collect();
     assert_eq!(pans, [0.0, -1.0, 0.0]);
+}
+
+fn doubled() -> crate::audio::DoubleSettings {
+    crate::audio::DoubleSettings {
+        enabled: true,
+        delay_ms: 32.0,
+        drift_ms: 4.5,
+    }
+}
+
+#[test]
+fn the_double_round_trips_and_an_unset_one_is_not_written() {
+    let path = PathPref {
+        double: doubled(),
+        ..PathPref::default()
+    };
+    let mut session = session("Wide");
+    session.paths = vec![path.clone()];
+    let preferences = Preferences {
+        paths: vec![path],
+        sessions: vec![session],
+        ..Preferences::default()
+    };
+    let loaded = load_preferences(Some(&stored(&preferences)), BACKUP);
+    assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
+    let back = loaded.preferences.expect("readable");
+    assert_eq!(back.paths[0].double, doubled());
+    assert_eq!(back.sessions[0].paths[0].double, doubled());
+    assert_eq!(back.paths[0].mix().double, doubled());
+    let saved = ron::to_string(&PathPref::default()).expect("save");
+    assert!(!saved.contains("double:"), "{saved}");
+}
+
+#[test]
+fn the_double_is_off_on_old_saves_and_sanitized_on_load() {
+    let raw = r#"(
+            paths:[(name:"A"),(name:"B",double:(enabled:true,delay_ms:NaN,drift_ms:40.0)),(name:"C",double:(delay_ms:1.0))],
+        )"#;
+    let loaded = load_preferences(Some(raw), BACKUP);
+    assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
+    let preferences = loaded.preferences.expect("readable");
+    let defaults = crate::audio::DoubleSettings::default();
+    assert_eq!(preferences.paths[0].double, defaults);
+    let b = preferences.paths[1].double;
+    assert!(b.enabled);
+    assert_eq!((b.delay_ms, b.drift_ms), (defaults.delay_ms, 15.0));
+    let c = preferences.paths[2].double;
+    assert!(!c.enabled);
+    // A 5 ms delay has no room either side of it.
+    assert_eq!((c.delay_ms, c.drift_ms), (5.0, 0.0));
 }

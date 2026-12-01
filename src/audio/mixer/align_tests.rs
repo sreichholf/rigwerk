@@ -1100,3 +1100,86 @@ fn a_keyed_gate_behind_the_pitch_shifter_opens_on_the_delayed_note() {
         }
     }
 }
+
+/// The double on at 20 ms without drift.
+fn double_on() -> super::super::double::DoubleSettings {
+    super::super::double::DoubleSettings {
+        enabled: true,
+        delay_ms: 20.0,
+        drift_ms: 0.0,
+    }
+}
+
+/// The double's delay is not latency: the other path is not held back to
+/// it, and the doubled path really plays 20 ms late.
+#[test]
+fn a_doubled_path_reports_no_latency_and_holds_no_path_back() {
+    const LATENCY: usize = 64;
+    let delay = (0.02 * RATE as f32) as usize;
+    let (mut mixer, shared) = aligned_mixer(LATENCY as u32, 0);
+    let mut mix = shared.paths[0].mix();
+    mix.double = double_on();
+    shared.paths[0].set_mix(&mix);
+    mixer.prepare(BLOCK);
+    let mut clock = 0;
+    let out = run_left(&mut mixer, &shared, &mut clock, 16, signal);
+    assert_eq!(shared.paths[0].path_latency_samples(), LATENCY as u32);
+    assert_eq!(shared.paths[1].path_latency_samples(), 0);
+    let report = shared.clock_output.alignment().expect("published");
+    assert_eq!(report.delays[0], Some(0));
+    assert_eq!(report.delays[1], Some(LATENCY as u32), "the chain only");
+    assert_eq!(report.total, LATENCY as u32);
+    let mut worst = 0.0f32;
+    for (n, sample) in out.iter().enumerate() {
+        let want = delayed(n, LATENCY + delay) + delayed(n, LATENCY);
+        worst = worst.max((sample - want).abs());
+    }
+    assert!(worst < 1e-4, "{worst}");
+}
+
+/// A return never runs the double, whatever its settings say.
+#[test]
+fn a_return_does_not_double() {
+    let (mut mixer, shared) = return_mixer(0, 0.0, [false, true, false]);
+    shared.paths[2].set_mute(true);
+    let mut mix = shared.paths[1].mix();
+    mix.double = double_on();
+    shared.paths[1].set_mix(&mix);
+    let mut clock = 0;
+    let out = run(&mut mixer, &shared, &mut clock, 8);
+    for (n, frame) in out[0].iter().enumerate().skip(SETTLE) {
+        assert!((frame[0] - signal(n)).abs() < 1e-4, "frame {n}: {frame:?}");
+    }
+}
+
+/// The keyed gate hears the doubled signal, so it does not close on the
+/// late copy's tail.
+#[test]
+fn a_keyed_gate_hears_the_doubled_signal() {
+    use super::super::gate::GateSlot;
+    const BURST: usize = 4_800;
+    let delay = (0.06 * RATE as f32) as usize;
+    let (mut mixer, shared, gate) = keyed_gate_mixer(0, GateSlot::Pre);
+    let mut mix = shared.paths[0].mix();
+    mix.double = super::super::double::DoubleSettings {
+        delay_ms: 60.0,
+        ..double_on()
+    };
+    // Shut well inside the 60 ms, despite the detector's release.
+    mix.gate = super::super::gate::GateSettings {
+        threshold_db: -20.0,
+        hysteresis_db: 0.0,
+        ..gate
+    };
+    shared.paths[0].set_mix(&mix);
+    let mut clock = 0;
+    let input = |n: usize| if n < BURST { 0.5 } else { 0.0 };
+    let out = run_left(&mut mixer, &shared, &mut clock, 40, input);
+    // 50 ms after the input stopped, the late copy still plays.
+    let tail = &out[BURST + 2_400..BURST + delay - 48];
+    assert!(
+        tail.iter().all(|sample| (sample - 0.5).abs() < 0.01),
+        "{:?}",
+        &tail[..4]
+    );
+}

@@ -570,6 +570,7 @@ impl RigWerkApp {
                 let effects = self.engine.plugin_views(slot).len();
                 let mix = &path.mix;
                 let builtins = [
+                    mix.double.enabled && !mix.is_return(),
                     mix.pitch.enabled && !mix.is_return(),
                     mix.eqs[0].is_active(),
                     mix.gate.enabled,
@@ -858,6 +859,14 @@ impl RigWerkApp {
     /// return, whatever is stored here.
     pub(crate) fn set_path_pitch(&mut self, pitch: crate::audio::PitchSettings) {
         self.path_mut().mix.pitch = pitch.sanitized();
+    }
+
+    /// The edited path's double, clamped.  It never runs on a return, and
+    /// its delay is not path latency.  The double sheet is what will call
+    /// it.
+    #[cfg(test)]
+    pub(crate) fn set_path_double(&mut self, double: crate::audio::DoubleSettings) {
+        self.path_mut().mix.double = double.sanitized();
     }
 
     /// What the pitch shifter with `pitch` delays a path by while on, ms,

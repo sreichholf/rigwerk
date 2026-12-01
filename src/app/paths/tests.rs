@@ -874,3 +874,22 @@ fn a_path_pan_is_clamped_pushed_and_saved() {
     assert_eq!(app.path().mix.pan, 1.0);
     app.set_path_pan(7, 0.5);
 }
+
+#[test]
+fn the_double_counts_as_a_stage_except_on_a_return() {
+    use crate::audio::{DoubleSettings, PathFeed};
+    let mut app = blank_app();
+    assert_eq!(app.path_infos()[0].stages, 0);
+    app.set_path_double(DoubleSettings {
+        enabled: true,
+        delay_ms: 500.0,
+        drift_ms: f32::NAN,
+    });
+    let double = app.path().mix.double;
+    assert_eq!((double.delay_ms, double.drift_ms), (60.0, 2.0), "clamped");
+    assert_eq!(app.path_infos()[0].stages, 1);
+    app.push_paths_to_engine();
+    assert_eq!(app.engine.shared.path(0).mix().double, double);
+    app.path_mut().mix.feed = PathFeed::Sends;
+    assert_eq!(app.path_infos()[0].stages, 0, "a return never runs it");
+}

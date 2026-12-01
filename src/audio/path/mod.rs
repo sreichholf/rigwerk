@@ -1,7 +1,8 @@
 //! Fixed path slots.  Adding one never allocates on the callback, and a
 //! slot keeps its index, so removing a path does not move the others.
 //!
-//! The audio side `try_lock`s the EQ, gate, pitch, NAM and cabinet.  A
+//! The audio side `try_lock`s the EQ, gate, double, pitch, NAM and
+//! cabinet.  A
 //! busy lock keeps the last settings.  Sends are taken after level,
 //! match and pan.  A return does not send.  Chain latency always counts, including
 //! a bypassed effect; the cabinet adds none.
@@ -12,6 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use super::cab::{CabCommand, CabControls, CabKernel, CabPark};
+use super::double::DoubleSettings;
 use super::eq::{EqSettings, EqSlot};
 use super::gate::GateSettings;
 use super::nam::{NamCommand, NamPark, NamPending, NamStack, PreparedNam};
@@ -116,7 +118,10 @@ pub struct PathMix {
     /// The EQs before and after the effects, indexed by [`EqSlot`].
     pub eqs: [EqSettings; 2],
     pub gate: GateSettings,
-    /// Built-in pitch shifter, first in the chain.  Never runs on a return.
+    /// Before the pitch shifter and the gate key.  Never runs on a return,
+    /// and its delay is not path latency.
+    pub double: DoubleSettings,
+    /// Built-in pitch shifter, after the double.  Never runs on a return.
     pub pitch: PitchSettings,
     /// Built-in cabinet.  The impulse path is not here: this stays [`Copy`].
     pub cab: CabControls,
@@ -144,6 +149,7 @@ impl Default for PathMix {
             output_enabled: [true, true],
             eqs: [EqSettings::default(), EqSettings::default()],
             gate: GateSettings::default(),
+            double: DoubleSettings::default(),
             pitch: PitchSettings::default(),
             cab: CabControls::default(),
             level_db: 0.0,
@@ -159,13 +165,15 @@ impl Default for PathMix {
 }
 
 impl PathMix {
-    /// Every value in range (EQ, gate, pitch, level, match and sends).  A NaN
+    /// Every value in range (EQ, gate, double, pitch, level, match, pan
+    /// and sends).  A NaN
     /// send is off, not 0 dB.  A return has no solo and no sends of its own.
     pub fn sanitized(self) -> Self {
         let is_return = self.is_return();
         Self {
             eqs: self.eqs.map(EqSettings::sanitized),
             gate: self.gate.sanitized(),
+            double: self.double.sanitized(),
             pitch: self.pitch.sanitized(),
             cab: self.cab.sanitized(),
             level_db: sanitize_path_level(self.level_db),
@@ -426,6 +434,8 @@ pub(crate) struct PathControls {
     eq_version: [AtomicU64; 2],
     gate: Mutex<GateSettings>,
     gate_version: AtomicU64,
+    double: Mutex<DoubleSettings>,
+    double_version: AtomicU64,
     pitch: Mutex<PitchSettings>,
     pitch_version: AtomicU64,
     /// The callback `try_lock`s, and only when the version moved.
@@ -528,6 +538,8 @@ impl PathControls {
             eq_version: [AtomicU64::new(1), AtomicU64::new(1)],
             gate: Mutex::new(GateSettings::default()),
             gate_version: AtomicU64::new(1),
+            double: Mutex::new(DoubleSettings::default()),
+            double_version: AtomicU64::new(1),
             pitch: Mutex::new(PitchSettings::default()),
             pitch_version: AtomicU64::new(1),
             nam: Mutex::new(NamStack::default()),
@@ -579,6 +591,13 @@ impl PathControls {
         {
             let settings = previous.gate.lock().unwrap_or_else(PoisonError::into_inner);
             self.set_gate(*settings);
+        }
+        {
+            let settings = previous
+                .double
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            self.set_double(*settings);
         }
         {
             let settings = previous
@@ -710,6 +729,7 @@ impl PathControls {
             self.set_eq(slot, mix.eqs[slot.index()]);
         }
         self.set_gate(mix.gate);
+        self.set_double(mix.double);
         self.set_pitch(mix.pitch);
         self.set_cab(mix.cab);
         self.set_level_db(mix.level_db);
@@ -743,6 +763,7 @@ impl PathControls {
             ],
             eqs: [eq(EqSlot::Pre), eq(EqSlot::Post)],
             gate: *self.gate.lock().unwrap_or_else(PoisonError::into_inner),
+            double: *self.double.lock().unwrap_or_else(PoisonError::into_inner),
             pitch: *self.pitch.lock().unwrap_or_else(PoisonError::into_inner),
             cab: *self.cab.lock().unwrap_or_else(PoisonError::into_inner),
             level_db: self.level_db(),
@@ -997,6 +1018,23 @@ impl PathControls {
 
     pub(crate) fn try_gate(&self) -> Option<GateSettings> {
         self.gate.try_lock().ok().map(|settings| *settings)
+    }
+
+    pub(crate) fn set_double(&self, settings: DoubleSettings) {
+        if let Ok(mut current) = self.double.lock() {
+            if *current != settings {
+                *current = settings;
+                self.double_version.fetch_add(1, Ordering::Release);
+            }
+        }
+    }
+
+    pub(crate) fn double_version(&self) -> u64 {
+        self.double_version.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn try_double(&self) -> Option<DoubleSettings> {
+        self.double.try_lock().ok().map(|settings| *settings)
     }
 
     pub(crate) fn set_pitch(&self, settings: PitchSettings) {

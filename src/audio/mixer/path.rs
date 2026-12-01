@@ -2,8 +2,9 @@
 //!
 //! A feed change waits until the path gain is 0.  A missed chain plays its
 //! input delayed by the plugin chain's own latency and declicks the step.
-//! The gate key is the dry input, delayed so a POST gate does not open a
-//! chain latency early.  DSP time restarts when the block length changes.
+//! The gate key is the input after the double, delayed so a POST gate
+//! does not open a chain latency early.  The double's delay is not
+//! latency.  DSP time restarts when the block length changes.
 
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -12,6 +13,7 @@ use super::super::cab::CabStage;
 use super::super::delay::{
     Declick, DelayLine, DelayTap, MonoDelayLine, DECLICK_SECONDS, TAP_FADE_SECONDS,
 };
+use super::super::double::{DoubleSettings, Doubler};
 use super::super::eq::{EqSlot, Equalizer};
 use super::super::gate::{GateKey, GateSlot, NoiseGate};
 use super::super::loudness::LoudnessMeter;
@@ -32,7 +34,8 @@ pub(crate) struct PathProcessor {
     eq_version: [u64; 2],
     gate: NoiseGate,
     gate_version: u64,
-    /// Dry-input peak after routing, before the shifter: the gate key.
+    /// Input peak after routing and the double, before the shifter: the
+    /// gate key.
     /// Fed whether the gate is on, so turning it on mid-note is not a
     /// latency of silence.
     key_line: MonoDelayLine,
@@ -43,7 +46,14 @@ pub(crate) struct PathProcessor {
     post_key_tap: DelayTap,
     /// The first block snaps both taps instead of gliding from 0.
     key_taps_adopted: bool,
-    /// First in the chain.  Never runs on a return.
+    /// Before the key and the shifter.  Never runs on a return, and
+    /// adds no latency.
+    double: Doubler,
+    double_version: u64,
+    double_settings: DoubleSettings,
+    /// `None` makes the next block send the settings again.
+    double_applied: Option<(DoubleSettings, u32)>,
+    /// After the double.  Never runs on a return.
     pitch: PitchShifter,
     pitch_version: u64,
     pitch_settings: PitchSettings,
@@ -192,6 +202,10 @@ impl PathProcessor {
             pre_key_tap: DelayTap::default(),
             post_key_tap: DelayTap::default(),
             key_taps_adopted: false,
+            double: Doubler::new(rate, slot),
+            double_version: 0,
+            double_settings: DoubleSettings::default(),
+            double_applied: None,
             pitch: PitchShifter::new(rate, slot),
             pitch_version: 0,
             pitch_settings: PitchSettings::default(),
@@ -221,6 +235,8 @@ impl PathProcessor {
         self.gate = NoiseGate::new(rate);
         self.key_line.reset();
         self.key_taps_adopted = false;
+        self.double.restart();
+        self.double_settings = DoubleSettings::default();
         self.pitch.restart();
         self.pitch_settings = PitchSettings::default();
         self.nam.restart(rate);
@@ -285,6 +301,8 @@ impl PathProcessor {
     pub(super) fn invalidate_settings(&mut self) {
         self.eq_version = [0; 2];
         self.gate_version = 0;
+        self.double_version = 0;
+        self.double_applied = None;
         self.pitch_version = 0;
         self.pitch_applied = None;
         self.nam.invalidate();
@@ -317,6 +335,7 @@ impl PathProcessor {
             self.is_return = wanted;
         }
         let switching = wanted != self.is_return;
+        self.follow_double(controls, rate);
         // Before the latency read, so a switch this block is counted.
         self.follow_pitch(controls, rate);
         self.pitch.begin_block();
@@ -456,6 +475,31 @@ impl PathProcessor {
         }
     }
 
+    /// A busy lock keeps the last settings.  Becoming a return turns it
+    /// off at once: the gain is already 0.
+    fn follow_double(&mut self, controls: &PathControls, rate: u32) {
+        let version = controls.double_version();
+        if version != self.double_version {
+            if let Some(settings) = controls.try_double() {
+                self.double_settings = settings.sanitized();
+                self.double_version = version;
+            }
+        }
+        let mut settings = self.double_settings;
+        if self.is_return {
+            settings.enabled = false;
+        }
+        let wanted = Some((settings, rate));
+        if self.double_applied == wanted {
+            return;
+        }
+        self.double_applied = wanted;
+        if self.is_return {
+            self.double.restart();
+        }
+        self.double.update(settings, rate);
+    }
+
     /// A busy lock keeps the last settings.  Becoming a return turns the
     /// shifter off at once.
     fn follow_pitch(&mut self, controls: &PathControls, rate: u32) {
@@ -497,14 +541,18 @@ impl PathProcessor {
         for index in 0..frames {
             let [left, right, _, _] = self.block[index];
             // Before the shifter and the EQ: that is where these act.
-            let out = self.ramps.next_input(left, right);
+            let mut out = self.ramps.next_input(left, right);
+            if !self.is_return {
+                [out[0], out[1]] = self.double.process([out[0], out[1]]);
+            }
             if keyed {
-                // The key is the dry input, before the shifter.
+                // Before the shifter, after the double: the gate opens
+                // and shuts with the late copy.
                 self.key_line.push(out[0].abs().max(out[1].abs()));
             }
             self.block[index] = out;
         }
-        // The shifter is first, so the pre EQ shapes the shifted signal.
+        // Double is before the shifter, so the pre EQ shapes the shifted signal.
         // Off, it leaves the block untouched.  The EQ, gate and cabinet
         // add no latency.
         if !self.is_return {
