@@ -272,7 +272,7 @@ fn assert_elbow_polyline(points: &[Pos2]) {
         arcs += 1;
         previous = None;
     }
-    assert!(arcs >= 2, "both corners are quarter circles");
+    assert_eq!(arcs, 2, "two quarter-circle corners and no second joint");
     assert!(horizontal, "horizontal run");
     assert!(vertical, "vertical run");
 }
@@ -448,6 +448,7 @@ fn one_tier_joins_every_adjacent_jack() {
 fn the_middle_run_ends_on_middle_out() {
     let (_, board) = one_row(900.0, false);
     assert_reaches_middle_out(&board, 0);
+    assert_last_middle_jack_reaches_middle_out(&board, 0);
 
     let (_, overflow) = fixture(vec![path(
         overflowing_middle(),
@@ -487,6 +488,35 @@ fn the_middle_run_ends_on_middle_out() {
     }
     assert!(crossed);
     assert!(kept);
+}
+
+fn assert_last_middle_jack_reaches_middle_out(board: &Board, index: usize) {
+    let middle = sorted_band(&board.rows[index], super::Band::Middle);
+    let last_middle = *middle.last().expect("middle pedal");
+    let start = Port::Jack(index, last_middle, Side::Right);
+    let end = Port::MiddleOut(index);
+    let from = board.ports.resolve(start);
+    let to = board.ports.resolve(end);
+    assert!(
+        from.x <= to.x + 0.5,
+        "last middle jack {from:?} is past the well edge {to:?}"
+    );
+    let stroke = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.start == start && stroke.end == end)
+        .expect("last middle right jack reaches middle out");
+    assert!((from.y - to.y).abs() < 0.5);
+    for point in board.points(stroke) {
+        assert!(
+            on_span(from, to, point),
+            "point {point:?} off the run {from:?} -> {to:?}"
+        );
+    }
+    assert!(
+        !joined(board, Port::MiddleIn(index), Port::MiddleOut(index)),
+        "middle in is not wired to middle out"
+    );
 }
 
 fn assert_reaches_middle_out(board: &Board, index: usize) {
@@ -739,6 +769,147 @@ fn one_tier_two_tiers_and_a_collapsed_header() {
     assert!((collapsed.ports.inlets[0].y - collapsed.rows[0].rect.center().y).abs() < 0.5);
     assert!(collapsed.rows[0].rect.height() < wide.rows[0].rect.height());
     assert!(narrow.rows[0].rect.height() > wide.rows[0].rect.height());
+}
+
+#[test]
+fn a_horizontal_hop_inside_a_row_bulges_out() {
+    let (_, board) = rig();
+    let mut found = false;
+    for stroke in &board.strokes {
+        let points = board.points(stroke);
+        let mut index = 0;
+        while index + 1 < points.len() {
+            if shares_axis(points[index], points[index + 1]) {
+                index += 1;
+                continue;
+            }
+            let start = index;
+            while index + 1 < points.len() && !shares_axis(points[index], points[index + 1]) {
+                index += 1;
+            }
+            let arc = &points[start..=index];
+            let chord = *arc.last().unwrap() - arc[0];
+            if chord.y.abs() >= 0.5 || !(9.0..=11.0).contains(&chord.x.abs()) {
+                index += 1;
+                continue;
+            }
+            let centre = arc[0] + chord * 0.5;
+            let Some(row) = board
+                .rows
+                .iter()
+                .find(|row| centre.y > row.rect.top() && centre.y < row.rect.bottom())
+            else {
+                index += 1;
+                continue;
+            };
+            found = true;
+            let top = row.rect.top();
+            let bottom = row.rect.bottom();
+            let nearer_top = centre.y - top <= bottom - centre.y;
+            let centre_dist = if nearer_top {
+                centre.y - top
+            } else {
+                bottom - centre.y
+            };
+            let mut bulged = false;
+            for point in arc {
+                let outside = if nearer_top {
+                    point.y <= top + 0.05
+                } else {
+                    point.y >= bottom - 0.05
+                };
+                let dist = if nearer_top {
+                    point.y - top
+                } else {
+                    bottom - point.y
+                };
+                assert!(
+                    outside || dist <= centre_dist + 0.05,
+                    "hop {point:?} bulges into the row from {centre:?}"
+                );
+                if outside || dist < centre_dist - 0.5 {
+                    bulged = true;
+                }
+            }
+            assert!(bulged, "hop at {centre:?} stays on the wire");
+            index += 1;
+        }
+    }
+    assert!(found, "horizontal hop inside a path row");
+}
+
+fn lane_x_of(points: &[Pos2], mid_y: f32) -> f32 {
+    points
+        .iter()
+        .min_by(|left, right| (left.y - mid_y).abs().total_cmp(&(right.y - mid_y).abs()))
+        .expect("cable")
+        .x
+}
+
+#[test]
+fn a_short_vertical_run_takes_the_next_lane() {
+    // The second path's input run is shorter than 16 pt and, on the lane it
+    // starts in, crosses the first path's horizontal.  That run has to move
+    // out instead of growing a hop.
+    let column_left = 280.0;
+    let input_card = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(184.0, 400.0));
+    let channels = vec![
+        Rect::from_min_size(pos2(12.0, 56.0), Vec2::new(160.0, 28.0)),
+        Rect::from_min_size(pos2(12.0, 60.0), Vec2::new(160.0, 28.0)),
+    ];
+    let width = 400.0;
+    let column_right = column_left + width;
+    let master = Rect::from_min_size(pos2(column_right + 96.0, 340.0), Vec2::new(256.0, 120.0));
+    let board = super::layout(&Input {
+        input_card,
+        channels,
+        origin: pos2(column_left, 0.0),
+        paths: vec![
+            path(return_chain(), width, true, [false, true], vec![], false),
+            path(return_chain(), width, true, [true, false], vec![], false),
+        ],
+        master,
+        outputs: vec![],
+    });
+    let vertical = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.start == Port::Input(0) && stroke.end == Port::Inlet(1))
+        .expect("short input run");
+    let horizontal = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.start == Port::Input(1) && stroke.end == Port::Inlet(0))
+        .expect("crossing horizontal");
+    let vertical_points = board.points(vertical);
+    let horizontal_points = board.points(horizontal);
+    let run = (board.ports.resolve(vertical.start).y - board.ports.resolve(vertical.end).y).abs();
+    assert!(run > 1.0 && run < 16.0, "vertical run is {run}");
+    let mid_y = (board.ports.resolve(vertical.start).y + board.ports.resolve(vertical.end).y) * 0.5;
+    let vertical_x = lane_x_of(&vertical_points, mid_y);
+    let horizontal_y = board.ports.resolve(horizontal.start).y;
+    let horizontal_mid = (horizontal_y + board.ports.resolve(horizontal.end).y) * 0.5;
+    let horizontal_x = lane_x_of(&horizontal_points, horizontal_mid);
+    assert!(
+        (vertical_x - column_left).abs() > (horizontal_x - column_left).abs() + 0.5,
+        "vertical lane {vertical_x} is not further out than {horizontal_x}"
+    );
+    let centres = hop_centres(&vertical_points);
+    assert!(
+        centres.iter().all(|centre| {
+            (centre.y - horizontal_y).abs() > 1.0 || (centre.x - vertical_x).abs() > 8.0
+        }),
+        "short run is hopped at {centres:?}"
+    );
+    for left in vertical_points.windows(2) {
+        for right in horizontal_points.windows(2) {
+            assert!(
+                segment_hit(left[0], left[1], right[0], right[1]).is_none(),
+                "short run still crosses at {:?}",
+                segment_hit(left[0], left[1], right[0], right[1])
+            );
+        }
+    }
 }
 
 fn one_row(width: f32, collapsed: bool) -> (Input, Board) {

@@ -609,9 +609,13 @@ fn away_from_cards(x: f32, column_left: f32, column_right: f32) -> f32 {
 /// Positive y is down, so `1` bulges toward the bottom of the screen.  A
 /// centred gap is the same distance from both cards.  The upper edge wins
 /// that tie so the arc does not climb into the card above the gap.
+/// Inside a row that same edge is the near side of the card, and the sign
+/// flips so the arc leaves through it instead of bulging further in.
 fn away_from_rows(y: f32, rows: &[PathRow]) -> f32 {
     let mut best_dist = f32::MAX;
     let mut best_edge = y;
+    let mut row_top = f32::NAN;
+    let mut row_bottom = f32::NAN;
     for row in rows {
         for edge in [row.rect.top(), row.rect.bottom()] {
             let dist = (y - edge).abs();
@@ -620,13 +624,16 @@ fn away_from_rows(y: f32, rows: &[PathRow]) -> f32 {
             if closer || tied_upper {
                 best_dist = dist;
                 best_edge = edge;
+                row_top = row.rect.top();
+                row_bottom = row.rect.bottom();
             }
         }
     }
-    if best_edge <= y {
-        1.0
+    let away = if best_edge <= y { 1.0 } else { -1.0 };
+    if y > row_top && y < row_bottom {
+        -away
     } else {
-        -1.0
+        away
     }
 }
 
@@ -670,7 +677,9 @@ fn settle_lanes(
             if length >= SHORT_RUN {
                 continue;
             }
-            let lane = next_free(lanes, vertical_path, lanes[horizontal_path] + 1);
+            // `next_free` treats this path's own lane as open, so a search
+            // that starts on it returns the lane the run already has.
+            let lane = next_free(lanes, vertical_path, lanes[vertical_path] + 1);
             if lane != lanes[vertical_path] {
                 lanes[vertical_path] = lane;
                 rebuild(cables, lanes);
@@ -700,6 +709,14 @@ fn hops_for(
             (hit.b, hit.a)
         };
         let further_is_vertical = lanes[cables[vertical].path] > lanes[cables[horizontal].path];
+        // The arc is wider than a short run.  The lane pass moves that
+        // cable.  A crossing that is still there stays straight.
+        if further_is_vertical {
+            let length = segment_len_through(&cables[vertical].poly, hit.at, true);
+            if length < SHORT_RUN {
+                continue;
+            }
+        }
         let cable = if further_is_vertical {
             vertical
         } else {
