@@ -447,6 +447,10 @@ pub(crate) enum NamKind {
     A1,
     A2,
     Lstm,
+    Linear,
+    Sequential,
+    /// An architecture a later nam-rs adds.
+    Unknown,
 }
 
 impl NamKind {
@@ -459,6 +463,9 @@ impl NamKind {
             Self::A1 => "A1",
             Self::A2 => "A2",
             Self::Lstm => "LSTM",
+            Self::Linear => "Linear",
+            Self::Sequential => "Sequential",
+            Self::Unknown => "Unknown",
         }
     }
 }
@@ -467,6 +474,8 @@ impl NamKind {
 pub(crate) fn nam_kind(parsed: &nam_rs::NamModel) -> NamKind {
     match &parsed.config {
         nam_rs::ModelConfig::Lstm(_) => NamKind::Lstm,
+        nam_rs::ModelConfig::Linear(_) => NamKind::Linear,
+        nam_rs::ModelConfig::Sequential(_) => NamKind::Sequential,
         nam_rs::ModelConfig::Slimmable(_) => NamKind::A2,
         nam_rs::ModelConfig::WaveNet(config) => {
             if config.post_stack_head.is_some()
@@ -478,6 +487,7 @@ pub(crate) fn nam_kind(parsed: &nam_rs::NamModel) -> NamKind {
                 a1_preset(&config.layers).unwrap_or(NamKind::A1)
             }
         }
+        _ => NamKind::Unknown,
     }
 }
 
@@ -606,6 +616,9 @@ fn short_error(error: &nam_rs::Error) -> String {
     match error {
         nam_rs::Error::Io(_) => "Couldn't read the capture.".to_owned(),
         nam_rs::Error::Json(_) => "This file is not a NAM capture.".to_owned(),
+        nam_rs::Error::UnsupportedVersion(_) => {
+            "This capture's file version is not supported.".to_owned()
+        }
         nam_rs::Error::UnsupportedArchitecture(_) => {
             "This NAM architecture is not supported.".to_owned()
         }
@@ -619,6 +632,8 @@ fn short_error(error: &nam_rs::Error) -> String {
             "This capture's weights do not match its config.".to_owned()
         }
         nam_rs::Error::ConfigTooLarge => "This capture is not usable.".to_owned(),
+        // A variant a later nam-rs adds.
+        _ => "This capture cannot be loaded.".to_owned(),
     }
 }
 
@@ -757,15 +772,14 @@ fn prepare_parsed(
     let factor = if factor >= 2 && oversample { 2 } else { 1 };
     let scaled = (factor == 2).then(|| oversampled(&parsed));
     let source = scaled.as_ref().unwrap_or(&parsed);
+    // `from_nam` settles the model against silence, every submodel included.
     let mut model = match nam_rs::Model::from_nam(source) {
         Ok(model) => model,
         Err(error) => return NamFile::Failed(short_error(&error)),
     };
-    model.reset();
     if let Some(container) = model.as_slimmable_mut() {
         container.set_slim_size(slim.clamp(0.0, 1.0));
     }
-    warm_up(&mut model);
     let load = frames.map(|frames| measure_load(&mut model, rate, frames, factor));
     let gear_type = metadata.gear_type.and_then(|gear| {
         let gear = gear.trim();
@@ -797,7 +811,8 @@ fn prepare_parsed(
 /// A doubled rate keeps the tone only when every time constant scales.
 /// Only a WaveNet.  A conv head (`head_kernel_size` or a post-stack
 /// kernel above 1) is a dilation-1 conv in `nam-rs`, so it stays at 1x.
-/// A `SlimmableContainer` needs every submodel.  An LSTM has no dilation.
+/// A `SlimmableContainer` or a `Sequential` needs every model in it.
+/// An LSTM recurs in samples, and a Linear is fixed taps.
 pub(crate) fn can_oversample(parsed: &nam_rs::NamModel) -> bool {
     match &parsed.config {
         nam_rs::ModelConfig::WaveNet(config) => {
@@ -815,7 +830,7 @@ pub(crate) fn can_oversample(parsed: &nam_rs::NamModel) -> bool {
                 })
                 && config.condition_dsp.as_deref().is_none_or(can_oversample)
         }
-        nam_rs::ModelConfig::Lstm(_) => false,
+        nam_rs::ModelConfig::Lstm(_) | nam_rs::ModelConfig::Linear(_) => false,
         nam_rs::ModelConfig::Slimmable(config) => {
             !config.submodels.is_empty()
                 && config
@@ -823,6 +838,11 @@ pub(crate) fn can_oversample(parsed: &nam_rs::NamModel) -> bool {
                     .iter()
                     .all(|submodel| can_oversample(&submodel.model))
         }
+        nam_rs::ModelConfig::Sequential(config) => {
+            !config.models.is_empty() && config.models.iter().all(can_oversample)
+        }
+        // An architecture a later nam-rs adds.
+        _ => false,
     }
 }
 
@@ -852,16 +872,12 @@ fn double_dilations(model: &mut nam_rs::NamModel) {
                 double_dilations(&mut submodel.model);
             }
         }
-        nam_rs::ModelConfig::Lstm(_) => {}
-    }
-}
-
-/// Silence for the receptive field, so a live model does not start empty.
-fn warm_up(model: &mut nam_rs::Model) {
-    let warmup = model.receptive_field();
-    if warmup > 0 {
-        let mut silence = vec![0.0; warmup];
-        model.process_buffer(&mut silence);
+        nam_rs::ModelConfig::Sequential(config) => {
+            for child in &mut config.models {
+                double_dilations(child);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -874,9 +890,10 @@ const LOAD_WARMUP_SECONDS: f64 = 0.05;
 /// The loader is not realtime: the longest buffer is often a preemption.
 const LOAD_PEAK_PERCENTILE: usize = 95;
 
-/// Loader thread, the one place a model is timed.  Left reset and
-/// prewarmed, so it can go live as it is.  Factor 2 is timed on
-/// `2 * frames` samples against the same block period.
+/// Loader thread, the one place a model is timed.  Left reset, back at
+/// the settled state it was built in, so it can go live as it is.
+/// Factor 2 is timed on `2 * frames` samples against the same block
+/// period.
 pub(crate) fn measure_load(
     model: &mut nam_rs::Model,
     rate: u32,
@@ -907,7 +924,6 @@ pub(crate) fn measure_load(
         *time = started.elapsed().as_secs_f64();
     }
     model.reset();
-    warm_up(model);
     load_from_times(&mut times, block_seconds)
 }
 

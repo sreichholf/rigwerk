@@ -95,14 +95,15 @@ entries below still hold.
   capture's rate needs a resampler around it, whose latency would go into
   path alignment like a plugin's.  A series of two or more captures that
   can be oversampled runs each block at twice the output rate through a
-  fixed 2x up/down pair.  An LSTM stack (its recurrence is in samples) and
-  a WaveNet with a conv head (`head_kernel_size` above 1, or a post-stack
-  head with a kernel above 1) cannot oversample.  Each capture's
-  load figure is measured once off the audio thread, at the current rate,
-  factor and output step, and is not measured again when only the buffer
-  size changes; a block's runtime cost is not measured per block.  A
-  reorder dips the touched group to silence for about 20 ms instead of
-  crossfading.  The level match between two blocks uses only the files'
+  fixed 2x up/down pair.  An LSTM stack (its recurrence is in samples), a
+  Linear capture (its taps are fixed), a WaveNet with a conv head
+  (`head_kernel_size` above 1, or a post-stack head with a kernel above 1)
+  and a `Sequential` with any of those in it cannot oversample.  Each
+  capture's load figure is measured once off the audio thread, at the
+  current rate, factor and output step, and is not measured again when
+  only the buffer size changes; a block's runtime cost is not measured per
+  block.  A reorder dips the touched group to silence for about 20 ms
+  instead of crossfading.  The level match between two blocks uses only the files'
   `input_level_dbu`/`output_level_dbu`; without them it is 0 dB.
   Impedance interaction is not modelled, and captures that already include
   a boost or a cabinet double up with a pedal or the Cab row.

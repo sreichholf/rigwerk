@@ -203,7 +203,9 @@ and each strip shows a thin meter.
   trims, *Auto level*, *Normalize*, and a width dial for slimmable
   captures.  The list and the loaded block name each capture's kind:
   *A1 Standard*, *Lite*, *Feather* or *Nano* for the trainer's presets,
-  *A1* for another A1 WaveNet, *A2*, or *LSTM*.  Blocks stack, e.g. a drive pedal into an amp, up to 16 per
+  *A1* for another A1 WaveNet, *A2*, *LSTM*, *Linear* for an impulse
+  response, or *Sequential* for a chain.  Blocks stack, e.g. a drive
+  pedal into an amp, up to 16 per
   path; the fifth asks once.  Each row shows its measured DSP load.
   *Auto level* matches a block to the one before it when both files carry
   calibration levels.  *Normalize* uses the file's RMS loudness figure,

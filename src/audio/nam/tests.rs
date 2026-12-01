@@ -54,6 +54,54 @@ const LSTM: &str = r#"{
     "weights": []
 }"#;
 
+/// [`TINY`] with a post-stack head whose conv has a kernel above 1.
+const TINY_STACKED_HEAD: &str = r#"{
+    "version": "0.5.4", "architecture": "WaveNet",
+    "config": {
+        "layers": [{
+            "input_size": 1, "condition_size": 1, "channels": 1, "head_size": 1,
+            "kernel_size": 1, "dilations": [1], "activation": "ReLU",
+            "gated": false, "head_bias": false
+        }],
+        "head": {
+            "channels": 1, "out_channels": 1, "kernel_sizes": [2],
+            "activation": "ReLU"
+        },
+        "head_scale": 1.0
+    },
+    "weights": []
+}"#;
+
+/// An impulse response, the shape a cabinet capture has.
+const LINEAR: &str = r#"{
+    "version": "0.5.4", "architecture": "Linear",
+    "config": { "receptive_field": 2, "bias": false },
+    "weights": [1.0, 0.0]
+}"#;
+
+/// [`TINY`], as a child of a chain.
+const TINY_CHILD: &str = r#"{
+    "version": "0.5.4", "architecture": "WaveNet",
+    "config": {
+        "layers": [{
+            "input_size": 1, "condition_size": 1, "channels": 1, "head_size": 1,
+            "kernel_size": 1, "dilations": [1], "activation": "ReLU",
+            "gated": false, "head_bias": false
+        }],
+        "head": null, "head_scale": 1.0
+    },
+    "weights": [1.0, 2.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0]
+}"#;
+
+/// A chain of complete models, each carrying its own config and weights.
+fn sequential(children: &[&str]) -> String {
+    format!(
+        r#"{{"version":"0.5.4","architecture":"Sequential",
+            "config":{{"models":[{}]}},"weights":[]}}"#,
+        children.join(",")
+    )
+}
+
 fn block(id: u32) -> NamBlockControls {
     NamBlockControls {
         id,
@@ -845,6 +893,23 @@ fn scaling_doubles_every_dilation_and_keeps_the_weights() {
     };
     assert_eq!(config.layers[0].dilations, [2, 4, 6]);
     assert_eq!(scaled.weights.len(), longer.weights.len());
+
+    // A chain runs every child at the one rate, so every child scales or
+    // none does.
+    let chained = sequential(&[TINY_CHILD, TINY_CHILD]);
+    let chained = nam_rs::NamModel::from_json_str(&chained).expect("the chain parses");
+    assert!(can_oversample(&chained));
+    let scaled = super::oversampled(&chained);
+    let nam_rs::ModelConfig::Sequential(config) = &scaled.config else {
+        panic!("a chain stays one");
+    };
+    for child in &config.models {
+        let nam_rs::ModelConfig::WaveNet(child) = &child.config else {
+            panic!("a child stays a WaveNet");
+        };
+        assert_eq!(child.layers[0].dilations, [2]);
+    }
+    nam_rs::Model::from_nam(&scaled).expect("the scaled chain still builds");
 }
 
 #[test]
@@ -864,24 +929,27 @@ fn can_oversample_follows_the_model_shape() {
     config.layers[0].head_kernel_size = 2;
     assert!(!can_oversample(&headed), "a conv head has no dilation");
 
-    // The post-stack head is the same kind of conv.
-    let mut stacked = wavenet;
-    let nam_rs::ModelConfig::WaveNet(config) = &mut stacked.config else {
-        panic!("a WaveNet stays one");
-    };
-    config.post_stack_head = Some(nam_rs::PostStackHeadConfig {
-        channels: 1,
-        out_channels: 1,
-        kernel_sizes: vec![2],
-        activation: nam_rs::ActivationSpec::Named {
-            name: "ReLU".to_owned(),
-            negative_slope: None,
-        },
-    });
+    // The post-stack head is the same kind of conv.  The config structs are
+    // `#[non_exhaustive]`, so a head comes from a file, not a literal.
+    let stacked = nam_rs::NamModel::from_json_str(TINY_STACKED_HEAD).expect("the head parses");
     assert!(
         !can_oversample(&stacked),
         "a post-stack head has no dilation"
     );
+
+    // A Linear is fixed taps at the file's rate, and a chain is only as
+    // scalable as every model in it.
+    let linear = nam_rs::NamModel::from_json_str(LINEAR).expect("the impulse response parses");
+    assert!(
+        !can_oversample(&linear),
+        "an impulse response is not a dilation"
+    );
+    let chained = sequential(&[TINY_CHILD, TINY_CHILD]);
+    let chained = nam_rs::NamModel::from_json_str(&chained).expect("the chain parses");
+    assert!(can_oversample(&chained), "wave nets in series scale");
+    let chained = sequential(&[TINY_CHILD, LINEAR]);
+    let chained = nam_rs::NamModel::from_json_str(&chained).expect("the chain parses");
+    assert!(!can_oversample(&chained), "an impulse response stops it");
 }
 
 /// One pass through the 2x pair with fresh history.
@@ -1632,7 +1700,7 @@ fn preset(channels: usize, head: &[usize], tail: &[usize]) -> nam_rs::NamModel {
 }
 
 #[test]
-fn the_kind_names_the_trainer_presets_a2_and_lstm() {
+fn the_kind_names_the_trainer_presets_and_architectures() {
     let full: Vec<usize> = (0..10).map(|bit| 1 << bit).collect();
     let short: Vec<usize> = (0..7).map(|bit| 1 << bit).collect();
     let long: Vec<usize> = (7..10).chain(0..10).map(|bit| 1 << bit).collect();
@@ -1656,4 +1724,9 @@ fn the_kind_names_the_trainer_presets_a2_and_lstm() {
 
     let lstm = nam_rs::NamModel::from_json_str(LSTM).expect("the lstm parses");
     assert_eq!(nam_kind(&lstm), NamKind::Lstm);
+    let linear = nam_rs::NamModel::from_json_str(LINEAR).expect("the impulse response parses");
+    assert_eq!(nam_kind(&linear), NamKind::Linear);
+    let chained = sequential(&[TINY_CHILD, TINY_CHILD]);
+    let chained = nam_rs::NamModel::from_json_str(&chained).expect("the chain parses");
+    assert_eq!(nam_kind(&chained), NamKind::Sequential);
 }
