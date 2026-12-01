@@ -17,6 +17,9 @@ use ::vst3::Steinberg::{
 use ::vst3::{Class, ComPtr, ComRef, ComWrapper};
 
 use crate::audio::clap::ParentWindow;
+use crate::audio::plugins::PluginHandle;
+
+use super::controller::Vst3Controller;
 
 /// An editor's frame.  `request` packs the last asked-for size as
 /// `width << 32 | height`; 0 is none.
@@ -175,7 +178,21 @@ pub(crate) struct Vst3Editor {
 }
 
 impl Vst3Editor {
-    pub(crate) fn new(view: ComPtr<IPlugView>) -> Result<Self, String> {
+    /// The window keeps this handle longer than the view.  UI thread; the
+    /// UI lock is taken only to create the view.
+    pub(crate) fn open(handle: &PluginHandle) -> Result<Self, String> {
+        let found = handle.with_host_mut(|host| {
+            host.as_any_mut()
+                .downcast_mut::<Vst3Controller>()
+                .map(|controller| controller.create_view())
+        });
+        let view = found
+            .ok_or_else(|| "This is not a VST3 plugin.".to_owned())?
+            .ok_or_else(|| "The plugin has no editor.".to_owned())?;
+        Self::new(view)
+    }
+
+    fn new(view: ComPtr<IPlugView>) -> Result<Self, String> {
         // SAFETY: a live view and a static platform string.
         if unsafe { view.isPlatformTypeSupported(PLATFORM) } != kResultTrue {
             return Err("The plugin's editor cannot open in this window system.".to_owned());

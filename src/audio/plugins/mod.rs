@@ -55,7 +55,7 @@ pub(crate) fn clamp_latency(latency: u32) -> u32 {
 
 #[cfg(test)]
 pub(crate) use pref::PluginState;
-pub use pref::{PluginFormat, PluginParamView, PluginPref, PluginView};
+pub use pref::{PluginFormat, PluginParamPref, PluginParamView, PluginPref, PluginView};
 
 #[cfg(test)]
 pub(crate) use chain::ChainRuntime;
@@ -66,7 +66,10 @@ pub(crate) use handle::{LoadedPlugin, Outcome, Saved};
 pub(crate) use link::{
     ClapFailure, Lv2Failure, ParamIds, ParamOut, PluginShared, ProcessFailure, RESTART_ACTIVATION,
 };
-pub(crate) use load::{merge_synced_params, Capture, Restore, MAX_BLOCK, MAX_STATE_BLOB};
+pub(crate) use load::{
+    apply_parameter_changes, merge_synced_params, Capture, ParamChange, Restore, MAX_BLOCK,
+    MAX_STATE_BLOB,
+};
 #[cfg(test)]
 pub(crate) use load::{set_test_loader, TestLoaderGuard, TEST_PATH};
 pub(crate) use model::{ChainModel, ReloadPlan};

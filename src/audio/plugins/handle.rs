@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::super::clap::{ClapInstance, ClapLoaded, ClapProcessor};
 use super::super::lv2::{Lv2Loaded, Lv2Processor};
-use super::super::vst3::{Vst3Controller, Vst3Editor, Vst3Loaded, Vst3Processor};
+use super::super::vst3::{Vst3Loaded, Vst3Processor};
 use super::host::{HostIo, PluginHostUi, Undelivered};
 use super::link::{ParamIds, ParamOut, PluginShared, ProcessFailure};
 use super::load::{merge_synced_params, Capture};
@@ -391,18 +391,6 @@ impl PluginHandle {
     }
 
     #[cfg(test)]
-    pub(crate) fn vst3_layout_for_test(&self) -> Option<super::super::vst3::BusLayout> {
-        let mut ui = self.ui();
-        Some(
-            ui.host
-                .as_any_mut()
-                .downcast_mut::<Vst3Controller>()?
-                .layout()
-                .clone(),
-        )
-    }
-
-    #[cfg(test)]
     pub(crate) fn lv2_parameters_for_test(&self) -> Vec<PluginParamView> {
         let mut ui = self.ui();
         ui.host
@@ -713,29 +701,17 @@ impl PluginHandle {
         self.ui().state_stale = true;
     }
 
+    /// Under the UI lock; the backend's own type is behind `as_any_mut`.
+    /// UI thread only; the audio thread never waits for this.
+    pub(crate) fn with_host_mut<R>(&self, body: impl FnOnce(&mut dyn PluginHostUi) -> R) -> R {
+        let mut ui = self.ui();
+        body(ui.host.as_mut())
+    }
+
     /// Under the UI lock; `None` for another format.  UI thread only.
     /// The audio thread never waits for this.
     pub(crate) fn with_clap<R>(&self, body: impl FnOnce(&mut ClapInstance) -> R) -> Option<R> {
-        let mut ui = self.ui();
-        let clap = ui.host.as_any_mut().downcast_mut::<ClapInstance>()?;
-        Some(body(clap))
-    }
-
-    /// The window keeps this handle longer than the view.  UI thread; the
-    /// UI lock is taken only to create the view.
-    pub(crate) fn open_vst3_editor(&self) -> Result<Vst3Editor, String> {
-        let view = {
-            let mut ui = self.ui();
-            let controller = ui
-                .host
-                .as_any_mut()
-                .downcast_mut::<Vst3Controller>()
-                .ok_or_else(|| "This is not a VST3 plugin.".to_owned())?;
-            controller
-                .create_view()
-                .ok_or_else(|| "The plugin has no editor.".to_owned())?
-        };
-        Vst3Editor::new(view)
+        self.with_host_mut(|host| Some(body(host.as_any_mut().downcast_mut::<ClapInstance>()?)))
     }
 }
 
