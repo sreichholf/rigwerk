@@ -1,9 +1,10 @@
 //! Fixed path slots.  Adding one never allocates on the callback, and a
 //! slot keeps its index, so removing a path does not move the others.
 //!
-//! The audio side `try_lock`s the EQ, gate, pitch, NAM and cabinet.  A
-//! busy lock keeps the last settings.  Sends are taken after level and
-//! match.  A return does not send.  Chain latency always counts, including
+//! The audio side `try_lock`s the EQ, gate, double, pitch, NAM and
+//! cabinet.  A
+//! busy lock keeps the last settings.  Sends are taken after level,
+//! match and pan.  A return does not send.  Chain latency always counts, including
 //! a bypassed effect; the cabinet adds none.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
@@ -12,6 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use super::cab::{CabCommand, CabControls, CabKernel, CabPark};
+use super::double::DoubleSettings;
 use super::eq::{EqSettings, EqSlot};
 use super::gate::GateSettings;
 use super::nam::{NamCommand, NamPark, NamPending, NamStack, PreparedNam};
@@ -46,6 +48,30 @@ pub fn sanitize_path_level(level_db: f32) -> f32 {
 /// Range of a path's loudness-match trim, dB.  One trim per path: it makes
 /// paths switch at the same loudness on every output.
 pub const PATH_MATCH_MAX_DB: f32 = 24.0;
+
+/// A NaN pan is centre; the rest is clamped to −1 (left) ..= 1 (right).
+pub fn sanitize_path_pan(pan: f32) -> f32 {
+    if pan.is_nan() {
+        0.0
+    } else {
+        pan.clamp(-1.0, 1.0)
+    }
+}
+
+/// Constant power, so a mono path keeps its loudness across the field; on
+/// a stereo path it is a balance with the near side up to +3 dB.  Centre
+/// is exactly unity, so an unpanned path stays bit for bit.
+pub(crate) fn pan_gains(pan: f32) -> [f32; 2] {
+    let pan = sanitize_path_pan(pan);
+    if pan == 0.0 {
+        return [1.0, 1.0];
+    }
+    let angle = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
+    [
+        (std::f32::consts::SQRT_2 * angle.cos()).max(0.0),
+        (std::f32::consts::SQRT_2 * angle.sin()).max(0.0),
+    ]
+}
 
 /// A NaN match trim becomes 0 dB; the rest is clamped to
 /// ±[`PATH_MATCH_MAX_DB`].
@@ -92,7 +118,10 @@ pub struct PathMix {
     /// The EQs before and after the effects, indexed by [`EqSlot`].
     pub eqs: [EqSettings; 2],
     pub gate: GateSettings,
-    /// Built-in pitch shifter, first in the chain.  Never runs on a return.
+    /// Before the pitch shifter and the gate key.  Never runs on a return,
+    /// and its delay is not path latency.
+    pub double: DoubleSettings,
+    /// Built-in pitch shifter, after the double.  Never runs on a return.
     pub pitch: PitchSettings,
     /// Built-in cabinet.  The impulse path is not here: this stays [`Copy`].
     pub cab: CabControls,
@@ -100,6 +129,8 @@ pub struct PathMix {
     /// Loudness-match trim, dB (±[`PATH_MATCH_MAX_DB`]), applied with the
     /// level on every output.
     pub match_db: f32,
+    /// −1 (left) ..= 1 (right), on every output, after level and match.
+    pub pan: f32,
     pub mute: bool,
     pub solo: bool,
     /// Skips every effect's processing without changing each effect's own
@@ -118,10 +149,12 @@ impl Default for PathMix {
             output_enabled: [true, true],
             eqs: [EqSettings::default(), EqSettings::default()],
             gate: GateSettings::default(),
+            double: DoubleSettings::default(),
             pitch: PitchSettings::default(),
             cab: CabControls::default(),
             level_db: 0.0,
             match_db: 0.0,
+            pan: 0.0,
             mute: false,
             solo: false,
             chain_bypass: false,
@@ -132,17 +165,20 @@ impl Default for PathMix {
 }
 
 impl PathMix {
-    /// Every value in range (EQ, gate, pitch, level, match and sends).  A NaN
+    /// Every value in range (EQ, gate, double, pitch, level, match, pan
+    /// and sends).  A NaN
     /// send is off, not 0 dB.  A return has no solo and no sends of its own.
     pub fn sanitized(self) -> Self {
         let is_return = self.is_return();
         Self {
             eqs: self.eqs.map(EqSettings::sanitized),
             gate: self.gate.sanitized(),
+            double: self.double.sanitized(),
             pitch: self.pitch.sanitized(),
             cab: self.cab.sanitized(),
             level_db: sanitize_path_level(self.level_db),
             match_db: sanitize_path_match(self.match_db),
+            pan: sanitize_path_pan(self.pan),
             solo: self.solo && !is_return,
             sends: if is_return {
                 [SEND_OFF_DB; MAX_PATHS]
@@ -337,6 +373,7 @@ pub(crate) struct PathControls {
     level_db: AtomicU32,
     match_gain: AtomicU32,
     match_db: AtomicU32,
+    pan: AtomicU32,
     mute: AtomicBool,
     solo: AtomicBool,
     is_return: AtomicBool,
@@ -397,6 +434,8 @@ pub(crate) struct PathControls {
     eq_version: [AtomicU64; 2],
     gate: Mutex<GateSettings>,
     gate_version: AtomicU64,
+    double: Mutex<DoubleSettings>,
+    double_version: AtomicU64,
     pitch: Mutex<PitchSettings>,
     pitch_version: AtomicU64,
     /// The callback `try_lock`s, and only when the version moved.
@@ -459,6 +498,7 @@ impl PathControls {
             level_db: AtomicU32::new(0.0f32.to_bits()),
             match_gain: AtomicU32::new(1.0f32.to_bits()),
             match_db: AtomicU32::new(0.0f32.to_bits()),
+            pan: AtomicU32::new(0.0f32.to_bits()),
             mute: AtomicBool::new(false),
             solo: AtomicBool::new(false),
             is_return: AtomicBool::new(false),
@@ -498,6 +538,8 @@ impl PathControls {
             eq_version: [AtomicU64::new(1), AtomicU64::new(1)],
             gate: Mutex::new(GateSettings::default()),
             gate_version: AtomicU64::new(1),
+            double: Mutex::new(DoubleSettings::default()),
+            double_version: AtomicU64::new(1),
             pitch: Mutex::new(PitchSettings::default()),
             pitch_version: AtomicU64::new(1),
             nam: Mutex::new(NamStack::default()),
@@ -526,6 +568,7 @@ impl PathControls {
         }
         self.set_level_db(previous.level_db());
         self.set_match_db(previous.match_db());
+        self.set_pan(previous.pan());
         copy_bool(&self.mute, &previous.mute);
         copy_bool(&self.solo, &previous.solo);
         self.set_chain_bypass(previous.chain_bypassed());
@@ -548,6 +591,13 @@ impl PathControls {
         {
             let settings = previous.gate.lock().unwrap_or_else(PoisonError::into_inner);
             self.set_gate(*settings);
+        }
+        {
+            let settings = previous
+                .double
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            self.set_double(*settings);
         }
         {
             let settings = previous
@@ -679,10 +729,12 @@ impl PathControls {
             self.set_eq(slot, mix.eqs[slot.index()]);
         }
         self.set_gate(mix.gate);
+        self.set_double(mix.double);
         self.set_pitch(mix.pitch);
         self.set_cab(mix.cab);
         self.set_level_db(mix.level_db);
         self.set_match_db(mix.match_db);
+        self.set_pan(mix.pan);
         self.set_mute(mix.mute);
         self.set_solo(mix.solo);
         self.set_chain_bypass(mix.chain_bypass);
@@ -711,10 +763,12 @@ impl PathControls {
             ],
             eqs: [eq(EqSlot::Pre), eq(EqSlot::Post)],
             gate: *self.gate.lock().unwrap_or_else(PoisonError::into_inner),
+            double: *self.double.lock().unwrap_or_else(PoisonError::into_inner),
             pitch: *self.pitch.lock().unwrap_or_else(PoisonError::into_inner),
             cab: *self.cab.lock().unwrap_or_else(PoisonError::into_inner),
             level_db: self.level_db(),
             match_db: self.match_db(),
+            pan: self.pan(),
             mute: self.muted(),
             solo: self.soloed(),
             chain_bypass: self.chain_bypassed(),
@@ -788,6 +842,15 @@ impl PathControls {
     /// The match trim as a linear gain: exactly 1.0 at 0 dB.
     pub(crate) fn match_gain(&self) -> f32 {
         f32::from_bits(self.match_gain.load(Ordering::Relaxed))
+    }
+
+    pub(crate) fn set_pan(&self, pan: f32) {
+        self.pan
+            .store(sanitize_path_pan(pan).to_bits(), Ordering::Relaxed);
+    }
+
+    pub(crate) fn pan(&self) -> f32 {
+        f32::from_bits(self.pan.load(Ordering::Relaxed))
     }
 
     /// Arms this path's Match paths meter: the next block clears it and
@@ -955,6 +1018,23 @@ impl PathControls {
 
     pub(crate) fn try_gate(&self) -> Option<GateSettings> {
         self.gate.try_lock().ok().map(|settings| *settings)
+    }
+
+    pub(crate) fn set_double(&self, settings: DoubleSettings) {
+        if let Ok(mut current) = self.double.lock() {
+            if *current != settings {
+                *current = settings;
+                self.double_version.fetch_add(1, Ordering::Release);
+            }
+        }
+    }
+
+    pub(crate) fn double_version(&self) -> u64 {
+        self.double_version.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn try_double(&self) -> Option<DoubleSettings> {
+        self.double.try_lock().ok().map(|settings| *settings)
     }
 
     pub(crate) fn set_pitch(&self, settings: PitchSettings) {

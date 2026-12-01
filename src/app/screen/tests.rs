@@ -53,12 +53,8 @@ fn previous_and_next_walk_the_chain_in_signal_order() {
     use crate::audio::GateSlot;
     let mut app = with_effects(&["A", "B"]);
     app.path_mut().mix.gate.slot = GateSlot::Pre;
-    app.open_sheet(Sheet::Pitch { path: 0 });
-    assert_eq!(
-        app.sheet_neighbour(false),
-        None,
-        "the pitch shifter is first"
-    );
+    app.open_sheet(Sheet::Double { path: 0 });
+    assert_eq!(app.sheet_neighbour(false), None, "the double is first");
     let mut seen = vec![app.chrome.sheet.unwrap()];
     while app.step_sheet(true) {
         seen.push(app.chrome.sheet.unwrap());
@@ -66,6 +62,7 @@ fn previous_and_next_walk_the_chain_in_signal_order() {
     assert_eq!(
         seen,
         [
+            Sheet::Double { path: 0 },
             Sheet::Pitch { path: 0 },
             Sheet::Eq {
                 path: 0,
@@ -90,7 +87,7 @@ fn previous_and_next_walk_the_chain_in_signal_order() {
 }
 
 #[test]
-fn a_return_has_no_pitch_stage_to_step_to() {
+fn a_return_has_no_double_or_pitch_stage() {
     use crate::app::chain::ChainSelection;
     use crate::audio::PathFeed;
     let mut app = with_effects(&[]);
@@ -114,6 +111,9 @@ fn a_return_has_no_pitch_stage_to_step_to() {
     app.open_sheet(Sheet::Pitch { path: 0 });
     app.tidy_sheet();
     assert_eq!(app.chrome.sheet, None, "a return's pitch sheet closes");
+    app.open_sheet(Sheet::Double { path: 0 });
+    app.tidy_sheet();
+    assert_eq!(app.chrome.sheet, None, "a return's double sheet closes");
 }
 
 #[test]
@@ -167,6 +167,10 @@ fn sheet_keys_name_every_sheet() {
     );
     assert_eq!(Sheet::from_key("Gate", 1), Some(Sheet::Gate { path: 1 }));
     assert_eq!(Sheet::from_key("pitch", 1), Some(Sheet::Pitch { path: 1 }));
+    assert_eq!(
+        Sheet::from_key("double", 1),
+        Some(Sheet::Double { path: 1 })
+    );
     assert_eq!(
         Sheet::from_key("amp", 0),
         Some(Sheet::Nam { path: 0, index: 0 })

@@ -1,12 +1,13 @@
 use eframe::egui;
 use egui::{CornerRadius, Rect, RichText, Sense, Vec2};
 
-use super::{level_block, menu_entry, strip_parts, trim_line, LevelBlock, StripLayout};
+use super::{level_block, menu_entry, menu_item, strip_parts, trim_line, LevelBlock, StripLayout};
 use crate::app::screen::{format_ms, Sheet};
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
 use crate::audio::{PATH_LEVEL_MAX_DB, PATH_LEVEL_MIN_DB};
 use crate::ui::fonts::Face;
+use crate::ui::sheets::path::DOUBLE_HINT;
 use crate::ui::theme::{font, palette, TypeRole, PATH_COLOUR_NAMES};
 use crate::ui::widgets::{
     chip, fit_text, horizontal_meter, popover, row_info, segmented, FaderRange, OutlineButton,
@@ -53,6 +54,8 @@ impl RigWerkApp {
             .on_hover_text("Which input channels feed this path, and stereo or mono");
         popover(&mut top, &button, |ui| self.source_popover(ui, slot));
 
+        // The latency line under the column.  The column stays inside this
+        // height, so the line is not pushed into the fader.
         let chain_height = top.available_height() - 24.0;
         self.chain_column(&mut top, slot, chain_height, layout.step);
 
@@ -120,12 +123,16 @@ impl RigWerkApp {
                 mute: Some(path.mix.mute),
                 // A return is solo-safe and has no solo.
                 solo: (!path.mix.is_return()).then_some(path.mix.solo),
+                pan: Some(path.mix.pan),
                 dim: !Self::mix_audible(&path.mix, any_solo),
                 trim_line: match_line.as_deref(),
             },
         );
         if let Some(level) = events.level {
             self.set_path_level(slot, level);
+        }
+        if let Some(pan) = events.pan {
+            self.set_path_pan(slot, pan);
         }
         if events.mute {
             self.set_path_mute(slot, !path.mix.mute);
@@ -215,12 +222,24 @@ impl RigWerkApp {
                 }
             }
         });
-        let can_add = self.add_path_blocker().is_none();
-        if ui
-            .add_enabled_ui(can_add, |ui| menu_entry(ui, "Duplicate (muted)"))
-            .inner
-        {
+        let blocker = self.add_path_blocker();
+        let response = ui
+            .add_enabled_ui(blocker.is_none(), |ui| menu_item(ui, "Duplicate (muted)"))
+            .inner;
+        if let Some(reason) = blocker {
+            response.on_disabled_hover_text(reason);
+        } else if response.clicked() {
             let _ = self.duplicate_path(slot);
+            ui.close();
+        }
+        let blocker = self.double_blocker(slot);
+        let response = ui
+            .add_enabled_ui(blocker.is_none(), |ui| menu_item(ui, "Duplicate as double"))
+            .inner;
+        if let Some(reason) = blocker {
+            response.on_disabled_hover_text(reason);
+        } else if response.on_hover_text(DOUBLE_HINT).clicked() {
+            let _ = self.duplicate_as_double(slot);
             ui.close();
         }
         self.layout_menu(ui);

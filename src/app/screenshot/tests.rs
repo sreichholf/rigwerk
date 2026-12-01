@@ -125,6 +125,29 @@ fn no_ending_is_not_an_exit_code() {
 }
 
 #[test]
+fn the_double_sheet_fixture_turns_the_stage_on() {
+    let mut app = blank_app();
+    assert!(!app.paths[0].as_ref().unwrap().mix.double.enabled);
+    app.turn_double_on_for_screenshot(0);
+    assert!(
+        !app.paths[0].as_ref().unwrap().mix.double.enabled,
+        "a normal session is not a screenshot"
+    );
+    let exit = Arc::new(AtomicI32::new(NO_ENDING));
+    app.screenshot = Some(ScreenshotJob::new(PathBuf::from("double-sheet.png"), exit));
+    app.turn_double_on_for_screenshot(0);
+    let double = app.paths[0].as_ref().unwrap().mix.double;
+    assert!(double.enabled);
+    assert_eq!((double.delay_ms, double.drift_ms), (20.0, 2.0));
+    let fx = app.add_return().expect("a free slot");
+    app.turn_double_on_for_screenshot(fx);
+    assert!(
+        !app.paths[fx].as_ref().unwrap().mix.double.enabled,
+        "a return has no double"
+    );
+}
+
+#[test]
 fn the_run_deadline_sits_past_the_capture_deadline() {
     // The capture deadline needs live frames; the watchdog also bounds the
     // close, the drop and the engine stop.

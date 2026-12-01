@@ -4,14 +4,18 @@
 use std::time::{Duration, Instant};
 
 use crate::app::chain::{neighbour_stage, ChainSelection, ChainStage};
-use crate::app::RigWerkApp;
+use crate::app::{LogTone, RigWerkApp};
+use crate::audio::{PitchEngine, PitchMode, PitchSettings};
 
 /// Bottom sheet: one thing at a time (`docs/ui-spec.md` §4.3, §6).  A path
 /// is its engine slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sheet {
     Diagnostics,
-    /// The pitch shifter, first in the chain.
+    /// The double, first in the chain.
+    Double {
+        path: usize,
+    },
     Pitch {
         path: usize,
     },
@@ -54,6 +58,7 @@ impl Sheet {
     /// The sheet that edits `stage` of path `path`.
     pub(crate) fn for_stage(path: usize, stage: ChainStage) -> Self {
         match stage {
+            ChainStage::Double => Self::Double { path },
             ChainStage::Pitch => Self::Pitch { path },
             ChainStage::PreEq => Self::Eq { path, post: false },
             ChainStage::Gate => Self::Gate { path },
@@ -67,6 +72,7 @@ impl Sheet {
     /// The path and the chain stage this sheet edits, for the stage sheets.
     pub(crate) fn stage(self) -> Option<(usize, ChainStage)> {
         match self {
+            Self::Double { path } => Some((path, ChainStage::Double)),
             Self::Pitch { path } => Some((path, ChainStage::Pitch)),
             Self::Eq { path, post: false } => Some((path, ChainStage::PreEq)),
             Self::Eq { path, post: true } => Some((path, ChainStage::PostEq)),
@@ -91,6 +97,7 @@ impl Sheet {
     /// path `path`.  `diagnostics` is read at launch, before the paths.
     pub(crate) fn from_key(key: &str, path: usize) -> Option<Self> {
         Some(match key.trim().to_lowercase().as_str() {
+            "double" => Self::Double { path },
             "pitch" => Self::Pitch { path },
             "eq" => Self::Eq { path, post: false },
             "gate" => Self::Gate { path },
@@ -342,9 +349,9 @@ impl RigWerkApp {
     }
 
     /// Closes a sheet whose subject has gone: a removed path, an effect
-    /// index past the chain, an extra output that was removed, the pitch
-    /// stage of a path that became a return.  The host
-    /// calls this before it draws.
+    /// index past the chain, an extra output that was removed, the double or
+    /// pitch stage of a path that became a return.  The host calls this
+    /// before it draws.
     pub(crate) fn tidy_sheet(&mut self) {
         let Some(sheet) = self.chrome.sheet else {
             return;
@@ -356,8 +363,8 @@ impl RigWerkApp {
                 self.paths.get(path).is_none_or(Option::is_none)
                     || index >= self.engine.plugin_views(path).len()
             }
-            // A return has no pitch stage.
-            Sheet::Pitch { path } => self
+            // A return has no double or pitch stage.
+            Sheet::Double { path } | Sheet::Pitch { path } => self
                 .paths
                 .get(path)
                 .and_then(Option::as_ref)
@@ -383,6 +390,9 @@ impl RigWerkApp {
         };
         if let Sheet::Effect { path, .. } = sheet {
             self.add_screenshot_effect(path);
+        }
+        if let Sheet::Double { path } = sheet {
+            self.turn_double_on_for_screenshot(path);
         }
         self.open_sheet(sheet);
     }
@@ -457,6 +467,70 @@ impl RigWerkApp {
         let low = available.min(SHEET_MIN);
         let high = available.clamp(low, SHEET_MAX);
         height.clamp(low, high)
+    }
+
+    /// Clamps `pitch`, notes a reset or a switch in the log, and sends it
+    /// to the selected path and the engine.  The sheet and its header
+    /// commit here.
+    pub(crate) fn apply_pitch(
+        &mut self,
+        current: PitchSettings,
+        pitch: PitchSettings,
+        reset: bool,
+    ) {
+        let pitch = pitch.sanitized();
+        if pitch == current {
+            return;
+        }
+        if reset {
+            self.push_log("Pitch reset to defaults.", LogTone::Amber);
+        } else if pitch_state(pitch) != pitch_state(current) {
+            self.push_log(
+                match pitch_state(pitch) {
+                    0 => "Pitch on.",
+                    1 => "Pitch bypassed.",
+                    _ => "Pitch off.",
+                },
+                LogTone::Amber,
+            );
+        } else if pitch.engine != current.engine {
+            self.push_log(
+                format!("Pitch engine: {}.", pitch_engine_name(pitch.engine)),
+                LogTone::Amber,
+            );
+        } else if pitch.mode != current.mode {
+            self.push_log(
+                format!("Pitch mode: {}.", pitch_mode_name(pitch.mode)),
+                LogTone::Amber,
+            );
+        }
+        self.set_path_pitch(pitch);
+        self.push_paths_to_engine();
+    }
+}
+
+/// On, bypass, off.  Off ignores bypass, so a bypass left on a disabled
+/// stage is not a switch.
+fn pitch_state(pitch: PitchSettings) -> usize {
+    match (pitch.enabled, pitch.bypass) {
+        (true, false) => 0,
+        (true, true) => 1,
+        (false, _) => 2,
+    }
+}
+
+fn pitch_engine_name(engine: PitchEngine) -> &'static str {
+    match engine {
+        PitchEngine::Tight => "Tight",
+        PitchEngine::Spectral => "Spectral",
+    }
+}
+
+fn pitch_mode_name(mode: PitchMode) -> &'static str {
+    match mode {
+        PitchMode::Ultrafast => "Ultrafast",
+        PitchMode::Balanced => "Balanced",
+        PitchMode::Sustain => "Sustain",
     }
 }
 

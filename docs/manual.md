@@ -24,14 +24,16 @@ the scope; and the input gain. A click on the device opens Setup › Input.
 
 - a source: which input channels feed it, in stereo or summed to mono,
   or *Sends* for an effects return (below);
-- a chain in signal order: Pitch (not on a return), Pre EQ, the gate
-  (when before), NAM blocks before the effects, the effects, NAM blocks
-  after them, the cab, the gate (when after), Post EQ.  The *Pitch* row is
-  off by default; its LED, or *Turn on* / *Turn off* on a right-click,
-  switches it, and the row shows the shift, *Bypass* or *Off*;
+- a chain in signal order: Double and Pitch (neither on a return), Pre
+  EQ, the gate (when before), NAM blocks before the effects, the effects,
+  NAM blocks after them, the cab, the gate (when after), Post EQ.  The
+  *Double* and *Pitch* rows are off by default; the LED, or *Turn on* /
+  *Turn off* on a right-click, switches them.  The *Double* row shows its
+  delay (`20 ms`) or *Off*; the *Pitch* row the shift, *Bypass* or *Off*;
 - its latency and DSP load;
-- level, mute and solo, and a *match* line under the fader when its
-  loudness-match trim is not zero.  A click opens the path sheet.
+- level, mute and solo, then the pan (`C`, `L40`, `R80`; double-click
+  centres it), and a *match* line under the fader when its loudness-match
+  trim is not zero.  A click opens the path sheet.
 
 **Effects return.** A path whose source is *Sends* runs its chain on the
 other paths' sends instead of the input, so one reverb or delay serves
@@ -48,12 +50,12 @@ it out and back in.  The last path fed by the input cannot become a
 return.  Layouts leave returns alone.
 
 The dashed column adds an empty path, an effects return, a duplicate
-(muted), or applies a
+(muted), a duplicate as double, or applies a
 starting layout: *Single path*, *Dry L / Wet R*, *Blend clean*, *Dual
 amp*, *Per-output mixes*. A layout only changes routing; your effects stay
 where they are. The path name menu renames a path, sets its colour,
-duplicates it (muted) and removes it; path outputs (L, R) are in the path
-sheet.
+duplicates it (muted) or as a double (below) and removes it; path outputs
+(L, R) are in the path sheet.
 
 ![Four paths](screenshots/console-4-paths.png)
 
@@ -125,12 +127,29 @@ instead.
 ## Sheets, drawers and diagnostics
 
 Click a stage in a chain, a path name or an output to edit it in a sheet at
-the bottom of the console. A sheet covers one thing at a time: pitch, EQ,
-gate, NAM, cab, effect, path, output or scope. It can be resized from its top
-edge and moves through the chain with *‹ previous* and *next ›*. Esc
-closes it. The title bar and status bar keep working while it is open,
+the bottom of the console. A sheet covers one thing at a time: double,
+pitch, EQ, gate, NAM, cab, effect, path, output or scope. It can be resized
+from its top edge and moves through the chain with *‹ previous* and
+*next ›*. Esc closes it. The title bar and status bar keep working while it is open,
 and each strip shows a thin meter.
 
+- **Double** plays the path late, a little early or late on each attack, so a
+  copy of a path panned against the original sounds like a second take.
+  - *On* / *Off* in the header; it has no bypass.  *Delay* 5–60 ms
+    (default 20 ms): short sounds tight, long like a separate take.
+    *Drift* 0–25 ms (default 2 ms): how far an attack may land early or
+    late.  The copy stays at least 5 ms behind the dry path, so a short
+    delay allows less.  The delay holds still between attacks.
+    Changing *Delay* crossfades to the new time.  *Reset* restores delay
+    and drift; *On* / *Off* stays.
+  - Its delay is not latency: the other paths do not wait for it.
+  - *Duplicate as double*, in the path name menu, the path sheet or the
+    dashed column, copies the path unmuted with *Double* on.  A centred
+    original goes to L80 and the copy to R80; a panned one keeps its pan
+    and the copy takes the mirror.  Then give the copy a different
+    capture, gain or EQ: a double is a second chain.  With the same chain
+    it is just a delay.
+  - A return has no *Double*, and cannot be duplicated as one.
 - **Pitch** shifts the whole guitar, all strings at once.
   - *On* / *Bypass* / *Off* in the header.  *Off* (the default) takes the
     stage and its latency out of the chain.  *Bypass* plays the dry signal
@@ -198,11 +217,16 @@ and each strip shows a thin meter.
   *Reset to defaults* and *Remove*.
 - **Path** has name, colour, source (*Input* or *Sends*), its sends (to
   each return, or on a return from each path), path outputs (which of the
-  path's L and R play at all, before any output), level, mute, solo, and
+  path's L and R play at all, before any output), level, *Pan*, mute,
+  solo, and
   *Match*: a drag value in dB (±24) with *Clear* and a *Match paths…* link.
   The match is applied before the path fader, so the fader stays your own
   balance.  On each output it plays on, the sheet shows its latency only;
-  duplicate, layouts and remove are below.
+  *Duplicate (muted)*, *Duplicate as double*, layouts and remove are
+  below.
+  - *Pan* places the path between left and right on every output, its
+    sends included.  It keeps the centre level and the power across the
+    sweep; on a stereo path it is a balance.
 - **Output** has the loudness readings, target, *Output trim* (a drag value
   in dB, ±12, or *Learn*), *Clear* and *Reset*, with a note saying whether
   the trim was learned (and at what loudness), set by hand, or absent;
@@ -213,6 +237,8 @@ and each strip shows a thin meter.
   and the bridge buffer of an extra output are here too.
 - **Scope** shows input and output overlaid, with the peaks and the sample
   count.
+
+![The double sheet](screenshots/double-sheet.png)
 
 ![The pitch sheet](screenshots/pitch-sheet.png)
 

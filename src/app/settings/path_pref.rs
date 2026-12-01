@@ -3,8 +3,9 @@
 
 use super::serde_util::skip_unreadable;
 use crate::audio::{
-    sanitize_send, CabSettings, EqSettings, GateSettings, LegacyNamSettings, NamBlockSettings,
-    PathFeed, PathMix, PitchSettings, PluginPref, MAX_NAM_BLOCKS, MAX_PATHS, SEND_OFF_DB,
+    sanitize_send, CabSettings, DoubleSettings, EqSettings, GateSettings, LegacyNamSettings,
+    NamBlockSettings, PathFeed, PathMix, PitchSettings, PluginPref, MAX_NAM_BLOCKS, MAX_PATHS,
+    SEND_OFF_DB,
 };
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -19,6 +20,8 @@ pub(crate) struct PathPref {
     pub(crate) eq: EqSettings,
     pub(crate) eq_post: EqSettings,
     pub(crate) gate: GateSettings,
+    #[serde(default, skip_serializing_if = "DoubleSettings::is_unset")]
+    pub(crate) double: DoubleSettings,
     #[serde(default, skip_serializing_if = "PitchSettings::is_unset")]
     pub(crate) pitch: PitchSettings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -37,6 +40,8 @@ pub(crate) struct PathPref {
     pub(crate) level_db: f32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) match_db: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) pan: f32,
     pub(crate) mute: bool,
     pub(crate) solo: bool,
     /// An older save is the input.
@@ -112,6 +117,7 @@ impl PathPref {
             eq: mix.eqs[0],
             eq_post: mix.eqs[1],
             gate: mix.gate,
+            double: mix.double,
             pitch: mix.pitch,
             nam_blocks,
             amp: LegacyNamSettings::default(),
@@ -120,6 +126,7 @@ impl PathPref {
             chain_bypass: mix.chain_bypass,
             level_db: mix.level_db,
             match_db: mix.match_db,
+            pan: mix.pan,
             mute: mix.mute,
             solo: mix.solo,
             feed: mix.feed,
@@ -160,10 +167,12 @@ impl PathPref {
             output_enabled: self.output_channels,
             eqs: [self.eq, self.eq_post],
             gate: self.gate,
+            double: self.double,
             pitch: self.pitch,
             cab: self.cab.controls(),
             level_db: self.level_db,
             match_db: self.match_db,
+            pan: self.pan,
             mute: self.mute,
             solo: self.solo,
             chain_bypass: self.chain_bypass,
@@ -188,10 +197,12 @@ impl PathPref {
         self.eq = mix.eqs[0];
         self.eq_post = mix.eqs[1];
         self.gate = mix.gate;
+        self.double = mix.double;
         self.pitch = mix.pitch;
         self.cab = CabSettings::from_controls(mix.cab, self.cab.file.clone()).sanitized();
         self.level_db = mix.level_db;
         self.match_db = mix.match_db;
+        self.pan = mix.pan;
         self.solo = mix.solo;
         if self.feed == PathFeed::Sends {
             self.sends.clear();

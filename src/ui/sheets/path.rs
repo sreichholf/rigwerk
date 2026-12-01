@@ -11,13 +11,16 @@ use crate::audio::{PathFeed, PATH_LEVEL_MAX_DB, PATH_LEVEL_MIN_DB, SEND_OFF_DB};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole, PATH_COLOUR_NAMES};
 use crate::ui::widgets::{
-    chip, format_db, heading, level_row, row_info, segmented, styled_slider, SliderStyle,
-    TextField, ROW_H, VALUE_W,
+    chip, format_db, format_pan, heading, level_row, pan_slider, row_info, segmented,
+    styled_slider, SliderStyle, TextField, ROW_H, VALUE_W,
 };
 
 use crate::ui::widgets::OutlineButton;
 
 const COLUMN_GAP: f32 = 24.0;
+
+pub(crate) const DOUBLE_HINT: &str = "A copy of this chain with its Double on, playing at once: \
+     the two are panned apart so they sound like two takes";
 
 impl RigWerkApp {
     pub(crate) fn path_sheet(&mut self, ui: &mut egui::Ui, slot: usize) {
@@ -27,6 +30,7 @@ impl RigWerkApp {
         let colours = palette(ui.ctx());
         let colour = colours.path[path.colour as usize % colours.path.len()];
         let mut level = path.mix.level_db;
+        let mut pan = path.mix.pan;
         let mut match_db = path.mix.match_db;
         let mut enabled = path.mix.output_enabled;
         let mut routes = path.mix.routes;
@@ -38,6 +42,7 @@ impl RigWerkApp {
         let mut rename: Option<String> = None;
         let mut colour_pick: Option<u8> = None;
         let mut duplicate = false;
+        let mut double = false;
         let mut remove = false;
         let draft_id = egui::Id::unique(("path_sheet_name", slot));
         let mut draft: String = ui
@@ -197,6 +202,27 @@ impl RigWerkApp {
                         colours,
                     );
                     ui.add_space(8.0);
+                    heading(ui, "Pan", colours);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let width = (ui.available_width() - VALUE_W - 8.0).max(80.0);
+                        if pan_slider(ui, &mut pan, width, colour, "Pan").changed() {
+                            self.set_path_pan(slot, pan);
+                        }
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(VALUE_W, ROW_H),
+                            Layout::right_to_left(Align::Center),
+                            |ui| {
+                                ui.set_width(VALUE_W);
+                                ui.label(
+                                    RichText::new(format_pan(pan))
+                                        .font(font(Face::Mono, TypeRole::Secondary))
+                                        .color(colours.text),
+                                );
+                            },
+                        );
+                    });
+                    ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         if chip(ui, &mut mute, "Mute")
@@ -307,15 +333,30 @@ impl RigWerkApp {
                         );
                     }
                     ui.add_space(12.0);
-                    let can_add = self.add_path_blocker().is_none();
-                    if OutlineButton::new("Duplicate (muted)")
-                        .enabled(can_add)
-                        .show(ui)
-                        .on_hover_text("A full copy of this chain and its routing, added muted")
-                        .clicked()
-                    {
-                        duplicate = true;
-                    }
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let blocker = self.add_path_blocker();
+                        let response = OutlineButton::new("Duplicate (muted)")
+                            .enabled(blocker.is_none())
+                            .show(ui);
+                        if let Some(reason) = blocker {
+                            response.on_disabled_hover_text(reason);
+                        } else if response
+                            .on_hover_text("A full copy of this chain and its routing, added muted")
+                            .clicked()
+                        {
+                            duplicate = true;
+                        }
+                        let blocker = self.double_blocker(slot);
+                        let response = OutlineButton::new("Duplicate as double")
+                            .enabled(blocker.is_none())
+                            .show(ui);
+                        if let Some(reason) = blocker {
+                            response.on_disabled_hover_text(reason);
+                        } else if response.on_hover_text(DOUBLE_HINT).clicked() {
+                            double = true;
+                        }
+                    });
                     ui.add_space(6.0);
                     let current = self.current_layout();
                     let caption = match current {
@@ -428,6 +469,9 @@ impl RigWerkApp {
         }
         if duplicate {
             let _ = self.duplicate_path(slot);
+        }
+        if double {
+            let _ = self.duplicate_as_double(slot);
         }
         if remove {
             self.close_sheet();

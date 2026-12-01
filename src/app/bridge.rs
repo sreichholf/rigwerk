@@ -373,11 +373,18 @@ impl RigWerkApp {
         // After the map and the level.  Preview has no engine reading.
         let live = self.live_path_mask();
         let path_gains = self.path_gains();
+        let pan = std::array::from_fn(|slot| {
+            self.paths
+                .get(slot)
+                .and_then(Option::as_ref)
+                .map_or([1.0; 2], |path| audio::pan_gains(path.mix.pan))
+        });
         let channel_targets = match self.engine.state {
             EngineState::Running => self.snapshot.out_channels,
             EngineState::Preview => self.clock_output.settled_sum(
                 live,
                 path_gains,
+                pan,
                 self.selected_output().channels.max(1),
                 out_l * mute_scale,
                 out_r * mute_scale,
@@ -399,6 +406,7 @@ impl RigWerkApp {
                         pref.settings.settled_sum(
                             live,
                             path_gains,
+                            pan,
                             2,
                             out_l * mute_scale,
                             out_r * mute_scale,
@@ -416,7 +424,7 @@ impl RigWerkApp {
                 *peak = peak.max(*meter * 0.98).max(0.0);
             }
         }
-        // After the chain, level, mute and solo, before the master.
+        // After the chain, level, mute, solo and pan, before the master.
         // Preview has no chain.
         for (slot, gain) in path_gains.into_iter().enumerate() {
             let (left, right) = match self.engine.state {
@@ -426,7 +434,7 @@ impl RigWerkApp {
             };
             for (side, target) in [left, right].into_iter().enumerate() {
                 let meter = &mut self.meters.path_levels[slot][side];
-                *meter = smooth(*meter, target.abs() * gain);
+                *meter = smooth(*meter, target.abs() * gain * pan[slot][side]);
                 let peak = &mut self.meters.peak_path_levels[slot][side];
                 *peak = peak.max(*meter * 0.98).max(0.0);
             }

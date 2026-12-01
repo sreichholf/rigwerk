@@ -98,3 +98,35 @@ fn a_send_at_the_bottom_reads_off() {
     assert_eq!(send_label(crate::audio::SEND_OFF_DB), "Off");
     assert_eq!(send_label(-12.0), "−12.0 dB");
 }
+
+#[test]
+fn duplicate_as_double_is_offered_on_an_input_path_only() {
+    use crate::app::blank_app;
+    use crate::app::screen::Sheet;
+    use crate::audio::PathFeed;
+    use crate::ui::widgets::{accesskit_frame, node_named};
+
+    let mut app = blank_app();
+    app.open_sheet(Sheet::Path { path: 0 });
+    let tree = accesskit_frame(|ui| app.sheet_body(ui, 600.0));
+    assert!(!node_named(&tree, "Duplicate as double").is_disabled());
+    assert!(!node_named(&tree, "Duplicate (muted)").is_disabled());
+
+    app.path_mut().mix.feed = PathFeed::Sends;
+    let tree = accesskit_frame(|ui| app.sheet_body(ui, 600.0));
+    assert!(node_named(&tree, "Duplicate as double").is_disabled());
+    assert!(!node_named(&tree, "Duplicate (muted)").is_disabled());
+}
+
+#[test]
+fn the_path_sheet_pans_the_path() {
+    use crate::app::blank_app;
+    use crate::app::screen::Sheet;
+    use crate::ui::widgets::{accesskit_frame, node_named};
+
+    let mut app = blank_app();
+    app.set_path_pan(0, 0.8);
+    app.open_sheet(Sheet::Path { path: 0 });
+    let tree = accesskit_frame(|ui| app.sheet_body(ui, 600.0));
+    assert_eq!(node_named(&tree, "Pan").value(), Some("R80"));
+}

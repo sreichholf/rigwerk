@@ -1,5 +1,10 @@
-//! A path's chain on its strip.  Built-in rows stay pinned; only the
-//! effects group scrolls, so the faders stay on one line.
+//! A path's chain on its strip, no taller than the height it is given, so
+//! the latency line under it stays put.
+//!
+//! When the rows above the effects, the tail and one effect row fit, only
+//! the effects group scrolls and the tail stays pinned.  Otherwise the
+//! column scrolls and the effects are not a scroll of their own.  Rows
+//! left below that scroll get the same fade as the effects group.
 
 use eframe::egui;
 use egui::{Rect, Stroke, Vec2};
@@ -18,9 +23,73 @@ use crate::ui::widgets::{
 
 /// Includes the gap under the row.
 const ROW_PITCH: f32 = CHAIN_ROW_H + 4.0;
+/// The effects header follows the bypass chip, which is taller than a
+/// chain row.  The fit uses that height so the tail is not reserved short.
+const HEADER_H: f32 = 32.0;
 const FADE_H: f32 = 22.0;
 /// A dragged row scrolls the list inside this distance of an edge.
 const EDGE: f32 = 16.0;
+
+/// How the effects sit in the column.  One scroll at a time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum EffectRows {
+    /// The group scrolls in this many points and the tail stays under it.
+    Scroll(f32),
+    /// Laid out with the other rows.  The column is the scroll.
+    Inline,
+}
+
+/// `Pinned` keeps the tail under a scrolling effects group.  `effects` is
+/// that group's height, or zero when the chain has no effects.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ChainFit {
+    Pinned { effects: f32 },
+    Column,
+}
+
+/// Chain rows above the effects, not counting the header.  An empty NAM
+/// group is still the one Off row.
+fn rows_above(is_return: bool, gate_pre: bool, pre_nam: usize) -> usize {
+    usize::from(!is_return) * 2 + 1 + usize::from(gate_pre) + pre_nam.max(1)
+}
+
+/// *+ Add effect*, the NAM rows after the effects, *Cab*, *Gate* when it
+/// sits there, and *Post EQ*.
+fn rows_tail(post_nam: usize, gate_post: bool) -> usize {
+    3 + post_nam + usize::from(gate_post)
+}
+
+/// Cursor advance of the rows above the effects, including the header and
+/// the gap after it.
+fn above_advance(rows: usize, gap: f32) -> f32 {
+    let rows = rows as f32;
+    rows * CHAIN_ROW_H + HEADER_H + gap * (rows + 1.0)
+}
+
+fn tail_advance(rows: usize, gap: f32) -> f32 {
+    rows as f32 * (CHAIN_ROW_H + gap)
+}
+
+/// `above` and `tail` include the gap after each of those rows.  `gap` is
+/// the extra gap a scrolling effects group adds before the tail.  One
+/// effect row is [`ROW_PITCH`].  A shorter budget is not given a viewport:
+/// that viewport would push the tail out of `height`.
+fn chain_fit(above: f32, tail: f32, gap: f32, height: f32, effects: usize) -> ChainFit {
+    if effects == 0 {
+        if above + tail <= height {
+            ChainFit::Pinned { effects: 0.0 }
+        } else {
+            ChainFit::Column
+        }
+    } else {
+        let group = height - above - gap - tail;
+        if group >= ROW_PITCH {
+            ChainFit::Pinned { effects: group }
+        } else {
+            ChainFit::Column
+        }
+    }
+}
 
 /// The smallest move that brings `top`..`bottom` into view.  The paths
 /// group uses it sideways too.
@@ -106,8 +175,8 @@ impl RigWerkApp {
         let show_curve = matches!(step, DensityStep::Normal | DensityStep::CompactOutputs);
         let open = self.chrome.sheet;
         let gate_text = format_db(mix.gate.threshold_db, 0);
+        let double_text = crate::ui::sheets::double::row_mark(mix.double);
         let pitch_text = crate::ui::sheets::pitch::row_mark(mix.pitch);
-        let top = ui.cursor().top();
         let views = self.engine_plugin_views(slot);
         let count = views.len();
         let pre: Vec<NamRow> = nam
@@ -122,125 +191,202 @@ impl RigWerkApp {
             .collect();
         let overloaded =
             self.issue_state.dsp.severity() == Some(crate::app::issues::IssueSeverity::Error);
-
-        if !mix.is_return() {
-            self.builtin_row(
-                ui,
-                slot,
-                ChainStage::Pitch,
-                "Pitch",
-                None,
-                ChainMark::Label(&pitch_text),
-                false,
-                None,
-                show_curve,
-                rate,
-            );
-        }
-        self.builtin_row(
-            ui,
-            slot,
-            ChainStage::PreEq,
-            "Pre EQ",
-            None,
-            ChainMark::Eq(&mix.eqs[0]),
-            false,
-            None,
-            show_curve,
-            rate,
-        );
-        if mix.gate.slot == GateSlot::Pre {
-            self.builtin_row(
-                ui,
-                slot,
-                ChainStage::Gate,
-                "Gate",
-                None,
-                ChainMark::Threshold(&gate_text),
-                false,
-                None,
-                show_curve,
-                rate,
-            );
-        }
-        if pre.is_empty() {
-            // The stack's way in: the row opens the sheet's add view.
-            self.builtin_row(
-                ui,
-                slot,
-                ChainStage::Nam(0),
-                "NAM",
-                None,
-                ChainMark::Label("Off"),
-                false,
-                None,
-                show_curve,
-                rate,
-            );
-        }
-        self.nam_rows(ui, slot, &pre, show_curve, rate, open, overloaded);
-
-        let mut bypassed = mix.chain_bypass;
-        let latency: u32 = views.iter().map(|view| view.latency).sum();
-        let latency = if latency == 0 {
-            String::new()
-        } else {
-            format_ms(latency as f32 * 1000.0 / rate as f32)
-        };
-        if effects_header(ui, count, &latency, &mut bypassed).changed() && self.select_path(slot) {
-            self.set_chain_bypass(bypassed);
-        }
-
         let gap = ui.spacing().item_spacing.y;
-        let tail_rows =
-            2.0 + post.len() as f32 + f32::from(u8::from(mix.gate.slot == GateSlot::Post));
-        let used = ui.cursor().top() - top;
-        let group = (height - used - gap - tail_rows * (CHAIN_ROW_H + gap)).max(ROW_PITCH);
-        self.effect_rows(ui, slot, group, show_curve, rate, open);
-
-        let add = add_effect_row(ui, count < MAX_EFFECTS);
-        if add.clicked() {
-            self.open_effect_browser(slot, count);
-        }
-        self.nam_rows(ui, slot, &post, show_curve, rate, open, overloaded);
-        self.builtin_row(
-            ui,
-            slot,
-            ChainStage::Cab,
-            "Cab",
-            cab_shown.as_deref(),
-            ChainMark::Label(cab_mark),
-            cab_failed,
-            cab_reason.as_deref(),
-            show_curve,
-            rate,
+        let above = above_advance(
+            rows_above(mix.is_return(), mix.gate.slot == GateSlot::Pre, pre.len()),
+            gap,
         );
-        if mix.gate.slot == GateSlot::Post {
+        let tail = tail_advance(rows_tail(post.len(), mix.gate.slot == GateSlot::Post), gap);
+        let fit = chain_fit(above, tail, gap, height, count);
+        let follow = match (self.chrome.follow_stage, open) {
+            (true, Some(Sheet::Effect { path, index })) if path == slot => Some(index),
+            _ => None,
+        };
+
+        let mut lay = |ui: &mut egui::Ui, effects: EffectRows| {
+            let start = ui.cursor().top();
+            if !mix.is_return() {
+                self.builtin_row(
+                    ui,
+                    slot,
+                    ChainStage::Double,
+                    "Double",
+                    None,
+                    ChainMark::Label(&double_text),
+                    false,
+                    None,
+                    show_curve,
+                    rate,
+                );
+                self.builtin_row(
+                    ui,
+                    slot,
+                    ChainStage::Pitch,
+                    "Pitch",
+                    None,
+                    ChainMark::Label(&pitch_text),
+                    false,
+                    None,
+                    show_curve,
+                    rate,
+                );
+            }
             self.builtin_row(
                 ui,
                 slot,
-                ChainStage::Gate,
-                "Gate",
+                ChainStage::PreEq,
+                "Pre EQ",
                 None,
-                ChainMark::Threshold(&gate_text),
+                ChainMark::Eq(&mix.eqs[0]),
                 false,
                 None,
                 show_curve,
                 rate,
             );
+            if mix.gate.slot == GateSlot::Pre {
+                self.builtin_row(
+                    ui,
+                    slot,
+                    ChainStage::Gate,
+                    "Gate",
+                    None,
+                    ChainMark::Threshold(&gate_text),
+                    false,
+                    None,
+                    show_curve,
+                    rate,
+                );
+            }
+            if pre.is_empty() {
+                // The stack's way in: the row opens the sheet's add view.
+                self.builtin_row(
+                    ui,
+                    slot,
+                    ChainStage::Nam(0),
+                    "NAM",
+                    None,
+                    ChainMark::Label("Off"),
+                    false,
+                    None,
+                    show_curve,
+                    rate,
+                );
+            }
+            self.nam_rows(ui, slot, &pre, show_curve, rate, open, overloaded);
+
+            let mut bypassed = mix.chain_bypass;
+            let latency: u32 = views.iter().map(|view| view.latency).sum();
+            let latency = if latency == 0 {
+                String::new()
+            } else {
+                format_ms(latency as f32 * 1000.0 / rate as f32)
+            };
+            if effects_header(ui, count, &latency, &mut bypassed).changed()
+                && self.select_path(slot)
+            {
+                self.set_chain_bypass(bypassed);
+            }
+            let used = ui.cursor().top() - start;
+            debug_assert!(
+                (used - above).abs() < 0.5,
+                "rows above the effects measured {used}, estimated {above}"
+            );
+
+            self.effect_rows(ui, slot, effects, show_curve, rate, open);
+
+            let add = add_effect_row(ui, count < MAX_EFFECTS);
+            if add.clicked() {
+                self.open_effect_browser(slot, count);
+            }
+            self.nam_rows(ui, slot, &post, show_curve, rate, open, overloaded);
+            self.builtin_row(
+                ui,
+                slot,
+                ChainStage::Cab,
+                "Cab",
+                cab_shown.as_deref(),
+                ChainMark::Label(cab_mark),
+                cab_failed,
+                cab_reason.as_deref(),
+                show_curve,
+                rate,
+            );
+            if mix.gate.slot == GateSlot::Post {
+                self.builtin_row(
+                    ui,
+                    slot,
+                    ChainStage::Gate,
+                    "Gate",
+                    None,
+                    ChainMark::Threshold(&gate_text),
+                    false,
+                    None,
+                    show_curve,
+                    rate,
+                );
+            }
+            self.builtin_row(
+                ui,
+                slot,
+                ChainStage::PostEq,
+                "Post EQ",
+                None,
+                ChainMark::Eq(&mix.eqs[1]),
+                false,
+                None,
+                show_curve,
+                rate,
+            );
+            if matches!(effects, EffectRows::Scroll(_)) {
+                let end = ui.cursor().top() - start;
+                debug_assert!(end <= height + 0.5, "chain used {end}, height {height}");
+            }
+        };
+
+        match fit {
+            ChainFit::Pinned { effects } => lay(ui, EffectRows::Scroll(effects)),
+            ChainFit::Column => {
+                let offset_id = egui::Id::unique(("console_chain_column_offset", slot));
+                // The scroll is one item, so the gap after it counts toward
+                // `height`.  Both stay inside it and the latency line keeps
+                // the row the strip reserved.
+                let viewport = (height - gap).max(0.0);
+                let mut scroll = egui::ScrollArea::vertical()
+                    .id_salt(("console_chain_column", slot))
+                    .max_height(viewport)
+                    .min_scrolled_height(0.0)
+                    .auto_shrink([false, true]);
+                if let Some(index) = follow {
+                    let offset: f32 = ui.data(|data| data.get_temp(offset_id)).unwrap_or(0.0);
+                    let top = above + index as f32 * (CHAIN_ROW_H + gap);
+                    scroll = scroll.vertical_scroll_offset(offset_to_show(
+                        top,
+                        top + CHAIN_ROW_H,
+                        offset,
+                        viewport,
+                    ));
+                }
+                let output = ui
+                    .scope(|ui| {
+                        let scroll_style = &mut ui.spacing_mut().scroll;
+                        scroll_style.bar_width = 3.0;
+                        scroll_style.floating = true;
+                        scroll_style.floating_width = 3.0;
+                        scroll_style.floating_allocated_width = 0.0;
+                        scroll.show(ui, |ui| lay(ui, EffectRows::Inline))
+                    })
+                    .inner;
+                ui.data_mut(|data| data.insert_temp(offset_id, output.state.clamped_offset().y));
+                let below = rows_below(
+                    output.content_size.y,
+                    output.state.clamped_offset().y,
+                    output.inner_rect.height(),
+                );
+                if below > 0 {
+                    fade(ui, output.inner_rect, below);
+                }
+            }
         }
-        self.builtin_row(
-            ui,
-            slot,
-            ChainStage::PostEq,
-            "Post EQ",
-            None,
-            ChainMark::Eq(&mix.eqs[1]),
-            false,
-            None,
-            show_curve,
-            rate,
-        );
     }
 
     /// The heaviest block's mark turns to the warning colour while the DSP
@@ -347,7 +493,7 @@ impl RigWerkApp {
                 mark,
                 show_curve,
                 sample_rate: rate,
-                menu: if stage == ChainStage::Pitch {
+                menu: if matches!(stage, ChainStage::Double | ChainStage::Pitch) {
                     crate::ui::widgets::RowMenu::Switch
                 } else {
                     crate::ui::widgets::RowMenu::Builtin
@@ -362,7 +508,7 @@ impl RigWerkApp {
         &mut self,
         ui: &mut egui::Ui,
         slot: usize,
-        height: f32,
+        mode: EffectRows,
         show_curve: bool,
         rate: u32,
         open: Option<Sheet>,
@@ -372,108 +518,121 @@ impl RigWerkApp {
             return;
         }
         let colours = palette(ui.ctx());
-        let content = views.len() as f32 * ROW_PITCH;
-        let viewport = content.min(height);
-        let offset_id = egui::Id::unique(("console_chain_offset", slot));
-        let offset: f32 = ui.data(|data| data.get_temp(offset_id)).unwrap_or(0.0);
-        let mut scroll = egui::ScrollArea::vertical()
-            .id_salt(("console_chain", slot))
-            .max_height(viewport)
-            .auto_shrink([false, true]);
-        if self.chrome.follow_stage {
-            if let Some(Sheet::Effect { path, index }) = open {
-                if path == slot {
-                    let top = index as f32 * ROW_PITCH;
-                    scroll = scroll.vertical_scroll_offset(offset_to_show(
-                        top,
-                        top + CHAIN_ROW_H,
-                        offset,
-                        viewport,
-                    ));
-                }
-            }
-        }
+        let count = views.len();
         let mut events = Vec::new();
         let mut moved = None;
-        let output = ui
-            .scope(|ui| {
-                let scroll_style = &mut ui.spacing_mut().scroll;
-                scroll_style.bar_width = 3.0;
-                scroll_style.floating = true;
-                scroll_style.floating_width = 3.0;
-                scroll_style.floating_allocated_width = 0.0;
-                scroll.show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    for (index, view) in views.iter().enumerate() {
-                        let latency = if view.latency == 0 {
-                            String::new()
-                        } else {
-                            format_ms(view.latency as f32 * 1000.0 / rate as f32)
-                        };
-                        let response = chain_row(
-                            ui,
-                            &ChainRow {
-                                name: &view.name,
-                                shown: None,
-                                index,
-                                on: !view.bypass,
-                                selected: open == Some(Sheet::Effect { path: slot, index }),
-                                failed: view.error.is_some(),
-                                fail_reason: view.error.as_deref(),
-                                paused: view.paused,
-                                mark: ChainMark::Latency(&latency),
-                                show_curve,
-                                sample_rate: rate,
-                                menu: crate::ui::widgets::RowMenu::Effect,
-                                warn: false,
-                            },
-                        );
-                        if let Some(drag) = response.dnd_hover_payload::<EffectDrag>() {
-                            if drag.0 != index {
-                                let y = if drag.0 < index {
-                                    response.rect.bottom() + 1.5
-                                } else {
-                                    response.rect.top() - 1.5
-                                };
-                                ui.painter().hline(
-                                    response.rect.x_range(),
-                                    y,
-                                    Stroke::new(2.0, colours.accent),
-                                );
-                            }
-                        }
-                        if let Some(drag) = response.dnd_release_payload::<EffectDrag>() {
-                            if drag.0 != index {
-                                moved = Some((drag.0, index));
-                            }
-                        }
-                        if let Some(event) = chain_event(&response) {
-                            events.push((index, event, !view.bypass));
+        {
+            let mut paint = |ui: &mut egui::Ui| {
+                for (index, view) in views.iter().enumerate() {
+                    let latency = if view.latency == 0 {
+                        String::new()
+                    } else {
+                        format_ms(view.latency as f32 * 1000.0 / rate as f32)
+                    };
+                    let response = chain_row(
+                        ui,
+                        &ChainRow {
+                            name: &view.name,
+                            shown: None,
+                            index,
+                            on: !view.bypass,
+                            selected: open == Some(Sheet::Effect { path: slot, index }),
+                            failed: view.error.is_some(),
+                            fail_reason: view.error.as_deref(),
+                            paused: view.paused,
+                            mark: ChainMark::Latency(&latency),
+                            show_curve,
+                            sample_rate: rate,
+                            menu: crate::ui::widgets::RowMenu::Effect,
+                            warn: false,
+                        },
+                    );
+                    if let Some(drag) = response.dnd_hover_payload::<EffectDrag>() {
+                        if drag.0 != index {
+                            let y = if drag.0 < index {
+                                response.rect.bottom() + 1.5
+                            } else {
+                                response.rect.top() - 1.5
+                            };
+                            ui.painter().hline(
+                                response.rect.x_range(),
+                                y,
+                                Stroke::new(2.0, colours.accent),
+                            );
                         }
                     }
-                    if egui::DragAndDrop::has_payload_of_type::<EffectDrag>(ui.ctx()) {
-                        if let Some(pointer) = ui.ctx().pointer_hover_pos() {
-                            let clip = ui.clip_rect();
-                            if clip.x_range().contains(pointer.x) {
-                                if pointer.y < clip.top() + EDGE {
-                                    ui.scroll_with_delta(Vec2::new(0.0, 4.0));
-                                } else if pointer.y > clip.bottom() - EDGE {
-                                    ui.scroll_with_delta(Vec2::new(0.0, -4.0));
-                                }
+                    if let Some(drag) = response.dnd_release_payload::<EffectDrag>() {
+                        if drag.0 != index {
+                            moved = Some((drag.0, index));
+                        }
+                    }
+                    if let Some(event) = chain_event(&response) {
+                        events.push((index, event, !view.bypass));
+                    }
+                }
+                if egui::DragAndDrop::has_payload_of_type::<EffectDrag>(ui.ctx()) {
+                    if let Some(pointer) = ui.ctx().pointer_hover_pos() {
+                        let clip = ui.clip_rect();
+                        if clip.x_range().contains(pointer.x) {
+                            if pointer.y < clip.top() + EDGE {
+                                ui.scroll_with_delta(Vec2::new(0.0, 4.0));
+                            } else if pointer.y > clip.bottom() - EDGE {
+                                ui.scroll_with_delta(Vec2::new(0.0, -4.0));
                             }
                         }
                     }
-                })
-            })
-            .inner;
-        ui.data_mut(|data| data.insert_temp(offset_id, output.state.clamped_offset().y));
-        let below = rows_below(
-            output.content_size.y,
-            output.state.clamped_offset().y,
-            output.inner_rect.height(),
-        );
-        if below > 0 {
-            fade(ui, output.inner_rect, below);
+                }
+            };
+            if let EffectRows::Scroll(height) = mode {
+                let content = count as f32 * ROW_PITCH;
+                let viewport = content.min(height);
+                let offset_id = egui::Id::unique(("console_chain_offset", slot));
+                let offset: f32 = ui.data(|data| data.get_temp(offset_id)).unwrap_or(0.0);
+                let mut scroll = egui::ScrollArea::vertical()
+                    .id_salt(("console_chain", slot))
+                    .max_height(viewport)
+                    // egui's default minimum is 64, taller than one row, so a
+                    // short group would push the tail out of the strip.
+                    .min_scrolled_height(0.0)
+                    .auto_shrink([false, true]);
+                if self.chrome.follow_stage {
+                    if let Some(Sheet::Effect { path, index }) = open {
+                        if path == slot {
+                            let top = index as f32 * ROW_PITCH;
+                            scroll = scroll.vertical_scroll_offset(offset_to_show(
+                                top,
+                                top + CHAIN_ROW_H,
+                                offset,
+                                viewport,
+                            ));
+                        }
+                    }
+                }
+                let output = ui
+                    .scope(|ui| {
+                        let scroll_style = &mut ui.spacing_mut().scroll;
+                        scroll_style.bar_width = 3.0;
+                        scroll_style.floating = true;
+                        scroll_style.floating_width = 3.0;
+                        scroll_style.floating_allocated_width = 0.0;
+                        scroll.show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            paint(ui);
+                        })
+                    })
+                    .inner;
+                ui.data_mut(|data| data.insert_temp(offset_id, output.state.clamped_offset().y));
+                let below = rows_below(
+                    output.content_size.y,
+                    output.state.clamped_offset().y,
+                    output.inner_rect.height(),
+                );
+                if below > 0 {
+                    fade(ui, output.inner_rect, below);
+                }
+            } else {
+                paint(ui);
+            }
         }
         for (index, event, on) in events {
             self.chain_row_event(slot, ChainStage::Effect(index), Some(event), on);

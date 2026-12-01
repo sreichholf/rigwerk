@@ -526,11 +526,14 @@ impl OutputDeviceSettings {
     }
 
     /// For the UI preview.  The callback uses
-    /// [`DeviceMapper`](super::DeviceMapper).
+    /// [`DeviceMapper`](super::DeviceMapper).  Each path's pan is applied
+    /// before the map, as the mixer does.  Centre is exactly unity, so
+    /// that path is copied.
     pub(crate) fn settled_sum(
         &self,
         live: [bool; MAX_PATHS],
         path_gains: [f32; MAX_PATHS],
+        pan: [[f32; 2]; MAX_PATHS],
         channels: usize,
         left: f32,
         right: f32,
@@ -541,13 +544,21 @@ impl OutputDeviceSettings {
             level_gain(self.level_db)
         };
         let maps = self.path_map.map(|entry| entry.map);
-        let sources = [left, right, (left + right) * 0.5];
         let mut frame = [0.0; MAX_OUTPUT_CHANNELS];
         for (channel, sample) in frame.iter_mut().enumerate().take(channels) {
             let mut sum = 0.0;
             for path in (0..MAX_PATHS).filter(|&path| live[path]) {
                 let weights =
                     path_channel_weights(&maps, live, self.unused, channels, channel, path);
+                let [gain_l, gain_r] = pan[path];
+                // Unity copies, so a centred path stays bit for bit.
+                let sources = if gain_l == 1.0 && gain_r == 1.0 {
+                    [left, right, (left + right) * 0.5]
+                } else {
+                    let left = left * gain_l;
+                    let right = right * gain_r;
+                    [left, right, (left + right) * 0.5]
+                };
                 let mixed: f32 = weights
                     .iter()
                     .zip(sources)

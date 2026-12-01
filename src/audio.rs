@@ -12,10 +12,12 @@ pub(crate) mod clap;
 mod delay;
 mod denormal;
 mod devices;
+mod double;
 mod engine;
 mod eq;
 mod extra_output;
 pub(crate) mod nam;
+mod onset;
 #[cfg(target_os = "windows")]
 pub(crate) use extra_output::is_generic_extra_output;
 pub(crate) use extra_output::is_vb_cable_render;
@@ -74,6 +76,7 @@ pub(crate) use devices::is_low_latency_device;
 pub(crate) use devices::placeholder_inventory;
 pub use devices::scan_devices;
 pub(crate) use devices::scan_devices_from;
+pub use double::{DoubleSettings, DOUBLE_MAX_DELAY_MS, DOUBLE_MAX_DRIFT_MS, DOUBLE_MIN_DELAY_MS};
 pub use engine::AudioEngine;
 pub use eq::{
     BandKind, EqBand, EqSettings, EqSlot, BANDS as EQ_BANDS, MAX_GAIN_DB as EQ_MAX_GAIN_DB,
@@ -124,8 +127,9 @@ pub use output_map::{
     LOUDNESS_TARGET_MAX_LUFS, LOUDNESS_TARGET_MIN_LUFS, LOUDNESS_TRIM_MAX_DB, MAX_EXTRA_OUTPUTS,
     MAX_OUTPUT_CHANNELS, VIRTUAL_OUTPUT_ID, VIRTUAL_OUTPUT_NAME,
 };
-pub(crate) use path::path_level_gain;
+pub(crate) use path::sanitize_path_pan;
 pub(crate) use path::PathState;
+pub(crate) use path::{pan_gains, path_level_gain};
 pub use path::{
     sanitize_path_level, sanitize_path_match, sanitize_send, DspTime, LockStats, PathFeed, PathMix,
     PluginLockReport, MAX_PATHS, PATH_LEVEL_MAX_DB, PATH_LEVEL_MIN_DB, PATH_MATCH_MAX_DB,

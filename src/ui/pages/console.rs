@@ -17,8 +17,8 @@ use crate::audio::MAX_PATHS;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{
-    fader, fader_height, fit_text, path_dot, popover, row_info, vertical_meter, FaderRange,
-    MeterChannel,
+    fader, fader_height, fit_text, format_pan, pan_slider, path_dot, popover, row_info,
+    vertical_meter, FaderRange, MeterChannel,
 };
 
 use density::{density, DensityStep};
@@ -53,6 +53,9 @@ const TOGGLE_W: f32 = 28.0;
 const PAD: f32 = 8.0;
 const FADER_MIN_W: f32 = 56.0;
 const TRIM_ROW_H: f32 = 15.0;
+/// The pan beside *M* and *S*: its track at most, and its readout.
+const PAN_MAX_W: f32 = 80.0;
+const PAN_VALUE_W: f32 = 30.0;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StripLayout {
@@ -321,10 +324,13 @@ impl RigWerkApp {
     fn add_path_column(&mut self, ui: &mut egui::Ui, rect: Rect) {
         let blocked = self.add_path_blocker().map(console_reason);
         let response = add_column(ui, rect, blocked, "Add path");
-        let names: Vec<(usize, String)> = self
+        let names: Vec<(usize, String, bool)> = self
             .path_slots()
             .into_iter()
-            .filter_map(|slot| Some((slot, self.paths[slot].as_ref()?.name.clone())))
+            .filter_map(|slot| {
+                let path = self.paths[slot].as_ref()?;
+                Some((slot, path.name.clone(), path.mix.is_return()))
+            })
             .collect();
         popover(ui, &response, |ui| {
             if menu_entry(ui, "Empty path") {
@@ -336,9 +342,18 @@ impl RigWerkApp {
                 ui.close();
             }
             ui.menu_button("Duplicate ▸", |ui| {
-                for (slot, name) in &names {
+                for (slot, name, _) in &names {
                     if menu_entry(ui, name) {
                         let _ = self.duplicate_path(*slot);
+                        ui.close();
+                    }
+                }
+            });
+            ui.menu_button("Duplicate as double ▸", |ui| {
+                // A return has no Double stage.
+                for (slot, name, _) in names.iter().filter(|(_, _, ret)| !ret) {
+                    if menu_entry(ui, name) {
+                        let _ = self.duplicate_as_double(*slot);
                         ui.close();
                     }
                 }
@@ -448,6 +463,11 @@ fn add_column(ui: &mut egui::Ui, rect: Rect, blocked: Option<&str>, name: &str) 
 }
 
 pub(crate) fn menu_entry(ui: &mut egui::Ui, label: &str) -> bool {
+    menu_item(ui, label).clicked()
+}
+
+/// [`menu_entry`] with its response, for a hover text.
+fn menu_item(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let colours = palette(ui.ctx());
     ui.add(
         egui::Button::new(
@@ -457,7 +477,6 @@ pub(crate) fn menu_entry(ui: &mut egui::Ui, label: &str) -> bool {
         )
         .frame(false),
     )
-    .clicked()
 }
 
 fn strip_parts(
@@ -521,6 +540,7 @@ pub(super) fn trim_line(prefix: &str, db: f32) -> Option<String> {
 #[derive(Default)]
 struct LevelEvents {
     level: Option<f32>,
+    pan: Option<f32>,
     mute: bool,
     solo: bool,
     trim_line: bool,
@@ -536,6 +556,8 @@ struct LevelBlock<'a> {
     show_scale: bool,
     mute: Option<bool>,
     solo: Option<bool>,
+    /// A path's pan, drawn after the toggles.
+    pan: Option<f32>,
     /// Muted, or another path soloed.
     dim: bool,
     trim_line: Option<&'a str>,
@@ -636,7 +658,12 @@ fn level_block(ui: &mut egui::Ui, layout: StripLayout, block: &LevelBlock<'_>) -
             .layout(Layout::left_to_right(Align::Center)),
     );
     let count = usize::from(block.mute.is_some()) + usize::from(block.solo.is_some());
-    let used = count as f32 * TOGGLE_W + count.saturating_sub(1) as f32 * 4.0;
+    let buttons = count as f32 * TOGGLE_W + count.saturating_sub(1) as f32 * 4.0;
+    let pan_w = (toggles.width() - buttons - 6.0 - 4.0 - PAN_VALUE_W).min(PAN_MAX_W);
+    let used = match block.pan {
+        Some(_) => buttons + 6.0 + pan_w + 4.0 + PAN_VALUE_W,
+        None => buttons,
+    };
     toggle_ui.add_space(((toggles.width() - used) / 2.0).max(0.0));
     toggle_ui.spacing_mut().item_spacing.x = 4.0;
     if let Some(on) = block.mute {
@@ -648,6 +675,25 @@ fn level_block(ui: &mut egui::Ui, layout: StripLayout, block: &LevelBlock<'_>) -
         if toggle(&mut toggle_ui, on, "S", &format!("Solo {}", block.name)).clicked() {
             events.solo = true;
         }
+    }
+    if let Some(mut pan) = block.pan {
+        let colours = palette(ui.ctx());
+        toggle_ui.add_space(2.0);
+        let name = format!("{} pan", block.name);
+        if pan_slider(&mut toggle_ui, &mut pan, pan_w, colours.accent, &name).changed() {
+            events.pan = Some(pan);
+        }
+        toggle_ui.allocate_ui_with_layout(
+            Vec2::new(PAN_VALUE_W, TOGGLE_H),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.label(
+                    RichText::new(format_pan(pan))
+                        .font(font(Face::Mono, TypeRole::GridHeader))
+                        .color(colours.text2),
+                );
+            },
+        );
     }
     events
 }

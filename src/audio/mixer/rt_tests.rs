@@ -381,3 +381,34 @@ fn a_rate_change_with_the_pitch_shifter_on_allocates_nothing() {
     }
     assert!(peak.is_finite() && peak > 0.01, "the path plays: {peak}");
 }
+
+/// Switching the double on, changing it and off, between blocks.
+#[test]
+fn double_changes_allocate_and_free_nothing() {
+    use super::super::double::DoubleSettings;
+    let frames = 256;
+    let (mut mixer, shared) = running_mixer(frames);
+    let mut out = vec![vec![0.0f32; 2]; frames];
+    let on = DoubleSettings {
+        enabled: true,
+        ..DoubleSettings::default()
+    };
+    let changes = [
+        on,
+        DoubleSettings {
+            delay_ms: 60.0,
+            drift_ms: 5.0,
+            ..on
+        },
+        DoubleSettings::default(),
+        on,
+    ];
+    for settings in changes {
+        let mut mix = shared.path(0).mix();
+        mix.double = settings;
+        shared.path(0).set_mix(&mix);
+        for _ in 0..8 {
+            render_fed(&mut mixer, &shared, frames, &mut out);
+        }
+    }
+}

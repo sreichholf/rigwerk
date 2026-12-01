@@ -25,6 +25,7 @@ const BANNED: &[&str] = &[
     "harmonizer",
     "splice",
     "lookahead",
+    "doubler",
 ];
 
 /// The platform's own term (`quantum` in PipeWire, `endpoint` in WASAPI).

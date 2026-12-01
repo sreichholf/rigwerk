@@ -34,8 +34,8 @@ pub(crate) struct NamDrag(pub usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RowMenu {
     Builtin,
-    /// A built-in stage that is on or off, out of the chain when off (the
-    /// pitch shifter, whose bypass lives in its sheet).
+    /// A built-in stage that is on or off, out of the chain when off: the
+    /// double, and the pitch shifter, whose bypass lives in its sheet.
     Switch,
     Effect,
     Nam,

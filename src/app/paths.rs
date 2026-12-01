@@ -570,6 +570,7 @@ impl RigWerkApp {
                 let effects = self.engine.plugin_views(slot).len();
                 let mix = &path.mix;
                 let builtins = [
+                    mix.double.enabled && !mix.is_return(),
                     mix.pitch.enabled && !mix.is_return(),
                     mix.eqs[0].is_active(),
                     mix.gate.enabled,
@@ -734,6 +735,82 @@ impl RigWerkApp {
     /// and its map, level and polarity on every device.  Selects it.
     /// Returns its slot.
     pub(crate) fn duplicate_path(&mut self, source: usize) -> Option<usize> {
+        let slot = self.copy_path(source)?;
+        let names = self.path_names(source, slot);
+        self.push_log(
+            format!("Duplicated {} as {}, muted.", names.0, names.1),
+            LogTone::Teal,
+        );
+        Some(slot)
+    }
+
+    /// A copy of input path `source` that plays as its double: the Double
+    /// stage on at its defaults, unmuted, and the two panned apart.  A
+    /// centred source goes left and the copy right; a panned one keeps its
+    /// pan and the copy takes the mirror.
+    pub(crate) fn duplicate_as_double(&mut self, source: usize) -> Option<usize> {
+        /// Wide, but not hard-panned: each side still reaches the other.
+        const SPREAD: f32 = 0.8;
+        let mix = self.paths.get(source)?.as_ref()?.mix;
+        if mix.is_return() {
+            return None;
+        }
+        let pan = mix.pan;
+        let slot = self.copy_path(source)?;
+        let (source_pan, copy_pan) = if pan == 0.0 {
+            (-SPREAD, SPREAD)
+        } else {
+            (pan, -pan)
+        };
+        self.set_path_pan(source, source_pan);
+        self.set_path_pan(slot, copy_pan);
+        self.set_path_mute(slot, false);
+        // `copy_path` clears solo.  While any path is soloed the copy
+        // would stay silent.
+        if self.any_solo() {
+            self.set_path_solo(slot, true);
+        }
+        if let Some(copy) = self.paths[slot].as_mut() {
+            copy.mix.double = crate::audio::DoubleSettings {
+                enabled: true,
+                ..crate::audio::DoubleSettings::default()
+            };
+        }
+        self.push_paths_to_engine();
+        let names = self.path_names(source, slot);
+        self.push_log(
+            format!("Doubled {} as {}.", names.0, names.1),
+            LogTone::Teal,
+        );
+        Some(slot)
+    }
+
+    /// Why path `slot` cannot be duplicated as a double, if it cannot.
+    pub(crate) fn double_blocker(&self, slot: usize) -> Option<&'static str> {
+        if self
+            .paths
+            .get(slot)
+            .and_then(Option::as_ref)
+            .is_some_and(|path| path.mix.is_return())
+        {
+            Some("A return has no Double stage.")
+        } else {
+            self.add_path_blocker()
+        }
+    }
+
+    fn path_names(&self, first: usize, second: usize) -> (String, String) {
+        let name = |slot: usize| {
+            self.paths[slot]
+                .as_ref()
+                .map(|path| path.name.clone())
+                .unwrap_or_default()
+        };
+        (name(first), name(second))
+    }
+
+    /// [`Self::duplicate_path`] without the log line.
+    fn copy_path(&mut self, source: usize) -> Option<usize> {
         let original = self.paths.get(source)?.clone()?;
         if let Some(key) = self.plugin_gui.as_ref().map(|gui| gui.key) {
             if key.path == source {
@@ -773,14 +850,6 @@ impl RigWerkApp {
         }
         self.push_devices_to_engine();
         self.select_path(slot);
-        self.push_log(
-            format!(
-                "Duplicated {} as {}, muted.",
-                original.name,
-                self.path().name
-            ),
-            LogTone::Teal,
-        );
         Some(slot)
     }
 
@@ -828,6 +897,13 @@ impl RigWerkApp {
         }
     }
 
+    /// Path `slot`'s pan; the mixer ramps it in.
+    pub(crate) fn set_path_pan(&mut self, slot: usize, pan: f32) {
+        if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
+            path.mix.pan = crate::audio::sanitize_path_pan(pan);
+        }
+    }
+
     pub(crate) fn set_path_level(&mut self, slot: usize, level_db: f32) {
         if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
             path.mix.level_db = sanitize_path_level(level_db);
@@ -849,6 +925,41 @@ impl RigWerkApp {
     /// return, whatever is stored here.
     pub(crate) fn set_path_pitch(&mut self, pitch: crate::audio::PitchSettings) {
         self.path_mut().mix.pitch = pitch.sanitized();
+    }
+
+    /// The edited path's double, clamped.  It never runs on a return, and
+    /// its delay is not path latency.
+    pub(crate) fn set_path_double(&mut self, double: crate::audio::DoubleSettings) {
+        self.path_mut().mix.double = double.sanitized();
+    }
+
+    /// Clamps `double`, notes a reset or a switch in the log, and sends it
+    /// to the selected path and the engine.  The sheet and its header
+    /// commit here.
+    pub(crate) fn apply_double(
+        &mut self,
+        current: crate::audio::DoubleSettings,
+        double: crate::audio::DoubleSettings,
+        reset: bool,
+    ) {
+        let double = double.sanitized();
+        if double == current {
+            return;
+        }
+        if reset {
+            self.push_log("Double reset to defaults.", LogTone::Amber);
+        } else if double.enabled != current.enabled {
+            self.push_log(
+                if double.enabled {
+                    "Double on."
+                } else {
+                    "Double off."
+                },
+                LogTone::Amber,
+            );
+        }
+        self.set_path_double(double);
+        self.push_paths_to_engine();
     }
 
     /// What the pitch shifter with `pitch` delays a path by while on, ms,

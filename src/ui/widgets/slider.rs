@@ -18,6 +18,7 @@ pub(crate) struct SliderStyle {
     editable: bool,
     width: Option<f32>,
     logarithmic: bool,
+    bipolar: bool,
 }
 
 impl SliderStyle {
@@ -31,6 +32,7 @@ impl SliderStyle {
             editable: false,
             width: None,
             logarithmic: false,
+            bipolar: false,
         }
     }
 
@@ -69,6 +71,12 @@ impl SliderStyle {
     /// Equal travel per ratio instead of per unit; the positive ranges only.
     pub(crate) fn logarithmic(mut self) -> Self {
         self.logarithmic = true;
+        self
+    }
+
+    /// Fill from the middle of the track, for a range centred on zero.
+    pub(crate) fn bipolar(mut self) -> Self {
+        self.bipolar = true;
         self
     }
 }
@@ -218,9 +226,17 @@ pub(crate) fn styled_slider(
     }
     let fraction = slider_fraction(*value, min, max, style.logarithmic);
     let x = track.left() + track.width() * fraction;
-    if fraction > 0.0 {
+    let origin = if style.bipolar {
+        track.center().x
+    } else {
+        track.left()
+    };
+    if x != origin {
         ui.painter().rect_filled(
-            Rect::from_min_max(track.min, egui::pos2(x, track.bottom())),
+            Rect::from_min_max(
+                egui::pos2(x.min(origin), track.top()),
+                egui::pos2(x.max(origin), track.bottom()),
+            ),
             CornerRadius::same(2),
             with_alpha(accent, 190),
         );

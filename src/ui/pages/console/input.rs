@@ -96,6 +96,7 @@ impl RigWerkApp {
                 show_scale: true,
                 mute: None,
                 solo: None,
+                pan: None,
                 dim: false,
                 trim_line: None,
             },

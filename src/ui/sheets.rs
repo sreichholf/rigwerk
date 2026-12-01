@@ -3,6 +3,7 @@
 pub(crate) mod cab;
 pub(crate) mod catalog;
 pub(crate) mod diagnostics;
+pub(crate) mod double;
 pub(crate) mod effect;
 pub(crate) mod eq;
 pub(crate) mod gate;
@@ -28,6 +29,7 @@ impl RigWerkApp {
         match sheet {
             Sheet::Diagnostics => "Diagnostics".to_owned(),
             Sheet::Scope => "Scope".to_owned(),
+            Sheet::Double { .. } => "Double".to_owned(),
             Sheet::Pitch { .. } => "Pitch".to_owned(),
             Sheet::Eq { post: false, .. } => "Pre EQ".to_owned(),
             Sheet::Eq { post: true, .. } => "Post EQ".to_owned(),
@@ -65,6 +67,7 @@ impl RigWerkApp {
         let mut close = false;
         let mut stage_on = None;
         let mut pitch = None;
+        let mut double = None;
         ui.horizontal(|ui| {
             ui.set_min_height(CONTROL_H);
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -92,7 +95,17 @@ impl RigWerkApp {
                     .color(colours.text),
             );
             row_info(&heading, egui::Role::Heading, true, &title, None, None);
-            if let Some((slot, ChainStage::Pitch)) = sheet.stage() {
+            if let Some((slot, ChainStage::Double)) = sheet.stage() {
+                ui.add_space(8.0);
+                if let Some(current) = self
+                    .paths
+                    .get(slot)
+                    .and_then(Option::as_ref)
+                    .map(|path| path.mix.double)
+                {
+                    double = double::state_switch(ui, current).map(|next| (slot, current, next));
+                }
+            } else if let Some((slot, ChainStage::Pitch)) = sheet.stage() {
                 ui.add_space(8.0);
                 if let Some(current) = self
                     .paths
@@ -144,6 +157,11 @@ impl RigWerkApp {
         if let Some((slot, stage, on)) = stage_on {
             self.set_stage_on(slot, stage, on);
         }
+        if let Some((slot, current, next)) = double {
+            if self.select_path(slot) {
+                self.apply_double(current, next, false);
+            }
+        }
         if let Some((slot, current, next)) = pitch {
             if self.select_path(slot) {
                 self.apply_pitch(current, next, false);
@@ -193,6 +211,7 @@ impl RigWerkApp {
                 Sheet::Diagnostics => self.diagnostics_page(ui),
                 Sheet::Eq { path, post } => self.eq_sheet(ui, path, post),
                 Sheet::Gate { path } => self.gate_sheet(ui, path),
+                Sheet::Double { path } => self.double_sheet(ui, path),
                 Sheet::Pitch { path } => self.pitch_sheet(ui, path),
                 Sheet::Effect { path, index } => self.effect_sheet(ui, path, index),
                 Sheet::Path { path } => self.path_sheet(ui, path),
