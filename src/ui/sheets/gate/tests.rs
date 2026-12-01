@@ -119,7 +119,7 @@ fn the_position_moves_the_gate_and_its_chain_row() {
             gate(&app).slot,
             &app.paths[0].as_ref().unwrap().nam_stack(),
             false
-        )[2],
+        )[3],
         ChainStage::Gate
     );
     let tree = frame(&ctx, &mut app, Vec::new());

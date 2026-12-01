@@ -3,8 +3,8 @@ use egui::accesskit::Toggled;
 use egui::{pos2, Event, Modifiers, Pos2};
 
 use super::{
-    format_cents, format_semitones, reset_pitch, row_mark, state_index, summary, with_state,
-    STATES, USE_HINT,
+    format_cents, format_semitones, reset_pitch, row_mark, state_index, with_state, STATES,
+    USE_HINT,
 };
 use crate::app::screen::format_ms;
 use crate::app::screen::Sheet;
@@ -173,7 +173,10 @@ fn every_control_has_a_name_and_the_sheet_shows_the_latency() {
     assert_eq!(node_named(&tree, "Delay").value(), Some("4 ms"));
     let latency = format_ms(app.pitch_latency_ms(pitch(&app)));
     assert!(
-        drawn(&tree, &summary(&latency)),
+        drawn(
+            &tree,
+            &format!("After Double · sums a stereo source to mono · the path waits {latency}")
+        ),
         "the summary with {latency}"
     );
     assert!(drawn(&tree, USE_HINT), "what the shifter is for");

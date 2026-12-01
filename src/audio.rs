@@ -75,7 +75,7 @@ pub(crate) use devices::is_low_latency_device;
 pub(crate) use devices::placeholder_inventory;
 pub use devices::scan_devices;
 pub(crate) use devices::scan_devices_from;
-pub use double::DoubleSettings;
+pub use double::{DoubleSettings, DOUBLE_MAX_DELAY_MS, DOUBLE_MAX_DRIFT_MS, DOUBLE_MIN_DELAY_MS};
 pub use engine::AudioEngine;
 pub use eq::{
     BandKind, EqBand, EqSettings, EqSlot, BANDS as EQ_BANDS, MAX_GAIN_DB as EQ_MAX_GAIN_DB,

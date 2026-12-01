@@ -6,7 +6,7 @@ use eframe::egui;
 use egui::{Align, Layout, RichText, Vec2};
 
 use crate::app::screen::format_ms;
-use crate::app::{LogTone, RigWerkApp};
+use crate::app::RigWerkApp;
 use crate::audio::{
     PitchEngine, PitchMode, PitchSettings, PITCH_MAX_CENTS, PITCH_MAX_DELAY_MS,
     PITCH_MAX_SEMITONES, PITCH_MIN_CENTS, PITCH_MIN_DELAY_MS, PITCH_MIN_SEMITONES,
@@ -21,7 +21,7 @@ const LABEL_W: f32 = 96.0;
 const VALUE_W: f32 = 72.0;
 const ROW_H: f32 = 28.0;
 /// The sliders' column at most; wider only stretches the tracks.
-const MAX_CONTROLS_W: f32 = 640.0;
+pub(super) const MAX_CONTROLS_W: f32 = 640.0;
 
 pub(crate) const RESET_HINT: &str =
     "Restore the shift, wet, delay, engine and mode to the defaults. On, Bypass and Off are kept.";
@@ -30,7 +30,7 @@ pub(crate) const USE_HINT: &str = "Attacks stay intact. Best for single notes an
      full chords chorus, less with a longer delay.";
 
 pub(crate) fn summary(latency: &str) -> String {
-    format!("First in the chain · sums a stereo source to mono · the path waits {latency}")
+    format!("After Double · sums a stereo source to mono · the path waits {latency}")
 }
 
 const SEMITONES_HINT: &str =
@@ -71,21 +71,11 @@ pub(crate) fn engine_of(pitch: PitchSettings) -> PitchEngine {
     engine
 }
 
-/// What the engine is called in the UI.
-pub(crate) fn engine_name(engine: PitchEngine) -> &'static str {
-    ENGINE_NAMES[engine_index(engine)]
-}
-
 fn engine_index(engine: PitchEngine) -> usize {
     PitchEngine::ALL
         .iter()
         .position(|&e| e == engine)
         .unwrap_or(0)
-}
-
-/// What the mode is called in the UI.
-pub(crate) fn mode_name(mode: PitchMode) -> &'static str {
-    MODE_NAMES[mode_index(mode)]
 }
 
 /// What the mode is for and what it gives up.
@@ -305,48 +295,9 @@ impl RigWerkApp {
             self.apply_pitch(current, pitch, reset);
         }
     }
-
-    /// Clamps `pitch`, notes a reset or a switch in the log, and sends it
-    /// to the selected path and the engine.  The sheet and its header
-    /// commit here.
-    pub(crate) fn apply_pitch(
-        &mut self,
-        current: PitchSettings,
-        pitch: PitchSettings,
-        reset: bool,
-    ) {
-        let pitch = pitch.sanitized();
-        if pitch == current {
-            return;
-        }
-        if reset {
-            self.push_log("Pitch reset to defaults.", LogTone::Amber);
-        } else if state_index(pitch) != state_index(current) {
-            self.push_log(
-                match state_index(pitch) {
-                    0 => "Pitch on.",
-                    1 => "Pitch bypassed.",
-                    _ => "Pitch off.",
-                },
-                LogTone::Amber,
-            );
-        } else if engine_of(pitch) != engine_of(current) {
-            self.push_log(
-                format!("Pitch engine: {}.", engine_name(engine_of(pitch))),
-                LogTone::Amber,
-            );
-        } else if pitch.mode != current.mode {
-            self.push_log(
-                format!("Pitch mode: {}.", mode_name(pitch.mode)),
-                LogTone::Amber,
-            );
-        }
-        self.set_path_pitch(pitch);
-        self.push_paths_to_engine();
-    }
 }
 
-fn row(
+pub(super) fn row(
     ui: &mut egui::Ui,
     name: &str,
     hint: &str,
@@ -535,7 +486,7 @@ fn controls(
     );
 }
 
-fn hint(ui: &mut egui::Ui, text: &str, colours: &Palette) {
+pub(super) fn hint(ui: &mut egui::Ui, text: &str, colours: &Palette) {
     ui.add(
         egui::Label::new(
             RichText::new(text)

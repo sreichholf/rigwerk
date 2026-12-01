@@ -918,11 +918,38 @@ impl RigWerkApp {
     }
 
     /// The edited path's double, clamped.  It never runs on a return, and
-    /// its delay is not path latency.  The double sheet is what will call
-    /// it.
-    #[cfg(test)]
+    /// its delay is not path latency.
     pub(crate) fn set_path_double(&mut self, double: crate::audio::DoubleSettings) {
         self.path_mut().mix.double = double.sanitized();
+    }
+
+    /// Clamps `double`, notes a reset or a switch in the log, and sends it
+    /// to the selected path and the engine.  The sheet and its header
+    /// commit here.
+    pub(crate) fn apply_double(
+        &mut self,
+        current: crate::audio::DoubleSettings,
+        double: crate::audio::DoubleSettings,
+        reset: bool,
+    ) {
+        let double = double.sanitized();
+        if double == current {
+            return;
+        }
+        if reset {
+            self.push_log("Double reset to defaults.", LogTone::Amber);
+        } else if double.enabled != current.enabled {
+            self.push_log(
+                if double.enabled {
+                    "Double on."
+                } else {
+                    "Double off."
+                },
+                LogTone::Amber,
+            );
+        }
+        self.set_path_double(double);
+        self.push_paths_to_engine();
     }
 
     /// What the pitch shifter with `pitch` delays a path by while on, ms,

@@ -1,4 +1,4 @@
-use super::{offset_to_show, rows_below, ROW_PITCH};
+use super::{chain_fit, offset_to_show, rows_below, ChainFit, ROW_PITCH};
 
 #[test]
 fn a_row_in_view_keeps_the_scroll_where_it_is() {
@@ -29,4 +29,41 @@ fn the_fade_counts_the_rows_below_the_view() {
     );
     assert_eq!(rows_below(content, 7.0 * ROW_PITCH, 3.0 * ROW_PITCH), 0);
     assert_eq!(rows_below(content, 0.0, content), 0);
+}
+
+#[test]
+fn one_effect_row_keeps_the_tail_pinned() {
+    let above = 100.0;
+    let tail = 80.0;
+    let gap = 6.0;
+    let height = above + gap + tail + ROW_PITCH;
+    assert_eq!(
+        chain_fit(above, tail, gap, height, 1),
+        ChainFit::Pinned { effects: ROW_PITCH }
+    );
+    assert_eq!(
+        chain_fit(above, tail, gap, height + 40.0, 4),
+        ChainFit::Pinned {
+            effects: ROW_PITCH + 40.0
+        }
+    );
+}
+
+#[test]
+fn a_budget_under_one_row_scrolls_the_column() {
+    let above = 100.0;
+    let tail = 80.0;
+    let gap = 6.0;
+    let height = above + gap + tail + ROW_PITCH - 1.0;
+    assert_eq!(chain_fit(above, tail, gap, height, 1), ChainFit::Column);
+    assert_eq!(chain_fit(above, tail, gap, 10.0, 2), ChainFit::Column);
+}
+
+#[test]
+fn no_effects_pin_until_the_tail_itself_overflows() {
+    assert_eq!(
+        chain_fit(100.0, 80.0, 6.0, 180.0, 0),
+        ChainFit::Pinned { effects: 0.0 }
+    );
+    assert_eq!(chain_fit(100.0, 80.0, 6.0, 179.0, 0), ChainFit::Column);
 }

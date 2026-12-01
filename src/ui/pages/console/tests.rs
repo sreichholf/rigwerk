@@ -1,7 +1,10 @@
 use super::{console_reason, strip_rects, strips_width, trim_line};
 use crate::app::blank_app;
 use crate::app::screen::Sheet;
-use crate::ui::widgets::{accesskit_frame, node_named};
+use crate::app::RigWerkApp;
+use crate::audio::{PluginFormat, PluginPref};
+use crate::ui::theme::configure_style;
+use crate::ui::widgets::{accesskit_frame, node_named, run_frame};
 
 #[test]
 fn strips_sit_one_point_apart() {
@@ -158,4 +161,127 @@ fn an_open_sheet_puts_a_meter_under_each_name() {
     for name in ["Input meter", "Main meter", "Master meter"] {
         let _ = node_named(&tree, name);
     }
+}
+
+fn top_of(tree: &eframe::egui::accesskit::TreeUpdate, name: &str) -> f64 {
+    node_named(tree, name).bounds().expect("bounds").y0
+}
+
+#[test]
+fn the_double_row_comes_first_and_not_on_a_return() {
+    let mut app = blank_app();
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    assert!(top_of(&tree, "Double") < top_of(&tree, "Pitch"));
+    assert!(top_of(&tree, "Pitch") < top_of(&tree, "Pre EQ"));
+    assert_eq!(node_named(&tree, "Double").value(), Some("Off"));
+
+    app.path_mut().mix.feed = crate::audio::PathFeed::Sends;
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    assert!(
+        !tree
+            .nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some("Double")),
+        "a return has no double"
+    );
+}
+
+/// `window` is the screenshot size.  The console is what is left under the
+/// title bar and the status bar, inside the page margin.
+fn console_at(
+    app: &mut RigWerkApp,
+    window: eframe::egui::Vec2,
+) -> eframe::egui::accesskit::TreeUpdate {
+    let ctx = eframe::egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    let inner = eframe::egui::vec2(window.x - 24.0, window.y - 52.0 - 30.0 - 24.0);
+    let input = eframe::egui::RawInput {
+        screen_rect: Some(eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            inner,
+        )),
+        ..Default::default()
+    };
+    run_frame(&ctx, input, |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree")
+}
+
+fn y_of(tree: &eframe::egui::accesskit::TreeUpdate, name: &str) -> (f64, f64) {
+    let bounds = node_named(tree, name)
+        .bounds()
+        .unwrap_or_else(|| panic!("{name} has no bounds"));
+    (bounds.y0, bounds.y1)
+}
+
+fn add_effect(app: &mut RigWerkApp) {
+    // A missing file still takes a row, which is all the layout needs.
+    let before = app.engine.plugin_views(0).len();
+    let _ = app.engine.add_plugin(
+        0,
+        PluginPref {
+            path: "Limiter.vst3".to_owned(),
+            format: PluginFormat::Vst3,
+            name: "Limiter".to_owned(),
+            ..PluginPref::default()
+        },
+    );
+    assert_eq!(app.engine.plugin_views(0).len(), before + 1);
+}
+
+#[test]
+fn the_latency_line_stays_above_the_fader_when_the_chain_does_not_fit() {
+    let mut app = blank_app();
+    add_effect(&mut app);
+    let tree = console_at(&mut app, eframe::egui::vec2(1040.0, 700.0));
+    let (_, limiter_bottom) = y_of(&tree, "Limiter");
+    let (_, add_bottom) = y_of(&tree, "+ Add effect");
+    let (post_top, _) = y_of(&tree, "Post EQ");
+    let (fader_top, _) = y_of(&tree, "Main level");
+    assert!(
+        limiter_bottom < fader_top,
+        "the effect row ends at {limiter_bottom}, on the fader at {fader_top}"
+    );
+    assert!(
+        add_bottom < fader_top + 8.0,
+        "+ Add effect ends at {add_bottom}, fader at {fader_top}"
+    );
+    assert!(
+        post_top > fader_top,
+        "Post EQ at {post_top} is pinned above the fader at {fader_top}"
+    );
+}
+
+#[test]
+fn one_nam_at_the_design_size_keeps_the_tail_above_the_latency_line() {
+    let mut app = blank_app();
+    add_effect(&mut app);
+    let tree = console_at(&mut app, eframe::egui::vec2(1440.0, 900.0));
+    let (_, add_bottom) = y_of(&tree, "+ Add effect");
+    let (gate_top, _) = y_of(&tree, "Gate");
+    let (_, post_bottom) = y_of(&tree, "Post EQ");
+    let (fader_top, _) = y_of(&tree, "Main level");
+    assert!(add_bottom < gate_top, "the tail is out of order");
+    assert!(
+        post_bottom + 16.0 <= fader_top,
+        "Post EQ ends at {post_bottom}, fader at {fader_top}"
+    );
+}
+
+#[test]
+fn two_nam_blocks_at_the_design_size_leave_the_latency_slot() {
+    let mut app = blank_app();
+    add_effect(&mut app);
+    add_effect(&mut app);
+    app.add_nam_block(0).expect("first block");
+    app.add_nam_block(0).expect("second block");
+    let tree = console_at(&mut app, eframe::egui::vec2(1440.0, 900.0));
+    let (_, post_bottom) = y_of(&tree, "Post EQ");
+    let (fader_top, _) = y_of(&tree, "Main level");
+    assert!(
+        post_bottom + 16.0 <= fader_top,
+        "Post EQ ends at {post_bottom}, fader at {fader_top}"
+    );
 }

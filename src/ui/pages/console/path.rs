@@ -53,6 +53,8 @@ impl RigWerkApp {
             .on_hover_text("Which input channels feed this path, and stereo or mono");
         popover(&mut top, &button, |ui| self.source_popover(ui, slot));
 
+        // The latency line under the column.  The column stays inside this
+        // height, so the line is not pushed into the fader.
         let chain_height = top.available_height() - 24.0;
         self.chain_column(&mut top, slot, chain_height, layout.step);
 

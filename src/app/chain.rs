@@ -1,4 +1,5 @@
-//! The pitch shifter is first, except on a return, which never runs it.
+//! The double and then the pitch shifter come first, except on a return,
+//! which runs neither.
 //! The gate and each NAM block sit before or after the effects as their
 //! slot says.  The cabinet always sits after the effects and the NAM blocks.
 
@@ -7,6 +8,7 @@ use crate::audio::{EqSlot, GateSlot, NamPosition, NamStack};
 /// One stage of a path's chain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChainStage {
+    Double,
     Pitch,
     PreEq,
     Gate,
@@ -22,8 +24,9 @@ pub(crate) fn chain_stages(
     nam: &NamStack,
     is_return: bool,
 ) -> Vec<ChainStage> {
-    let mut stages = Vec::with_capacity(effects + nam.count() + 6);
+    let mut stages = Vec::with_capacity(effects + nam.count() + 7);
     if !is_return {
+        stages.push(ChainStage::Double);
         stages.push(ChainStage::Pitch);
     }
     stages.push(ChainStage::PreEq);
@@ -71,6 +74,7 @@ pub(crate) fn neighbour_stage(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChainSelection {
+    Double,
     Pitch,
     PreEq,
     /// The effect group header, not one plugin.
@@ -136,6 +140,7 @@ impl ChainSelection {
 
     pub(crate) fn from_stage(stage: ChainStage) -> Self {
         match stage {
+            ChainStage::Double => Self::Double,
             ChainStage::Pitch => Self::Pitch,
             ChainStage::PreEq => Self::PreEq,
             ChainStage::Gate => Self::Gate,
@@ -160,6 +165,7 @@ impl crate::app::RigWerkApp {
             return false;
         };
         match stage {
+            ChainStage::Double => path.mix.double.enabled,
             ChainStage::Pitch => path.mix.pitch.enabled,
             ChainStage::PreEq => path.mix.eqs[0].enabled,
             ChainStage::PostEq => path.mix.eqs[1].enabled,
@@ -190,6 +196,7 @@ impl crate::app::RigWerkApp {
             return;
         };
         match stage {
+            ChainStage::Double => path.mix.double.enabled = on,
             ChainStage::Pitch => path.mix.pitch.enabled = on,
             ChainStage::PreEq => path.mix.eqs[0].enabled = on,
             ChainStage::PostEq => path.mix.eqs[1].enabled = on,

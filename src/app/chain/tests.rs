@@ -97,6 +97,7 @@ fn the_chain_is_in_signal_order_with_the_gate_where_its_slot_says() {
     assert_eq!(
         chain_stages(2, GateSlot::Post, &pre, false),
         [
+            Double,
             Pitch,
             PreEq,
             Nam(0),
@@ -110,6 +111,7 @@ fn the_chain_is_in_signal_order_with_the_gate_where_its_slot_says() {
     assert_eq!(
         chain_stages(2, GateSlot::Pre, &pre, false),
         [
+            Double,
             Pitch,
             PreEq,
             Gate,
@@ -122,7 +124,7 @@ fn the_chain_is_in_signal_order_with_the_gate_where_its_slot_says() {
     );
     assert_eq!(
         chain_stages(0, GateSlot::Post, &pre, false),
-        [Pitch, PreEq, Nam(0), Cab, Gate, PostEq]
+        [Double, Pitch, PreEq, Nam(0), Cab, Gate, PostEq]
     );
 }
 
@@ -135,15 +137,15 @@ fn the_nam_block_sits_before_effects_by_default_and_after_when_post() {
     let post = one_block(NamPosition::Post);
     assert_eq!(
         chain_stages(1, GateSlot::Post, &pre, false),
-        [Pitch, PreEq, Nam(0), Effect(0), Cab, Gate, PostEq]
+        [Double, Pitch, PreEq, Nam(0), Effect(0), Cab, Gate, PostEq]
     );
     assert_eq!(
         chain_stages(1, GateSlot::Post, &post, false),
-        [Pitch, PreEq, Effect(0), Nam(0), Cab, Gate, PostEq]
+        [Double, Pitch, PreEq, Effect(0), Nam(0), Cab, Gate, PostEq]
     );
     assert_eq!(
         chain_stages(1, GateSlot::Pre, &post, false),
-        [Pitch, PreEq, Gate, Effect(0), Nam(0), Cab, PostEq]
+        [Double, Pitch, PreEq, Gate, Effect(0), Nam(0), Cab, PostEq]
     );
     let stages = chain_stages(1, GateSlot::Post, &post, false);
     let nam = stages
@@ -178,6 +180,7 @@ fn nam_blocks_in_both_positions_appear_in_signal_order() {
     assert_eq!(
         chain_stages(2, GateSlot::Post, &stack, false),
         [
+            Double,
             Pitch,
             PreEq,
             Nam(0),
@@ -193,7 +196,7 @@ fn nam_blocks_in_both_positions_appear_in_signal_order() {
     // An empty stack still gets one row: the sheet's way in.
     assert_eq!(
         chain_stages(0, GateSlot::Post, &NamStack::default(), false),
-        [Pitch, PreEq, Nam(0), Cab, Gate, PostEq]
+        [Double, Pitch, PreEq, Nam(0), Cab, Gate, PostEq]
     );
     // ‹ › walks from the Pre group into the effects and into the Post group.
     assert_eq!(
@@ -226,10 +229,12 @@ fn neighbours_walk_the_chain_and_stop_at_its_ends() {
     assert_eq!(next(PostEq, GateSlot::Post), None);
     assert_eq!(previous(PreEq, GateSlot::Post), Some(Pitch));
     assert_eq!(next(Pitch, GateSlot::Post), Some(PreEq));
+    assert_eq!(previous(Pitch, GateSlot::Post), Some(Double));
+    assert_eq!(next(Double, GateSlot::Post), Some(Pitch));
     assert_eq!(
-        previous(Pitch, GateSlot::Post),
+        previous(Double, GateSlot::Post),
         None,
-        "the pitch shifter is first"
+        "the double is first"
     );
     assert_eq!(next(Effect(4), GateSlot::Post), None, "not in the chain");
 }
@@ -306,4 +311,42 @@ fn the_pitch_stage_is_first_and_not_on_a_return() {
         neighbour_stage(Pitch, 1, GateSlot::Pre, &nam, false, true),
         Some(PreEq)
     );
+}
+
+#[test]
+fn the_double_is_first_and_not_on_a_return() {
+    use super::{chain_stages, neighbour_stage, ChainStage::*};
+    use crate::audio::{GateSlot, NamPosition};
+    let nam = one_block(NamPosition::Pre);
+    assert_eq!(
+        chain_stages(0, GateSlot::Post, &nam, false)[..2],
+        [Double, Pitch]
+    );
+    assert!(!chain_stages(0, GateSlot::Post, &nam, true).contains(&Double));
+    assert_eq!(
+        neighbour_stage(Double, 0, GateSlot::Post, &nam, true, true),
+        None,
+        "not in a return's chain"
+    );
+}
+
+#[test]
+fn the_double_stage_switches_on_and_off_and_keeps_its_settings() {
+    use super::ChainStage;
+    use crate::audio::DoubleSettings;
+    let mut app = crate::app::blank_app();
+    assert!(!app.stage_on(0, ChainStage::Double), "off by default");
+    app.set_path_double(DoubleSettings {
+        delay_ms: 35.0,
+        ..DoubleSettings::default()
+    });
+    app.set_stage_on(0, ChainStage::Double, true);
+    assert!(app.stage_on(0, ChainStage::Double));
+    assert_eq!(
+        app.engine.shared.path(0).mix().double,
+        app.path().mix.double
+    );
+    app.set_stage_on(0, ChainStage::Double, false);
+    assert!(!app.stage_on(0, ChainStage::Double));
+    assert_eq!(app.path().mix.double.delay_ms, 35.0);
 }
