@@ -492,6 +492,53 @@ fn a_match_change_ramps_the_path_output_without_a_step() {
 }
 
 #[test]
+fn a_pan_change_ramps_each_side_and_then_holds() {
+    use super::super::path::pan_gains;
+    let (mut mixer, shared) = steady_mixer((0.5, 0.5));
+    let adopted = render(&mut mixer, &shared, 32);
+    assert_eq!(adopted[0], [0.5, 0.5, 0.0, 0.0]);
+
+    shared.paths[0].set_pan(-1.0);
+    let [left, right] = pan_gains(-1.0);
+    let ramp_frames = (CONTROL_RAMP_SECONDS * 48_000.0).round() as usize;
+    let first = render(&mut mixer, &shared, 100);
+    let second = render(&mut mixer, &shared, ramp_frames);
+    let joined = [first, second].concat();
+    let full = 0.5 * std::f32::consts::SQRT_2 - 0.5;
+    for pair in joined.windows(2) {
+        assert!((pair[1][0] - pair[0][0]).abs() < full / 50.0, "{pair:?}");
+        assert!((pair[1][1] - pair[0][1]).abs() < 0.5 / 50.0, "{pair:?}");
+    }
+    let settled = joined.last().unwrap();
+    assert_eq!([settled[0], settled[1]], [0.5 * left, 0.5 * right]);
+    assert!(settled[1].abs() < 1e-6, "hard left: {settled:?}");
+
+    // Centre is unity again, bit for bit.
+    shared.paths[0].set_pan(0.0);
+    let _ = render(&mut mixer, &shared, 2 * ramp_frames);
+    let back = render(&mut mixer, &shared, 16);
+    assert!(back.iter().all(|frame| frame == &[0.5, 0.5, 0.0, 0.0]));
+}
+
+#[test]
+fn a_send_follows_the_senders_pan() {
+    use super::super::path::{pan_gains, PathFeed, SEND_OFF_DB};
+    let (mut mixer, shared) = two_path_mixer((0.5, 0.5), 2);
+    shared.paths[1].set_feed(PathFeed::Sends);
+    let mut sends = [SEND_OFF_DB; 4];
+    sends[1] = 0.0;
+    shared.paths[0].set_sends(sends);
+    shared.paths[0].set_pan(0.5);
+    let _ = render(&mut mixer, &shared, 512);
+    let out = render(&mut mixer, &shared, 64);
+    let [left, right] = pan_gains(0.5);
+    // The sender plays panned, and its send arrives panned the same way.
+    let frame = out.last().unwrap();
+    assert!((frame[0] - 2.0 * 0.5 * left).abs() < 1e-6, "{frame:?}");
+    assert!((frame[1] - 2.0 * 0.5 * right).abs() < 1e-6, "{frame:?}");
+}
+
+#[test]
 fn a_send_includes_the_senders_match_trim() {
     use super::super::path::{PathFeed, SEND_OFF_DB};
     let (mut mixer, shared) = two_path_mixer((0.5, -0.25), 2);

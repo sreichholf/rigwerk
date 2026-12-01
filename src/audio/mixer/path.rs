@@ -16,7 +16,7 @@ use super::super::eq::{EqSlot, Equalizer};
 use super::super::gate::{GateKey, GateSlot, NoiseGate};
 use super::super::loudness::LoudnessMeter;
 use super::super::nam::{NamPosition, NamStage};
-use super::super::path::{DspTime, PathControls, PathState};
+use super::super::path::{pan_gains, DspTime, PathControls, PathState};
 use super::super::pitch::{PitchSettings, PitchShifter};
 use super::super::plugins::{ChainLease, MAX_ALIGN};
 use super::ramp::{PathRamps, Ramp};
@@ -69,8 +69,12 @@ pub(crate) struct PathProcessor {
     match_active: bool,
     /// Level, match, mute, solo and the removal fade as one gain.
     pub(super) gain: Ramp,
-    /// This block's path gain per frame, so a send can read it first.
-    pub(super) gains: Vec<f32>,
+    /// Left and right, apart from `gain`, so a silent path stays settled
+    /// at 0 whatever its pan.
+    pan: [Ramp; 2],
+    /// This block's path gain per frame and side, pan included, so a send
+    /// can read it first.
+    pub(super) gains: Vec<[f32; 2]>,
     /// Runs on sends, after the input paths, and no solo silences it.
     /// A feed change waits until the gain is 0.
     pub(super) is_return: bool,
@@ -203,6 +207,7 @@ impl PathProcessor {
             match_generation: 0,
             match_active: false,
             gain: Ramp::new(1.0),
+            pan: [Ramp::new(1.0); 2],
             gains: Vec::new(),
             is_return: false,
             fading: false,
@@ -269,7 +274,7 @@ impl PathProcessor {
             self.key_line = MonoDelayLine::new(key_capacity);
         }
         if self.gains.len() < frames {
-            self.gains.resize(frames, 0.0);
+            self.gains.resize(frames, [0.0; 2]);
         }
         self.nam.reserve(frames);
         self.cab.reserve(frames);
@@ -369,6 +374,13 @@ impl PathProcessor {
         } else {
             self.gain.snap(gain);
         }
+        for (ramp, side) in self.pan.iter_mut().zip(pan_gains(controls.pan())) {
+            if adopted {
+                ramp.set_target(side, ramp_samples);
+            } else {
+                ramp.snap(side);
+            }
+        }
         self.plan = BlockPlan {
             pre_eq: self.eq[EqSlot::Pre.index()].active(),
             post_eq: self.eq[EqSlot::Post.index()].active(),
@@ -385,9 +397,10 @@ impl PathProcessor {
     }
 
     pub(super) fn fill_gains(&mut self, frames: usize) {
-        let ramp = &mut self.gain;
+        let [left, right] = &mut self.pan;
         for gain in &mut self.gains[..frames] {
-            *gain = ramp.next();
+            let level = self.gain.next();
+            *gain = [level * left.next(), level * right.next()];
         }
     }
 

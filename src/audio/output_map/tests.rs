@@ -1,5 +1,5 @@
 use super::*;
-use crate::audio::path::{MAX_PATHS, PATH_LEVEL_MAX_DB};
+use crate::audio::path::{pan_gains, MAX_PATHS, PATH_LEVEL_MAX_DB};
 
 #[test]
 fn a_settled_frame_matches_the_mapper() {
@@ -26,7 +26,14 @@ fn a_settled_frame_matches_the_mapper() {
             let mut mapper = DeviceMapper::new(channels);
             mapper.begin_block(&controls, 64.0);
             let mapped = mapper.map(0.5, -0.25);
-            let settled = settings.settled_sum(ONE_PATH, [1.0; MAX_PATHS], channels, 0.5, -0.25);
+            let settled = settings.settled_sum(
+                ONE_PATH,
+                [1.0; MAX_PATHS],
+                [[1.0; 2]; MAX_PATHS],
+                channels,
+                0.5,
+                -0.25,
+            );
             for (channel, sample) in settled.iter().enumerate() {
                 let expected = mapped.sample(channel);
                 assert!(
@@ -36,6 +43,39 @@ fn a_settled_frame_matches_the_mapper() {
             }
         }
     }
+}
+
+#[test]
+fn settled_sum_follows_pan_and_leaves_centre_unchanged() {
+    let settings = OutputDeviceSettings::default();
+    let centre = [[1.0; 2]; MAX_PATHS];
+    let plain = settings.settled_sum(ONE_PATH, [1.0; MAX_PATHS], centre, 6, 0.5, -0.25);
+    let mut explicit = centre;
+    explicit[0] = pan_gains(0.0);
+    let same = settings.settled_sum(ONE_PATH, [1.0; MAX_PATHS], explicit, 6, 0.5, -0.25);
+    assert_eq!(
+        plain
+            .iter()
+            .map(|sample| sample.to_bits())
+            .collect::<Vec<_>>(),
+        same.iter()
+            .map(|sample| sample.to_bits())
+            .collect::<Vec<_>>(),
+        "centre pan is a copy"
+    );
+    let [gain_l, gain_r] = pan_gains(-1.0);
+    let mut hard_left = centre;
+    hard_left[0] = [gain_l, gain_r];
+    let panned = settings.settled_sum(ONE_PATH, [1.0; MAX_PATHS], hard_left, 6, 0.5, -0.25);
+    let left = 0.5 * gain_l;
+    let right = -0.25 * gain_r;
+    let mono = (left + right) * 0.5;
+    assert_eq!((panned[0], panned[1]), (left, right));
+    assert!(
+        panned[2..6].iter().all(|sample| *sample == mono),
+        "{panned:?}"
+    );
+    assert_ne!(panned[0].to_bits(), plain[0].to_bits());
 }
 
 const RAMP: f32 = 288.0;

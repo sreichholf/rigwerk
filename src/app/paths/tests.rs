@@ -241,14 +241,24 @@ fn preview_meters_sum_every_path() {
     app.clock_output.path_map[copy].level_db = -60.0;
     let gains = app.path_gains();
     assert_eq!(gains[0], 1.0);
-    let frame = app
-        .clock_output
-        .settled_sum(app.live_path_mask(), gains, 2, 0.5, -0.25);
+    let frame = app.clock_output.settled_sum(
+        app.live_path_mask(),
+        gains,
+        [[1.0; 2]; MAX_PATHS],
+        2,
+        0.5,
+        -0.25,
+    );
     assert_eq!(frame[..2], [0.5, -0.25], "a −∞ dB path adds nothing");
     app.clock_output.path_map[copy].level_db = 0.0;
-    let frame = app
-        .clock_output
-        .settled_sum(app.live_path_mask(), app.path_gains(), 2, 0.5, -0.25);
+    let frame = app.clock_output.settled_sum(
+        app.live_path_mask(),
+        app.path_gains(),
+        [[1.0; 2]; MAX_PATHS],
+        2,
+        0.5,
+        -0.25,
+    );
     assert_eq!(frame[..2], [0.0, 0.0], "the flipped copy cancels");
     app.set_path_solo(copy, true);
     assert_eq!(app.path_gains()[0], 0.0);
@@ -847,4 +857,20 @@ fn the_pitch_shifter_counts_as_a_stage_except_on_a_return() {
     let want = ms(spectral);
     assert_eq!(app.pitch_latency_ms(spectral), want);
     assert!((10.0..12.0).contains(&want), "{want} ms");
+}
+
+#[test]
+fn a_path_pan_is_clamped_pushed_and_saved() {
+    let mut app = blank_app();
+    app.set_path_pan(0, -0.4);
+    assert_eq!(app.path().mix.pan, -0.4);
+    app.push_paths_to_engine();
+    assert_eq!(app.engine.shared.path(0).pan(), -0.4);
+    let (saved, _) = app.saved_paths();
+    assert_eq!(saved[0].pan, -0.4);
+    app.set_path_pan(0, f32::NAN);
+    assert_eq!(app.path().mix.pan, 0.0);
+    app.set_path_pan(0, 9.0);
+    assert_eq!(app.path().mix.pan, 1.0);
+    app.set_path_pan(7, 0.5);
 }

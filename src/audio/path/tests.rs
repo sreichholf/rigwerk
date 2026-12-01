@@ -1,4 +1,4 @@
-use super::{PathControls, PathMix, PATH_MATCH_MAX_DB};
+use super::{pan_gains, sanitize_path_pan, PathControls, PathMix, PATH_MATCH_MAX_DB};
 use crate::audio::LockStats;
 
 #[test]
@@ -345,4 +345,35 @@ fn a_refresh_shares_the_controls_of_the_effects_that_did_not_change() {
     assert_eq!(control_value(&after[1], FAKE_MODE), 1.0);
     assert_eq!(control_value(&dragged[1], FAKE_MODE), 0.0);
     path.edit_chain(|chain| chain.restore(Vec::new()));
+}
+
+#[test]
+fn a_pan_is_clamped_and_a_nan_is_centre() {
+    assert_eq!(sanitize_path_pan(f32::NAN), 0.0);
+    assert_eq!(sanitize_path_pan(3.0), 1.0);
+    assert_eq!(sanitize_path_pan(-3.0), -1.0);
+    let mix = PathMix {
+        pan: f32::NAN,
+        ..PathMix::default()
+    };
+    assert_eq!(mix.sanitized().pan, 0.0);
+    let control = PathControls::new(48_000);
+    control.set_pan(-7.0);
+    assert_eq!(control.pan(), -1.0);
+    assert_eq!(control.mix().pan, -1.0);
+}
+
+#[test]
+fn the_pan_law_keeps_a_mono_paths_power() {
+    assert_eq!(pan_gains(0.0), [1.0, 1.0], "centre is exact unity");
+    for step in -10..=10 {
+        let [left, right] = pan_gains(step as f32 / 10.0);
+        assert!((left * left + right * right - 2.0).abs() < 1e-5, "{step}");
+    }
+    let [left, right] = pan_gains(-1.0);
+    assert!((left - std::f32::consts::SQRT_2).abs() < 1e-6 && right < 1e-6);
+    let [left, right] = pan_gains(1.0);
+    assert!(left < 1e-6 && (right - std::f32::consts::SQRT_2).abs() < 1e-6);
+    let [left, right] = pan_gains(0.8);
+    assert!(right > left, "positive is right");
 }

@@ -280,6 +280,7 @@ impl Preferences {
             chain_bypass: false,
             level_db: 0.0,
             match_db: 0.0,
+            pan: 0.0,
             mute: false,
             solo: false,
             feed: crate::audio::PathFeed::Input,

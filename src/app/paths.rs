@@ -828,6 +828,15 @@ impl RigWerkApp {
         }
     }
 
+    /// Path `slot`'s pan; the mixer ramps it in.  The mixer strip is
+    /// what will call it.
+    #[cfg(test)]
+    pub(crate) fn set_path_pan(&mut self, slot: usize, pan: f32) {
+        if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
+            path.mix.pan = crate::audio::sanitize_path_pan(pan);
+        }
+    }
+
     pub(crate) fn set_path_level(&mut self, slot: usize, level_db: f32) {
         if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
             path.mix.level_db = sanitize_path_level(level_db);

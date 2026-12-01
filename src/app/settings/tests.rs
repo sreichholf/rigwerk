@@ -7,7 +7,8 @@ use crate::app::Page;
 use crate::audio::{
     ChannelMap, EqSettings, GateKey, GateSettings, GateSlot, LegacyNamSettings, MixSide,
     NamPosition, OutputDeviceSettings, PluginFormat, PluginPref, UnusedChannels, WasapiOutputMode,
-    MAX_EXTRA_OUTPUTS, MAX_NAM_BLOCKS, MAX_OUTPUT_CHANNELS, VIRTUAL_OUTPUT_ID, VIRTUAL_OUTPUT_NAME,
+    MAX_EXTRA_OUTPUTS, MAX_NAM_BLOCKS, MAX_OUTPUT_CHANNELS, MAX_PATHS, VIRTUAL_OUTPUT_ID,
+    VIRTUAL_OUTPUT_NAME,
 };
 
 const BACKUP: &str = PREFERENCES_BACKUP_KEY;
@@ -749,9 +750,10 @@ fn an_unreadable_routing_row_keeps_its_position_silent() {
     live[1] = true;
     let mut gains = [0.0; crate::audio::MAX_PATHS];
     gains[1] = 1.0;
-    let silent = preferences
-        .clock_output
-        .settled_sum(live, gains, 2, 1.0, 1.0);
+    let silent =
+        preferences
+            .clock_output
+            .settled_sum(live, gains, [[1.0; 2]; MAX_PATHS], 2, 1.0, 1.0);
     assert!(
         silent.iter().all(|&sample| sample == 0.0),
         "a replaced row must be silent, not mono-copied: {silent:?}"
@@ -760,7 +762,7 @@ fn an_unreadable_routing_row_keeps_its_position_silent() {
     // copy, so the silence above comes from the floor, not the empty map.
     let mut heard = preferences.clock_output;
     heard.path_map[1] = crate::audio::PathMapSettings::unrouted();
-    let played = heard.settled_sum(live, gains, 2, 1.0, 1.0);
+    let played = heard.settled_sum(live, gains, [[1.0; 2]; MAX_PATHS], 2, 1.0, 1.0);
     assert!(
         played.iter().any(|&sample| sample != 0.0),
         "an unrouted 0 dB row is the mono copy: {played:?}"
@@ -2359,6 +2361,7 @@ fn golden_path(name: &str) -> PathPref {
         cab: crate::audio::CabSettings::default(),
         level_db: -4.0,
         match_db: 0.0,
+        pan: 0.0,
         mute: true,
         solo: !is_return,
     }
@@ -2681,4 +2684,33 @@ fn a_session_from_before_paths_keeps_the_current_pitch() {
     old.paths.clear();
     old.migrate_paths(&current);
     assert_eq!(old.paths[0].pitch, shifted());
+}
+
+#[test]
+fn a_pan_round_trips_and_a_centred_one_is_not_written() {
+    let path = PathPref {
+        pan: 0.8,
+        ..PathPref::default()
+    };
+    let mut session = session("Wide");
+    session.paths = vec![path.clone()];
+    let preferences = Preferences {
+        paths: vec![path],
+        sessions: vec![session],
+        ..Preferences::default()
+    };
+    let loaded = load_preferences(Some(&stored(&preferences)), BACKUP);
+    assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
+    let back = loaded.preferences.expect("readable");
+    assert_eq!(back.paths[0].pan, 0.8);
+    assert_eq!(back.sessions[0].paths[0].pan, 0.8);
+    assert_eq!(back.paths[0].mix().pan, 0.8);
+    let saved = ron::to_string(&PathPref::default()).expect("save");
+    assert!(!saved.contains("pan:"), "{saved}");
+    let raw = r#"(paths:[(name:"A",pan:NaN),(name:"B",pan:-4.0),(name:"C")])"#;
+    let preferences = load_preferences(Some(raw), BACKUP)
+        .preferences
+        .expect("readable");
+    let pans: Vec<f32> = preferences.paths.iter().map(|path| path.pan).collect();
+    assert_eq!(pans, [0.0, -1.0, 0.0]);
 }

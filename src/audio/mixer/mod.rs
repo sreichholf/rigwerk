@@ -447,9 +447,9 @@ impl OutputMixer {
                     continue;
                 }
                 let path = &paths[sender];
-                let gain = path.gains[index];
+                let [gain_l, gain_r] = path.gains[index];
                 let [left, right, _, _] = path.block[index];
-                send_lines[sender].push([left * gain, right * gain]);
+                send_lines[sender].push([left * gain_l, right * gain_r]);
             }
             for ret in live.iter() {
                 if !paths[ret].is_return {
@@ -582,11 +582,12 @@ impl OutputMixer {
                 let path = &mut self.paths[slot];
                 let mut out = path.block[index];
                 // Unity copies.
-                let path_gain = path.gains[index];
-                if path_gain != 1.0 {
-                    for value in out.iter_mut() {
-                        *value *= path_gain;
-                    }
+                let [gain_l, gain_r] = path.gains[index];
+                if gain_l != 1.0 || gain_r != 1.0 {
+                    out[0] *= gain_l;
+                    out[1] *= gain_r;
+                    out[2] *= gain_l;
+                    out[3] *= gain_r;
                 }
                 for value in out.iter_mut() {
                     *value *= gain;
