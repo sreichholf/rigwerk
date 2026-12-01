@@ -32,8 +32,9 @@ and the double-click that opens an editor stay. Pitch keeps *On* /
 
 Stage order is `chain_stages`. Split that list:
 
-- **Front**, pinned on the upper tier: *Pitch* (absent on a return),
-  *Pre EQ*, and *Gate* when its slot is before the effects.
+- **Front**, pinned on the upper tier: *Double* and *Pitch* (both
+  absent on a return), *Pre EQ*, and *Gate* when its slot is before
+  the effects.
 - **Middle**, the part that can drop to the lower tier: every NAM block
   in order (an empty stack is still the one *NAM* row), then the
   effects, then *+ Add effect*. Pre and post NAM stay in this group, in

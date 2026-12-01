@@ -912,6 +912,24 @@ fn a_short_vertical_run_takes_the_next_lane() {
     }
 }
 
+#[test]
+fn double_stays_on_the_upper_tier_ahead_of_pitch() {
+    use crate::app::chain::ChainStage;
+    let groups = super::split_stages(&[
+        ChainStage::Double,
+        ChainStage::Pitch,
+        ChainStage::PreEq,
+        ChainStage::Nam(0),
+        ChainStage::Cab,
+    ]);
+    assert_eq!(
+        groups.front,
+        vec![ChainStage::Double, ChainStage::Pitch, ChainStage::PreEq]
+    );
+    assert_eq!(groups.middle, vec![ChainStage::Nam(0)]);
+    assert_eq!(groups.back, vec![ChainStage::Cab]);
+}
+
 fn one_row(width: f32, collapsed: bool) -> (Input, Board) {
     fixture(vec![path(
         long_chain(),

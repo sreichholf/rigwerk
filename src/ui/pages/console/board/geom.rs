@@ -189,7 +189,8 @@ fn split_stages(stages: &[ChainStage]) -> Groups {
     let mut seen_middle = false;
     for stage in stages {
         match stage {
-            ChainStage::Pitch | ChainStage::PreEq => front.push(*stage),
+            // Double sits ahead of Pitch. A return's list has neither.
+            ChainStage::Double | ChainStage::Pitch | ChainStage::PreEq => front.push(*stage),
             ChainStage::Gate if !seen_middle => front.push(*stage),
             ChainStage::Nam(_) | ChainStage::Effect(_) => {
                 seen_middle = true;
