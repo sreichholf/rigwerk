@@ -747,9 +747,7 @@ impl RigWerkApp {
     /// A copy of input path `source` that plays as its double: the Double
     /// stage on at its defaults, unmuted, and the two panned apart.  A
     /// centred source goes left and the copy right; a panned one keeps its
-    /// pan and the copy takes the mirror.  The console's menu is what will
-    /// call it.
-    #[cfg(test)]
+    /// pan and the copy takes the mirror.
     pub(crate) fn duplicate_as_double(&mut self, source: usize) -> Option<usize> {
         /// Wide, but not hard-panned: each side still reaches the other.
         const SPREAD: f32 = 0.8;
@@ -785,6 +783,20 @@ impl RigWerkApp {
             LogTone::Teal,
         );
         Some(slot)
+    }
+
+    /// Why path `slot` cannot be duplicated as a double, if it cannot.
+    pub(crate) fn double_blocker(&self, slot: usize) -> Option<&'static str> {
+        if self
+            .paths
+            .get(slot)
+            .and_then(Option::as_ref)
+            .is_some_and(|path| path.mix.is_return())
+        {
+            Some("A return has no Double stage.")
+        } else {
+            self.add_path_blocker()
+        }
     }
 
     fn path_names(&self, first: usize, second: usize) -> (String, String) {

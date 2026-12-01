@@ -324,10 +324,13 @@ impl RigWerkApp {
     fn add_path_column(&mut self, ui: &mut egui::Ui, rect: Rect) {
         let blocked = self.add_path_blocker().map(console_reason);
         let response = add_column(ui, rect, blocked, "Add path");
-        let names: Vec<(usize, String)> = self
+        let names: Vec<(usize, String, bool)> = self
             .path_slots()
             .into_iter()
-            .filter_map(|slot| Some((slot, self.paths[slot].as_ref()?.name.clone())))
+            .filter_map(|slot| {
+                let path = self.paths[slot].as_ref()?;
+                Some((slot, path.name.clone(), path.mix.is_return()))
+            })
             .collect();
         popover(ui, &response, |ui| {
             if menu_entry(ui, "Empty path") {
@@ -339,9 +342,18 @@ impl RigWerkApp {
                 ui.close();
             }
             ui.menu_button("Duplicate ▸", |ui| {
-                for (slot, name) in &names {
+                for (slot, name, _) in &names {
                     if menu_entry(ui, name) {
                         let _ = self.duplicate_path(*slot);
+                        ui.close();
+                    }
+                }
+            });
+            ui.menu_button("Duplicate as double ▸", |ui| {
+                // A return has no Double stage.
+                for (slot, name, _) in names.iter().filter(|(_, _, ret)| !ret) {
+                    if menu_entry(ui, name) {
+                        let _ = self.duplicate_as_double(*slot);
                         ui.close();
                     }
                 }
@@ -451,6 +463,11 @@ fn add_column(ui: &mut egui::Ui, rect: Rect, blocked: Option<&str>, name: &str) 
 }
 
 pub(crate) fn menu_entry(ui: &mut egui::Ui, label: &str) -> bool {
+    menu_item(ui, label).clicked()
+}
+
+/// [`menu_entry`] with its response, for a hover text.
+fn menu_item(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let colours = palette(ui.ctx());
     ui.add(
         egui::Button::new(
@@ -460,7 +477,6 @@ pub(crate) fn menu_entry(ui: &mut egui::Ui, label: &str) -> bool {
         )
         .frame(false),
     )
-    .clicked()
 }
 
 fn strip_parts(

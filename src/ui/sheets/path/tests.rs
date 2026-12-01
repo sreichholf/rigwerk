@@ -100,6 +100,25 @@ fn a_send_at_the_bottom_reads_off() {
 }
 
 #[test]
+fn duplicate_as_double_is_offered_on_an_input_path_only() {
+    use crate::app::blank_app;
+    use crate::app::screen::Sheet;
+    use crate::audio::PathFeed;
+    use crate::ui::widgets::{accesskit_frame, node_named};
+
+    let mut app = blank_app();
+    app.open_sheet(Sheet::Path { path: 0 });
+    let tree = accesskit_frame(|ui| app.sheet_body(ui, 600.0));
+    assert!(!node_named(&tree, "Duplicate as double").is_disabled());
+    assert!(!node_named(&tree, "Duplicate (muted)").is_disabled());
+
+    app.path_mut().mix.feed = PathFeed::Sends;
+    let tree = accesskit_frame(|ui| app.sheet_body(ui, 600.0));
+    assert!(node_named(&tree, "Duplicate as double").is_disabled());
+    assert!(!node_named(&tree, "Duplicate (muted)").is_disabled());
+}
+
+#[test]
 fn the_path_sheet_pans_the_path() {
     use crate::app::blank_app;
     use crate::app::screen::Sheet;

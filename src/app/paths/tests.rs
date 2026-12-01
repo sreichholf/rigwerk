@@ -959,3 +959,17 @@ fn duplicate_as_double_spreads_a_centred_path_and_mirrors_a_panned_one() {
     assert!(!app.paths[quiet].as_ref().unwrap().mix.solo);
     assert!(!app.engine.shared.path(quiet).mix().solo);
 }
+
+#[test]
+fn a_return_or_a_full_rack_blocks_a_double() {
+    let mut app = blank_app();
+    assert_eq!(app.double_blocker(0), None);
+    let fx = app.add_return().expect("a free slot");
+    assert_eq!(
+        app.double_blocker(fx),
+        Some("A return has no Double stage.")
+    );
+    while app.add_path().is_some() {}
+    assert_eq!(app.double_blocker(0), app.add_path_blocker());
+    assert!(app.double_blocker(0).is_some());
+}

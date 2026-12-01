@@ -1,12 +1,13 @@
 use eframe::egui;
 use egui::{CornerRadius, Rect, RichText, Sense, Vec2};
 
-use super::{level_block, menu_entry, strip_parts, trim_line, LevelBlock, StripLayout};
+use super::{level_block, menu_entry, menu_item, strip_parts, trim_line, LevelBlock, StripLayout};
 use crate::app::screen::{format_ms, Sheet};
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
 use crate::audio::{PATH_LEVEL_MAX_DB, PATH_LEVEL_MIN_DB};
 use crate::ui::fonts::Face;
+use crate::ui::sheets::path::DOUBLE_HINT;
 use crate::ui::theme::{font, palette, TypeRole, PATH_COLOUR_NAMES};
 use crate::ui::widgets::{
     chip, fit_text, horizontal_meter, popover, row_info, segmented, FaderRange, OutlineButton,
@@ -221,12 +222,24 @@ impl RigWerkApp {
                 }
             }
         });
-        let can_add = self.add_path_blocker().is_none();
-        if ui
-            .add_enabled_ui(can_add, |ui| menu_entry(ui, "Duplicate (muted)"))
-            .inner
-        {
+        let blocker = self.add_path_blocker();
+        let response = ui
+            .add_enabled_ui(blocker.is_none(), |ui| menu_item(ui, "Duplicate (muted)"))
+            .inner;
+        if let Some(reason) = blocker {
+            response.on_disabled_hover_text(reason);
+        } else if response.clicked() {
             let _ = self.duplicate_path(slot);
+            ui.close();
+        }
+        let blocker = self.double_blocker(slot);
+        let response = ui
+            .add_enabled_ui(blocker.is_none(), |ui| menu_item(ui, "Duplicate as double"))
+            .inner;
+        if let Some(reason) = blocker {
+            response.on_disabled_hover_text(reason);
+        } else if response.on_hover_text(DOUBLE_HINT).clicked() {
+            let _ = self.duplicate_as_double(slot);
             ui.close();
         }
         self.layout_menu(ui);
