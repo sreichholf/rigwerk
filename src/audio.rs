@@ -17,6 +17,7 @@ mod engine;
 mod eq;
 mod extra_output;
 pub(crate) mod nam;
+mod onset;
 #[cfg(target_os = "windows")]
 pub(crate) use extra_output::is_generic_extra_output;
 pub(crate) use extra_output::is_vb_cable_render;

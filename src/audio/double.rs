@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use super::delay::TAP_FADE_SECONDS;
 use super::mixer::ramp::Ramp;
+use super::onset::{Envelope, FAST_SECONDS, HOLDOFF_SECONDS, SLOW_SECONDS};
 
 pub const DOUBLE_MIN_DELAY_MS: f32 = 5.0;
 pub const DOUBLE_MAX_DELAY_MS: f32 = 60.0;
@@ -31,29 +32,12 @@ const DEFAULT_DRIFT_MS: f32 = 2.0;
 /// rate reads no further back than the line holds.
 const LINE_RATE: u32 = 192_000;
 
-/// Fast power envelope, slow one, the jump that counts, about −80 dBFS,
-/// and the hold-off.  A strum from nothing and a pick on a ring both
-/// clear them; a steady tone does not.
-const FAST_SECONDS: f32 = 0.001;
-const SLOW_SECONDS: f32 = 0.020;
-const ONSET_RATIO: f32 = 4.0;
-const ONSET_FLOOR: f32 = 1e-8;
-const HOLDOFF_SECONDS: f32 = 0.030;
-/// Also this far over the loudest of the last [`PEAK_WINDOW`] 1 ms blocks,
-/// skipping the newest [`PEAK_SKIP`].  A low note's own peaks, once a
-/// period (down to about 22 Hz), never count.
-const PEAK_RATIO: f32 = 2.0;
-const PEAK_WINDOW: usize = 45;
-const PEAK_SKIP: usize = 2;
-const PEAK_BLOCKS: usize = 64;
 /// Above a low note's fundamental, so the high band hears a pick the full
 /// band's ratio misses.
 const HIGHPASS_HZ: f32 = 2_000.0;
 /// Onto the new read.  Short enough not to smear the attack, long enough
 /// not to click.
 const CROSSFADE_SECONDS: f32 = 0.004;
-
-const _: () = assert!(PEAK_BLOCKS >= PEAK_WINDOW);
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -424,67 +408,6 @@ impl Doubler {
     #[cfg(test)]
     pub(crate) fn delay_samples(&self) -> f32 {
         self.target
-    }
-}
-
-/// One band of the onset detector: the fast and the slow power envelope,
-/// each 1 ms block's loudest fast envelope (a ring), the running block's
-/// and its position, and the loudest of the window.
-#[derive(Clone, Copy)]
-struct Envelope {
-    fast: f32,
-    slow: f32,
-    peaks: [f32; PEAK_BLOCKS],
-    block: f32,
-    pos: usize,
-    count: usize,
-    held: f32,
-}
-
-impl Default for Envelope {
-    fn default() -> Self {
-        Self {
-            fast: 0.0,
-            slow: 0.0,
-            peaks: [0.0; PEAK_BLOCKS],
-            block: 0.0,
-            pos: 0,
-            count: 0,
-            held: 0.0,
-        }
-    }
-}
-
-impl Envelope {
-    /// One sample's power `p`; `len` samples make a block.
-    #[inline]
-    fn feed(&mut self, p: f32, fast: f32, slow: f32, len: usize) {
-        self.fast += (p - self.fast) * fast;
-        self.slow += (p - self.slow) * slow;
-        self.block = self.block.max(self.fast);
-        self.pos += 1;
-        if self.pos >= len {
-            self.push();
-        }
-    }
-
-    /// Closes a block and takes the window's loudest, the newest
-    /// [`PEAK_SKIP`] blocks left out.
-    fn push(&mut self) {
-        self.peaks[self.count % PEAK_BLOCKS] = self.block;
-        self.count += 1;
-        self.block = 0.0;
-        self.pos = 0;
-        let from = self.count.saturating_sub(PEAK_WINDOW);
-        let to = self.count.saturating_sub(PEAK_SKIP);
-        self.held = (from..to)
-            .map(|i| self.peaks[i % PEAK_BLOCKS])
-            .fold(0.0, f32::max);
-    }
-
-    #[inline]
-    fn onset(&self) -> bool {
-        self.fast > ONSET_RATIO * self.slow + ONSET_FLOOR && self.fast > PEAK_RATIO * self.held
     }
 }
 
