@@ -18,9 +18,11 @@ use ::vst3::Steinberg::{
 };
 use ::vst3::{Class, ComPtr, ComRef, ComWrapper};
 
-use super::Vst3Controller;
+use super::{layout_for_test, Vst3Controller};
 use crate::audio::plugins::{LoadedPlugin, PluginHandle, PluginPref, PluginShared, Restore, Saved};
-use crate::audio::vst3::{IO_CHANGED, LATENCY_CHANGED, PARAM_VALUES_CHANGED, RELOAD_COMPONENT};
+use crate::audio::vst3::{
+    Vst3Editor, IO_CHANGED, LATENCY_CHANGED, PARAM_VALUES_CHANGED, RELOAD_COMPONENT,
+};
 
 /// The stand-in's one control, a gain with default 0.5.
 const GAIN: u32 = 5;
@@ -654,7 +656,7 @@ fn an_open_editor_keeps_the_plugin_active_until_its_view_is_removed() {
     // The editor window: its view, attached, and its handle, dropped after
     // the view (as `PluginGuiWindow` declares them).
     let handle = plugin.handle().clone();
-    let mut editor = handle.open_vst3_editor().expect("an editor");
+    let mut editor = Vst3Editor::open(&handle).expect("an editor");
     editor
         .attach(crate::audio::clap::ParentWindow::X11(1))
         .expect("attached");
@@ -766,7 +768,7 @@ fn a_bus_change_reloads_the_plugin_with_the_new_buses_and_its_values() {
     path.set_plugin_parameter(0, GAIN, 0.3).expect("set Gain");
     run_path(&path, 2);
     let old = path.plugin_handle(0).expect("loaded");
-    let stereo = old.vst3_layout_for_test().expect("a VST3 effect");
+    let stereo = layout_for_test(&old).expect("a VST3 effect");
     assert_eq!(stereo.outputs, vec![2]);
 
     // The plugin goes mono and says so.
@@ -777,7 +779,7 @@ fn a_bus_change_reloads_the_plugin_with_the_new_buses_and_its_values() {
     assert_eq!(reloads.loads.get(), 2, "reloaded once");
     let new = path.plugin_handle(0).expect("reloaded");
     assert_ne!(new.instance_id(), old.instance_id());
-    assert_eq!(new.vst3_layout_for_test().expect("VST3").outputs, vec![1]);
+    assert_eq!(layout_for_test(&new).expect("VST3").outputs, vec![1]);
     assert_eq!(new.failure(), None);
     let view = view_of(&path);
     assert_eq!(view.instance, Some(new.instance_id()));

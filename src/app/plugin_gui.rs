@@ -257,7 +257,7 @@ impl Vst3GuiWindow {
     const API: WindowApi = WindowApi::X11;
 
     fn open(handle: &PluginHandle, title: &str, app_scale: f64) -> Result<Self, String> {
-        let mut editor = handle.open_vst3_editor()?;
+        let mut editor = Vst3Editor::open(handle)?;
         let size = editor.size().unwrap_or((640, 480));
         let frame = create_frame(Self::API, title, size)?;
         let scale = frame.own_scale().unwrap_or(app_scale);

@@ -5,9 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use super::super::vst3::Vst3Controller;
 use super::link::{ParamIds, ParamOut, PluginShared, ProcessFailure};
-use super::load::{apply_parameter_changes, captured_state, Capture, ParamChange};
+use super::load::{captured_state, Capture};
 use super::pause::{drive_pause, PauseStep};
 use super::pref::{PluginParamPref, PluginParamView};
 use super::state::StateSave;
@@ -148,63 +147,6 @@ pub(crate) fn drive_pause_or_fail(io: &mut HostIo<'_>, stop: impl FnOnce()) -> P
         io.shared.fail(ProcessFailure::PauseStranded);
     }
     step
-}
-
-/// View-only: saved values keep what the user set.  Returns the pairs it
-/// set, so an echo through `performEdit` (a controller whose
-/// `setParamNormalized` edits) is not taken for the user's.
-pub(crate) fn drain_vst3_reported(
-    controller: &Vst3Controller,
-    from_audio: &mut ParamReceiver,
-    ids: &ParamIds,
-    views: &mut [PluginParamView],
-) -> Vec<(u32, f64)> {
-    let mut reported = Vec::new();
-    from_audio.drain(|index, value, _| reported.push((index, value)));
-    let mut set = Vec::new();
-    for (index, value) in reported {
-        let Some(id) = ids.id(index) else {
-            continue;
-        };
-        if controller.value(id) == Some(value) {
-            continue;
-        }
-        controller.set(id, value);
-        set.push((id, value));
-        if let Some(view) = views.iter_mut().find(|view| view.id == id) {
-            view.value = value;
-            if let Some(display) = controller.format(id, value) {
-                view.display = display;
-            }
-        }
-    }
-    set
-}
-
-/// An edit is the user's setting.  Notes the ids as not yet delivered
-/// to the processor.
-pub(crate) fn apply_vst3_edits(
-    controller: &Vst3Controller,
-    edits: &[(u32, f64)],
-    views: &mut [PluginParamView],
-    saved: &mut Vec<PluginParamPref>,
-    undelivered: &mut Undelivered,
-    pushed: u64,
-) -> bool {
-    if edits.is_empty() {
-        return false;
-    }
-    let changes: Vec<ParamChange> = edits
-        .iter()
-        .map(|&(id, value)| ParamChange {
-            id,
-            value,
-            display: controller.format(id, value),
-        })
-        .collect();
-    apply_parameter_changes(views, saved, &changes);
-    undelivered.note(edits.iter().map(|&(id, _)| id), pushed);
-    true
 }
 
 /// Ids in `undelivered` were still queued, so the blob may not hold them.

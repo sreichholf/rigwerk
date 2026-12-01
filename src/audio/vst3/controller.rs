@@ -21,12 +21,14 @@ use ::vst3::Steinberg::{kNotImplemented, kResultOk, IBStream, IPlugView, IPlugin
 use ::vst3::{ComPtr, ComWrapper};
 
 use crate::audio::plugins::host::{
-    apply_vst3_edits, drain_vst3_reported, drive_pause_or_fail, finish_capture, resume_or_log,
-    HostIo, PluginHostUi,
+    drive_pause_or_fail, finish_capture, resume_or_log, HostIo, PluginHostUi, Undelivered,
 };
+#[cfg(test)]
+use crate::audio::plugins::PluginHandle;
 use crate::audio::plugins::{
-    merge_synced_params, param_transfer, Capture, ParamIds, ParamOut, ParamReceiver, PauseStep,
-    PluginParamView, PluginShared, ProcessFailure, Restore, StateSave, MAX_BLOCK,
+    apply_parameter_changes, merge_synced_params, param_transfer, Capture, ParamChange, ParamIds,
+    ParamOut, ParamReceiver, PauseStep, PluginParamPref, PluginParamView, PluginShared,
+    ProcessFailure, Restore, StateSave, MAX_BLOCK,
 };
 
 use super::connection::Connection;
@@ -736,6 +738,72 @@ impl Vst3Controller {
             self.active = false;
         }
     }
+
+    /// View-only: saved values keep what the user set.  Returns the pairs it
+    /// set, so an echo through `performEdit` (a controller whose
+    /// `setParamNormalized` edits) is not taken for the user's.
+    fn drain_reported(
+        &self,
+        from_audio: &mut ParamReceiver,
+        ids: &ParamIds,
+        views: &mut [PluginParamView],
+    ) -> Vec<(u32, f64)> {
+        let mut reported = Vec::new();
+        from_audio.drain(|index, value, _| reported.push((index, value)));
+        let mut set = Vec::new();
+        for (index, value) in reported {
+            let Some(id) = ids.id(index) else {
+                continue;
+            };
+            if self.value(id) == Some(value) {
+                continue;
+            }
+            self.set(id, value);
+            set.push((id, value));
+            if let Some(view) = views.iter_mut().find(|view| view.id == id) {
+                view.value = value;
+                if let Some(display) = self.format(id, value) {
+                    view.display = display;
+                }
+            }
+        }
+        set
+    }
+
+    /// An edit is the user's setting.  Notes the ids as not yet delivered
+    /// to the processor.
+    fn apply_edits(
+        &self,
+        edits: &[(u32, f64)],
+        views: &mut [PluginParamView],
+        saved: &mut Vec<PluginParamPref>,
+        undelivered: &mut Undelivered,
+        pushed: u64,
+    ) -> bool {
+        if edits.is_empty() {
+            return false;
+        }
+        let changes: Vec<ParamChange> = edits
+            .iter()
+            .map(|&(id, value)| ParamChange {
+                id,
+                value,
+                display: self.format(id, value),
+            })
+            .collect();
+        apply_parameter_changes(views, saved, &changes);
+        undelivered.note(edits.iter().map(|&(id, _)| id), pushed);
+        true
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn layout_for_test(handle: &PluginHandle) -> Option<BusLayout> {
+    handle.with_host_mut(|host| {
+        host.as_any_mut()
+            .downcast_mut::<Vst3Controller>()
+            .map(|controller| controller.layout().clone())
+    })
 }
 
 impl PluginHostUi for Vst3Controller {
@@ -765,7 +833,7 @@ impl PluginHostUi for Vst3Controller {
     }
 
     fn sync_parameters(&mut self, io: &mut HostIo<'_>) -> Option<Vec<PluginParamView>> {
-        drain_vst3_reported(self, io.from_audio, io.ids, io.views);
+        self.drain_reported(io.from_audio, io.ids, io.views);
         io.out.take_edits(io.edits);
         io.undelivered
             .note(io.edits.iter().map(|&(id, _)| id), io.out.pushed());
@@ -787,7 +855,7 @@ impl PluginHostUi for Vst3Controller {
         // Edits since the last frame are saved values too.
         io.out.take_edits(io.edits);
         let pushed = io.out.pushed();
-        apply_vst3_edits(self, io.edits, io.views, io.saved, io.undelivered, pushed);
+        self.apply_edits(io.edits, io.views, io.saved, io.undelivered, pushed);
         io.undelivered.settle(io.out.applied());
         match self.save_state() {
             Ok(bytes) => finish_capture(io, StateSave::Saved(bytes), self.state_holds_params()),
@@ -799,12 +867,11 @@ impl PluginHostUi for Vst3Controller {
     }
 
     fn service(&mut self, io: &mut HostIo<'_>) -> bool {
-        let reported = drain_vst3_reported(self, io.from_audio, io.ids, io.views);
+        let reported = self.drain_reported(io.from_audio, io.ids, io.views);
         let mut changed = !reported.is_empty();
         io.out.take_edits(io.edits);
         io.edits.retain(|edit| !reported.contains(edit));
-        changed |= apply_vst3_edits(
-            self,
+        changed |= self.apply_edits(
             io.edits,
             io.views,
             io.saved,

@@ -24,8 +24,6 @@ mod stream;
 
 pub(crate) use controller::{Vst3Controller, Vst3Loaded};
 pub(crate) use editor::Vst3Editor;
-#[cfg(test)]
-pub(crate) use processor::BusLayout;
 pub(crate) use processor::Vst3Processor;
 #[cfg(test)]
 pub(crate) use scan::tests::TestBundles;
