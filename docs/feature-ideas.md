@@ -29,16 +29,23 @@ two-channel file.
 
 ## A doubler
 
-A second guitar from one take: a copy a few to a few tens of ms late,
-with the delay and the pitch drifting slowly and independently, panned
-against the original.  Two or three voices, each with its own small
-offset, sound like separate takes instead of a chorus.  It adds no
-latency: the copies are only ever late.
+A second guitar from one take: a path that plays the input a few to a few
+tens of ms late, with the delay drifting slowly, mapped to the other side
+from the original.  The moving delay is also the pitch drift, as tape ADT
+did, so the pitch shifter and its chord artifacts stay out of it.
 
-It needs a stage after the cab, which does not exist: plugins run between
-NAM Pre and NAM Post, and a NAM Post block sends `(L + R) / 2` to both
-channels, so a doubler plugin ahead of one is summed back to mono.  After
-the cab it gives a mono NAM path a real stereo image.
+- A *Double* stage at the very front of a path.  Its delay is an offset
+  on top of path alignment: counted as latency, alignment would delay
+  every other path to match and cancel it.
+- *Duplicate as double*: copies a path's chain and mirrors its channel
+  map, so the copy only needs a different capture, gain or EQ.
+
+A path, not a stage inside one, because what makes a double worth having
+is a different chain.  With the same chain it is no better than a delay
+after the cab: a NAM capture is time-invariant, so a fixed delay before
+it equals the same delay after it.  The cost is a second chain and one of
+the four paths.  Neither copies what makes a real double: each note
+starting and landing a little differently.
 
 ## Correction and delay per output
 
