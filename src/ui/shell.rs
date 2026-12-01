@@ -13,7 +13,7 @@ use crate::app::{Page, RigWerkApp};
 use crate::audio::EngineState;
 use crate::ui::brand;
 use crate::ui::theme::{font, palette, Face, TypeRole};
-use crate::ui::widgets::engine_state_label;
+use crate::ui::widgets::{engine_state_label, segmented};
 
 const DRAWER_W: f32 = 460.0;
 /// How far the sheet's resize handle reaches, above the edge and inside.
@@ -57,6 +57,12 @@ impl RigWerkApp {
             self.latency_readout(ui);
             self.record_control(ui);
             self.metronome_control(ui);
+            if self.page == Page::Console {
+                let mut which = usize::from(self.chrome.board);
+                if segmented(ui, &mut which, &["Mixer", "Board"]).changed() {
+                    self.chrome.board = which == 1;
+                }
+            }
             self.screen_button(ui, "Tuner", self.page == Page::Tuner, Page::Tuner);
             let on_setup = self.page == Page::Setup;
             let setup = bar_button(ui.ctx(), "Setup", on_setup);

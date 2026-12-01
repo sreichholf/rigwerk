@@ -2,6 +2,7 @@
 //! method.
 
 mod add_output;
+mod board;
 mod chain;
 mod density;
 mod input;
@@ -101,6 +102,10 @@ fn strips_width(count: usize, width: f32) -> f32 {
 
 impl RigWerkApp {
     pub(crate) fn console_page(&mut self, ui: &mut egui::Ui) {
+        if self.chrome.board {
+            self.board_page(ui);
+            return;
+        }
         self.open_browser_for_screenshot();
         let colours = palette(ui.ctx());
         let full = ui.available_rect_before_wrap();

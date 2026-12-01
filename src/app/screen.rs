@@ -180,6 +180,9 @@ pub(crate) struct Chrome {
     pub(crate) reveal_path: Option<usize>,
     /// The open stage should be scrolled into view in its chain.
     pub(crate) follow_stage: bool,
+    /// The console body is the board. The mixer is the default.
+    /// Launch state, not a preference.
+    pub(crate) board: bool,
 }
 
 impl Default for Chrome {
@@ -203,6 +206,7 @@ impl Default for Chrome {
             remove_confirm: None,
             reveal_path: None,
             follow_stage: false,
+            board: false,
         }
     }
 }
@@ -219,6 +223,10 @@ impl Chrome {
         let sheet = std::env::var("RIGWERK_SHEET").unwrap_or_default();
         if page == "diagnostics" || sheet.trim().eq_ignore_ascii_case("diagnostics") {
             chrome.sheet = Some(Sheet::Diagnostics);
+        }
+        // `page_from_key` already opens the console for this key.
+        if page == "board" {
+            chrome.board = true;
         }
         let drawer = std::env::var("RIGWERK_DRAWER").unwrap_or_default();
         if drawer.trim().eq_ignore_ascii_case("issues") {
