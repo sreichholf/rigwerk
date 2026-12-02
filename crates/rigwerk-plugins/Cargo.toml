@@ -1,6 +1,6 @@
 [package]
 name = "rigwerk-plugins"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2021"
 rust-version = "1.95"
 description = "RigWerk's CLAP, LV2 and VST3 hosting and per-path plugin chain"
