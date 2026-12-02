@@ -12,9 +12,10 @@ levels line up across the screen.
 ![The console](screenshots/console.png)
 
 **Title bar.** The session menu, bridge start and stop, the estimated
-latency, Rec, the metronome, Tuner, Setup and Mute. The dot beside the
-bridge reads *Stopped*, *Starting…*, *Running*, *Demo*, *Stopping…* or
-*Error*.
+latency, Rec, the metronome, the *Mixer* / *Board* view switch, Tuner, Setup
+and Mute. The view switch stays on every screen: *Mixer* or *Board* opens
+the console there. The dot beside the bridge reads *Stopped*, *Starting…*,
+*Running*, *Demo*, *Stopping…* or *Error*.
 **Ctrl+Shift+M** mutes the master from any RigWerk window.
 
 **Input.** The device, driver and channel count; In 1 and In 2; monitor;
@@ -294,8 +295,9 @@ output mode changes.
 
 ## Tuner
 
-The tuner is a full screen: *Tuner* in the title bar, or **Ctrl+T**; Esc
-or Ctrl+T goes back. It shows the note very large, its octave, the target
+The tuner is a full screen: *Tuner* in the title bar, or **Ctrl+T**; Esc,
+Ctrl+T or *Mixer* / *Board* goes back. It shows the note very large, its
+octave, the target
 and the heard frequency, a needle over ±50 cents, or a strobe of three
 discs seen from the front. Flat slides the discs left and sharp slides
 them right. With All strings either display is one face per string,
@@ -318,8 +320,8 @@ is open. Without a running bridge the tuner asks you to start it.
 
 ## Setup
 
-Setup is one scrolling screen: **Ctrl+,** or *Setup*. *Done* returns to
-the console.
+Setup is one scrolling screen: **Ctrl+,** or *Setup*. *Done*, *Mixer* or
+*Board* returns to the console.
 
 ![Setup](screenshots/setup.png)
 

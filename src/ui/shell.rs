@@ -57,23 +57,30 @@ impl RigWerkApp {
             self.latency_readout(ui);
             self.record_control(ui);
             self.metronome_control(ui);
-            if self.page == Page::Console {
-                let mut which = usize::from(self.chrome.board);
-                if segmented(ui, &mut which, &["Mixer", "Board"]).changed() {
-                    self.chrome.board = which == 1;
-                }
-            }
-            self.screen_button(ui, "Tuner", self.page == Page::Tuner, Page::Tuner);
-            let on_setup = self.page == Page::Setup;
-            let setup = bar_button(ui.ctx(), "Setup", on_setup);
-            if ui.add(setup).on_hover_text("Setup").clicked() {
-                if on_setup {
+            let mut which = usize::from(self.chrome.board);
+            let view = segmented(ui, &mut which, &["Mixer", "Board"]);
+            // A click on the view that is already chosen still leaves Tuner
+            // or Setup; the switch is the console's navigation option.
+            if view.clicked() || view.changed() {
+                self.chrome.board = which == 1;
+                if self.page == Page::Setup {
                     self.close_setup();
-                } else {
-                    self.open_setup(SetupSection::Devices);
                 }
+                self.page = Page::Console;
             }
-            self.mute_button(ui);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                self.mute_button(ui);
+                let on_setup = self.page == Page::Setup;
+                let setup = bar_button(ui.ctx(), "Setup", on_setup);
+                if ui.add(setup).on_hover_text("Setup").clicked() {
+                    if on_setup {
+                        self.close_setup();
+                    } else {
+                        self.open_setup(SetupSection::Devices);
+                    }
+                }
+                self.screen_button(ui, "Tuner", self.page == Page::Tuner, Page::Tuner);
+            });
         });
     }
 

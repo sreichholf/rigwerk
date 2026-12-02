@@ -4,6 +4,7 @@ use egui::{pos2, vec2, Event, Modifiers, Pos2};
 use crate::app::blank_app;
 use crate::app::issues::StopReason;
 use crate::app::screen::Sheet;
+use crate::app::Page;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
 use rigwerk_audio::CallbackFailure;
 
@@ -21,6 +22,45 @@ fn the_title_bar_names_mute_setup_and_the_tuner_but_no_classic_menu() {
             .all(|(_, node)| node.label() != Some("Classic ▸")),
         "the classic menu is gone"
     );
+}
+
+#[test]
+fn the_view_switch_stays_on_the_title_bar_on_every_screen() {
+    let mut app = blank_app();
+    for page in [Page::Console, Page::Tuner, Page::Setup] {
+        app.page = page;
+        let tree = accesskit_frame(|ui| app.title_bar(ui));
+        let _ = node_named(&tree, "Mixer");
+        let _ = node_named(&tree, "Board");
+    }
+}
+
+#[test]
+fn clicking_a_view_leaves_the_tuner_for_the_console() {
+    let mut app = blank_app();
+    app.page = Page::Tuner;
+    app.chrome.board = true;
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::ui::theme::configure_style(&ctx);
+    // The title bar is laid out at the window minimum, where the right-hand
+    // screen buttons no longer overlap the view switch.
+    let mut input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1040.0, 700.0),
+        )),
+        ..Default::default()
+    };
+    let tree = run_frame(&ctx, input.clone(), |ui| app.title_bar(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = centre(&tree, "Mixer");
+    input.events = vec![Event::PointerMoved(at), button(at, true), button(at, false)];
+    let _ = run_frame(&ctx, input, |ui| app.title_bar(ui));
+    assert_eq!(app.page, Page::Console);
+    assert!(!app.chrome.board);
 }
 
 #[test]
