@@ -49,14 +49,25 @@ enum ChainFit {
 
 /// Chain rows above the effects, not counting the header.  An empty NAM
 /// group is still the one Off row.
-fn rows_above(is_return: bool, gate_pre: bool, pre_nam: usize) -> usize {
-    usize::from(!is_return) * 2 + 1 + usize::from(gate_pre) + pre_nam.max(1)
+fn rows_above(
+    double: bool,
+    pitch: bool,
+    pre_eq: bool,
+    gate_pre: bool,
+    pre_nam: usize,
+    nam_empty: bool,
+) -> usize {
+    usize::from(double)
+        + usize::from(pitch)
+        + usize::from(pre_eq)
+        + usize::from(gate_pre)
+        + if nam_empty { 1 } else { pre_nam }
 }
 
 /// *+ Add effect*, the NAM rows after the effects, *Cab*, *Gate* when it
 /// sits there, and *Post EQ*.
-fn rows_tail(post_nam: usize, gate_post: bool) -> usize {
-    3 + post_nam + usize::from(gate_post)
+fn rows_tail(post_nam: usize, gate_post: bool, cab: bool, post_eq: bool) -> usize {
+    1 + usize::from(cab) + usize::from(gate_post) + usize::from(post_eq) + post_nam
 }
 
 /// Cursor advance of the rows above the effects, including the header and
@@ -133,12 +144,14 @@ impl RigWerkApp {
         // A NAM row shows its capture across the row, like an effect shows
         // its plugin; a block with none reads "Off".  The cabinet row does
         // the same for the impulse response.
-        let Some((mix, nam, cab_shown, cab_mark, cab_failed, cab_reason)) =
+        let Some((mix, nam, nam_empty, cab_shown, cab_mark, cab_failed, cab_reason)) =
             self.paths[slot].as_ref().map(|path| {
+                let nam_empty = path.nam.is_empty();
                 let nam: Vec<NamRow> = path
                     .nam
                     .iter()
                     .enumerate()
+                    .filter(|(_, block)| !self.hide_disabled || block.controls.enabled)
                     .map(|(index, block)| NamRow {
                         index,
                         shown: (!block.name.is_empty()).then(|| block.name.clone()),
@@ -159,6 +172,7 @@ impl RigWerkApp {
                 (
                     path.mix,
                     nam,
+                    nam_empty,
                     cab_shown,
                     cab_mark,
                     path.cab_error.is_some(),
@@ -178,7 +192,14 @@ impl RigWerkApp {
         let double_text = crate::ui::sheets::double::row_mark(mix.double);
         let pitch_text = crate::ui::sheets::pitch::row_mark(mix.pitch);
         let views = self.engine_plugin_views(slot);
-        let count = views.len();
+        let total = views.len();
+        let visible: Vec<usize> = views
+            .iter()
+            .enumerate()
+            .filter(|(_, view)| !self.hide_disabled || !view.bypass)
+            .map(|(index, _)| index)
+            .collect();
+        let count = visible.len();
         let pre: Vec<NamRow> = nam
             .iter()
             .filter(|row| row.position == NamPosition::Pre)
@@ -192,20 +213,37 @@ impl RigWerkApp {
         let overloaded =
             self.issue_state.dsp.severity() == Some(crate::app::issues::IssueSeverity::Error);
         let gap = ui.spacing().item_spacing.y;
+        let double_on = !mix.is_return() && self.stage_visible(slot, ChainStage::Double);
+        let pitch_on = !mix.is_return() && self.stage_visible(slot, ChainStage::Pitch);
+        let pre_eq_on = self.stage_visible(slot, ChainStage::PreEq);
+        let gate_pre = mix.gate.slot == GateSlot::Pre && self.stage_visible(slot, ChainStage::Gate);
+        let cab_on = self.stage_visible(slot, ChainStage::Cab);
+        let gate_post =
+            mix.gate.slot == GateSlot::Post && self.stage_visible(slot, ChainStage::Gate);
+        let post_eq_on = self.stage_visible(slot, ChainStage::PostEq);
         let above = above_advance(
-            rows_above(mix.is_return(), mix.gate.slot == GateSlot::Pre, pre.len()),
+            rows_above(
+                double_on,
+                pitch_on,
+                pre_eq_on,
+                gate_pre,
+                pre.len(),
+                nam_empty,
+            ),
             gap,
         );
-        let tail = tail_advance(rows_tail(post.len(), mix.gate.slot == GateSlot::Post), gap);
+        let tail = tail_advance(rows_tail(post.len(), gate_post, cab_on, post_eq_on), gap);
         let fit = chain_fit(above, tail, gap, height, count);
         let follow = match (self.chrome.follow_stage, open) {
-            (true, Some(Sheet::Effect { path, index })) if path == slot => Some(index),
+            (true, Some(Sheet::Effect { path, index })) if path == slot => {
+                visible.iter().position(|&visible| visible == index)
+            }
             _ => None,
         };
 
         let mut lay = |ui: &mut egui::Ui, effects: EffectRows| {
             let start = ui.cursor().top();
-            if !mix.is_return() {
+            if double_on {
                 self.builtin_row(
                     ui,
                     slot,
@@ -218,6 +256,8 @@ impl RigWerkApp {
                     show_curve,
                     rate,
                 );
+            }
+            if pitch_on {
                 self.builtin_row(
                     ui,
                     slot,
@@ -231,19 +271,21 @@ impl RigWerkApp {
                     rate,
                 );
             }
-            self.builtin_row(
-                ui,
-                slot,
-                ChainStage::PreEq,
-                "Pre EQ",
-                None,
-                ChainMark::Eq(&mix.eqs[0]),
-                false,
-                None,
-                show_curve,
-                rate,
-            );
-            if mix.gate.slot == GateSlot::Pre {
+            if pre_eq_on {
+                self.builtin_row(
+                    ui,
+                    slot,
+                    ChainStage::PreEq,
+                    "Pre EQ",
+                    None,
+                    ChainMark::Eq(&mix.eqs[0]),
+                    false,
+                    None,
+                    show_curve,
+                    rate,
+                );
+            }
+            if gate_pre {
                 self.builtin_row(
                     ui,
                     slot,
@@ -257,7 +299,7 @@ impl RigWerkApp {
                     rate,
                 );
             }
-            if pre.is_empty() {
+            if nam_empty {
                 // The stack's way in: the row opens the sheet's add view.
                 self.builtin_row(
                     ui,
@@ -294,24 +336,26 @@ impl RigWerkApp {
 
             self.effect_rows(ui, slot, effects, show_curve, rate, open);
 
-            let add = add_effect_row(ui, count < MAX_EFFECTS);
+            let add = add_effect_row(ui, total < MAX_EFFECTS);
             if add.clicked() {
-                self.open_effect_browser(slot, count);
+                self.open_effect_browser(slot, total);
             }
             self.nam_rows(ui, slot, &post, show_curve, rate, open, overloaded);
-            self.builtin_row(
-                ui,
-                slot,
-                ChainStage::Cab,
-                "Cab",
-                cab_shown.as_deref(),
-                ChainMark::Label(cab_mark),
-                cab_failed,
-                cab_reason.as_deref(),
-                show_curve,
-                rate,
-            );
-            if mix.gate.slot == GateSlot::Post {
+            if cab_on {
+                self.builtin_row(
+                    ui,
+                    slot,
+                    ChainStage::Cab,
+                    "Cab",
+                    cab_shown.as_deref(),
+                    ChainMark::Label(cab_mark),
+                    cab_failed,
+                    cab_reason.as_deref(),
+                    show_curve,
+                    rate,
+                );
+            }
+            if gate_post {
                 self.builtin_row(
                     ui,
                     slot,
@@ -325,18 +369,20 @@ impl RigWerkApp {
                     rate,
                 );
             }
-            self.builtin_row(
-                ui,
-                slot,
-                ChainStage::PostEq,
-                "Post EQ",
-                None,
-                ChainMark::Eq(&mix.eqs[1]),
-                false,
-                None,
-                show_curve,
-                rate,
-            );
+            if post_eq_on {
+                self.builtin_row(
+                    ui,
+                    slot,
+                    ChainStage::PostEq,
+                    "Post EQ",
+                    None,
+                    ChainMark::Eq(&mix.eqs[1]),
+                    false,
+                    None,
+                    show_curve,
+                    rate,
+                );
+            }
             if matches!(effects, EffectRows::Scroll(_)) {
                 let end = ui.cursor().top() - start;
                 debug_assert!(end <= height + 0.5, "chain used {end}, height {height}");
@@ -356,9 +402,9 @@ impl RigWerkApp {
                     .max_height(viewport)
                     .min_scrolled_height(0.0)
                     .auto_shrink([false, true]);
-                if let Some(index) = follow {
+                if let Some(ordinal) = follow {
                     let offset: f32 = ui.data(|data| data.get_temp(offset_id)).unwrap_or(0.0);
-                    let top = above + index as f32 * (CHAIN_ROW_H + gap);
+                    let top = above + ordinal as f32 * (CHAIN_ROW_H + gap);
                     scroll = scroll.vertical_scroll_offset(offset_to_show(
                         top,
                         top + CHAIN_ROW_H,
@@ -514,16 +560,23 @@ impl RigWerkApp {
         open: Option<Sheet>,
     ) {
         let views = self.engine_plugin_views(slot);
-        if views.is_empty() {
+        let visible: Vec<usize> = views
+            .iter()
+            .enumerate()
+            .filter(|(_, view)| !self.hide_disabled || !view.bypass)
+            .map(|(index, _)| index)
+            .collect();
+        let count = visible.len();
+        if count == 0 {
             return;
         }
         let colours = palette(ui.ctx());
-        let count = views.len();
         let mut events = Vec::new();
         let mut moved = None;
         {
             let mut paint = |ui: &mut egui::Ui| {
-                for (index, view) in views.iter().enumerate() {
+                for &index in &visible {
+                    let view = &views[index];
                     let latency = if view.latency == 0 {
                         String::new()
                     } else {
@@ -598,13 +651,17 @@ impl RigWerkApp {
                 if self.chrome.follow_stage {
                     if let Some(Sheet::Effect { path, index }) = open {
                         if path == slot {
-                            let top = index as f32 * ROW_PITCH;
-                            scroll = scroll.vertical_scroll_offset(offset_to_show(
-                                top,
-                                top + CHAIN_ROW_H,
-                                offset,
-                                viewport,
-                            ));
+                            if let Some(ordinal) =
+                                visible.iter().position(|&visible| visible == index)
+                            {
+                                let top = ordinal as f32 * ROW_PITCH;
+                                scroll = scroll.vertical_scroll_offset(offset_to_show(
+                                    top,
+                                    top + CHAIN_ROW_H,
+                                    offset,
+                                    viewport,
+                                ));
+                            }
                         }
                     }
                 }

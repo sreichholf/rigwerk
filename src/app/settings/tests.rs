@@ -2436,6 +2436,7 @@ fn golden_preferences() -> Preferences {
         session_name: "Gig".to_owned(),
         page: "mixer".to_owned(),
         console_board: true,
+        hide_disabled: false,
         eq_edit: 1,
         output_tab_low_latency: true,
         selected_session: Some(0),
@@ -2785,4 +2786,24 @@ fn the_double_is_off_on_old_saves_and_sanitized_on_load() {
     assert!(!c.enabled);
     // A 5 ms delay has no room either side of it.
     assert_eq!((c.delay_ms, c.drift_ms), (5.0, 0.0));
+}
+
+#[test]
+fn a_save_before_the_hide_choice_shows_every_stage() {
+    let loaded = load_preferences(Some(r#"(session_name:"Old")"#), BACKUP);
+    let preferences = loaded.preferences.expect("readable");
+    assert!(!preferences.hide_disabled);
+}
+
+#[test]
+fn the_hide_disabled_choice_round_trips() {
+    let preferences = Preferences {
+        hide_disabled: true,
+        ..Preferences::default()
+    };
+    let text = stored(&preferences);
+    assert!(text.contains("hide_disabled:true"), "{text}");
+    let loaded = load_preferences(Some(&text), BACKUP);
+    assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
+    assert!(loaded.preferences.expect("readable").hide_disabled);
 }

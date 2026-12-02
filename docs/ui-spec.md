@@ -275,6 +275,13 @@ below.  *Mixer* is the default; the choice is remembered (`console_board`,
 `#[serde(default)]`).  `RIGWERK_PAGE=board` opens the console on the board;
 a screenshot run that does not set it takes the mixer.
 
+The Paths header carries a global *Hide disabled* / *Show all* view choice.
+Hiding removes every stage that
+is off or bypassed from every path, in the mixer and on the board, until
+*Show all* brings them back.  The empty NAM add row and *+ Add effect*
+stay, so both groups can still be filled.  It is stored as `hide_disabled`,
+`#[serde(default)]`.
+
 Groups in a row, each with a small label:
 **Input**, **Paths · n of 4**, **Master**, **Outputs**.  Strips inside a
 group are separated by 1 pt lines.  A dashed *add* column (32 pt) follows
@@ -360,8 +367,9 @@ effect* is a stage of §4.2, and a pedal opens the same sheet.  The body
 scrolls vertically when the rows do not fit.
 
 The column header (30 pt) reads *Input*, *Paths · n of 4* and
-*Master · Outputs*.  The *Paths* header carries *Expand all* and
-*Collapse all*.  Collapsing is window state, so it is not saved.
+*Master · Outputs*.  The *Paths* header carries *Expand all*, *Collapse
+all* and *Hide disabled* / *Show all*.  Collapsing is window state, so it
+is not saved.
 
 **Path row**
 
@@ -603,6 +611,9 @@ Right: time and preferences.
   (lit with the accent while on).
 - *+ Add effect* (dashed) is the last row.  It opens the browser for that
   position.  At 32 effects it is disabled with *32 effects is the most*.
+- With *Hide disabled* on, the chain lists only stages that pass signal.
+  A bypassed effect or pitch stage, a stage switched off, and a disabled
+  NAM block leave the list; the empty NAM add row and *+ Add effect* stay.
 
 ### 4.3 Sheet
 

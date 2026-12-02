@@ -137,6 +137,7 @@ Environment variables for screenshot runs:
 | `RIGWERK_SHEET` | `double`, `pitch`, `eq`, `gate`, `nam`, `cab`, `effect` (a stand-in effect when the chain is empty), `path`, `output` (the clock output), `match-paths`, `scope`, `diagnostics`; on the selected path, applied after the setup |
 | `RIGWERK_DRAWER` | `browser`, `issues` |
 | `RIGWERK_THEME` | `dark`, `light`: wins over the saved theme for the run |
+| `RIGWERK_HIDE_DISABLED` | `1` hides every off or bypassed stage in the paths for this run |
 | `RIGWERK_ROUTING_SETUP` | `showcase` (the README setup); `showcase4` (the showcase plus Drive with ten bypassed copies of the room's first effect and an empty Stream path); `drywet`, `sum3`, `blend`, `dualamp-off` (alignment off, the red warning) for the alignment and routing cases |
 | `RIGWERK_SCREENSHOT_PLUGINS` | `;` list of `<path number>=<bundle>[#<effect name>]`, used by `showcase` |
 | `RIGWERK_SCREENSHOT_NAM` | `;` list of `<path number>=<file.nam>`, one block each, before the effects, used by `showcase` |

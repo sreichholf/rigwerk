@@ -7,6 +7,7 @@ use crate::app::blank_app;
 use crate::app::chain::ChainStage;
 use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
+use crate::audio::PluginPref;
 use crate::ui::theme::{configure_style, palette};
 use crate::ui::widgets::{node_named, run_frame};
 
@@ -541,4 +542,89 @@ fn the_pitch_led_flips_bypass_and_turns_an_off_stage_on() {
     };
     let turned = super::pedal::led_pitch(off);
     assert!(turned.enabled && !turned.bypass);
+}
+
+#[test]
+fn hiding_disabled_takes_pedals_off_the_board() {
+    let mut app = blank_app();
+    app.set_stage_on(0, ChainStage::PreEq, false);
+    app.toggle_hide_disabled();
+    let tree = board_frame(&mut app);
+    let names = labels(&tree);
+    assert!(!names.iter().any(|name| name == "Pre EQ"));
+    assert!(
+        names.iter().any(|name| name == "NAM"),
+        "the add pedal stays"
+    );
+
+    app.toggle_hide_disabled();
+    let tree = board_frame(&mut app);
+    let _ = node_named(&tree, "Pre EQ");
+}
+
+#[test]
+fn hiding_disabled_takes_a_bypassed_effect_off_the_board() {
+    let mut app = blank_app();
+    app.engine.restore_plugins(
+        0,
+        vec![PluginPref {
+            name: "Limiter".to_owned(),
+            path: "Limiter.vst3".to_owned(),
+            bypass: true,
+            ..PluginPref::default()
+        }],
+    );
+    app.toggle_hide_disabled();
+    let tree = board_frame(&mut app);
+    assert!(!labels(&tree).iter().any(|name| name == "Limiter"));
+
+    app.toggle_hide_disabled();
+    let tree = board_frame(&mut app);
+    let _ = node_named(&tree, "Limiter");
+}
+
+#[test]
+fn hiding_disabled_takes_a_disabled_nam_block_off_the_board() {
+    let mut app = blank_app();
+    app.add_nam_block(0).expect("a NAM block");
+    app.set_stage_on(0, ChainStage::Nam(0), false);
+    app.toggle_hide_disabled();
+    let tree = board_frame(&mut app);
+    assert!(!labels(&tree).iter().any(|name| name == "NAM"));
+
+    app.toggle_hide_disabled();
+    let tree = board_frame(&mut app);
+    let _ = node_named(&tree, "NAM");
+}
+
+#[test]
+fn a_lower_pedal_switch_changes_and_selects_that_path() {
+    let mut app = blank_app();
+    let second = app.add_path().expect("a second path");
+    app.select_path(0);
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = tree
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.label() == Some("Pitch Bypass"))
+        .max_by_key(|(_, node)| node.bounds().map_or(0, |bounds| bounds.y0 as i64))
+        .map(|(_, node)| {
+            let bounds = node.bounds().expect("bounds");
+            eframe::egui::pos2(
+                ((bounds.x0 + bounds.x1) / 2.0) as f32,
+                ((bounds.y0 + bounds.y1) / 2.0) as f32,
+            )
+        })
+        .expect("the second row's pitch switch");
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    assert_eq!(app.selected_path, second);
+    assert!(app.paths[second].as_ref().unwrap().mix.pitch.bypass);
+    assert!(!app.paths[0].as_ref().unwrap().mix.pitch.bypass);
 }

@@ -33,6 +33,9 @@ pub(crate) struct Preferences {
     pub(crate) page: String,
     #[serde(default)]
     pub(crate) console_board: bool,
+    /// Hide stages that are off or bypassed in every path's chain.
+    #[serde(default)]
+    pub(crate) hide_disabled: bool,
     /// 0 pre, 1 post.
     pub(crate) eq_edit: u8,
     pub(crate) output_tab_low_latency: bool,
@@ -194,6 +197,7 @@ impl Default for Preferences {
             session_name: "My guitar rig".to_owned(),
             page: "console".to_owned(),
             console_board: false,
+            hide_disabled: false,
             eq_edit: 0,
             output_tab_low_latency: cfg!(target_os = "linux"),
             selected_session: None,
