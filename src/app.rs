@@ -156,6 +156,8 @@ pub struct RigWerkApp {
     pub(crate) theme: appearance::ThemeChoice,
     pub(crate) ui_size: f32,
     pub(crate) effect_double_click: settings::EffectOpen,
+    /// Hide stages that are off or bypassed in every path's chain.
+    pub(crate) hide_disabled: bool,
     pub(crate) last_click_mask: u8,
     pub(crate) chrome: screen::Chrome,
     /// Re-pushed only when the tuner's auto-mute changes it.
@@ -351,6 +353,7 @@ impl RigWerkApp {
             session_name: self.session_name.clone(),
             page: page_key(self.page).to_owned(),
             console_board: self.chrome.board,
+            hide_disabled: self.hide_disabled,
             eq_edit: self.eq_edit.index() as u8,
             output_tab_low_latency: self.devices.output_tab_low_latency,
             selected_session: self.selected_session,
@@ -450,6 +453,7 @@ impl RigWerkApp {
             theme: appearance::ThemeChoice::System,
             ui_size: appearance::UI_SIZE_DEFAULT,
             effect_double_click: settings::EffectOpen::Editor,
+            hide_disabled: false,
             last_click_mask: 0,
             chrome: screen::Chrome::default(),
             metronome_pushed: None,
@@ -549,6 +553,7 @@ impl RigWerkApp {
             session_name: _,
             page: _,
             console_board: _,
+            hide_disabled,
             eq_edit: _,
             output_tab_low_latency: _,
             selected_session: _,
@@ -640,6 +645,10 @@ impl RigWerkApp {
         self.theme = preferences.theme;
         self.ui_size = preferences.ui_size;
         self.effect_double_click = preferences.effect_double_click;
+        self.hide_disabled = *hide_disabled;
+        if std::env::var("RIGWERK_HIDE_DISABLED").is_ok_and(|value| value == "1") {
+            self.hide_disabled = true;
+        }
         self.last_click_mask = preferences.last_click_mask;
         self.chrome =
             screen::Chrome::at_launch(preferences.sheet_height, preferences.console_board);

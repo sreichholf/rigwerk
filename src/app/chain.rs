@@ -183,6 +183,30 @@ impl crate::app::RigWerkApp {
         }
     }
 
+    /// Off stages leave the chain while the hide option is on.  An empty
+    /// NAM stack keeps its add row: that row is the way in, not a stage.
+    pub(crate) fn stage_visible(&self, slot: usize, stage: ChainStage) -> bool {
+        if !self.hide_disabled {
+            return true;
+        }
+        let Some(path) = self.paths.get(slot).and_then(Option::as_ref) else {
+            return false;
+        };
+        if matches!(stage, ChainStage::Nam(_)) && path.nam.is_empty() {
+            return true;
+        }
+        // A bypassed pitch still has latency, but it is off as far as the
+        // player hears it; the effects' bypass hides the same way.
+        if matches!(stage, ChainStage::Pitch) {
+            return path.mix.pitch.enabled && !path.mix.pitch.bypass;
+        }
+        self.stage_on(slot, stage)
+    }
+
+    pub(crate) fn toggle_hide_disabled(&mut self) {
+        self.hide_disabled = !self.hide_disabled;
+    }
+
     /// Off, the pitch shifter takes its latency with it.  An effect keeps
     /// its latency; the other stages keep their settings.
     pub(crate) fn set_stage_on(&mut self, slot: usize, stage: ChainStage, on: bool) {

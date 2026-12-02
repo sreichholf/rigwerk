@@ -171,6 +171,18 @@ impl RigWerkApp {
             }
             x += width + 6.0;
         }
+        let label = if self.hide_disabled {
+            "Show all"
+        } else {
+            "Hide disabled"
+        };
+        let (response, _) = header_button(ui, colours, x, full.top(), label);
+        if response
+            .on_hover_text("Hide stages that are off or bypassed in every path")
+            .clicked()
+        {
+            self.toggle_hide_disabled();
+        }
         super::group_label(ui, pos2(side_left + 8.0, full.top()), "Master · Outputs");
     }
 
@@ -178,7 +190,11 @@ impl RigWerkApp {
         let path = self.paths.get(slot)?.as_ref()?;
         let views = self.engine_plugin_views(slot);
         let nam = path.nam_stack();
-        let stages = chain_stages(views.len(), path.mix.gate.slot, &nam, path.mix.is_return());
+        let stages: Vec<ChainStage> =
+            chain_stages(views.len(), path.mix.gate.slot, &nam, path.mix.is_return())
+                .into_iter()
+                .filter(|stage| self.stage_visible(slot, *stage))
+                .collect();
         let infos = context.infos.iter().find(|info| info.slot == slot);
         let time = self.engine_path_dsp_time(slot);
         let stage_snaps = stages
@@ -480,6 +496,9 @@ impl RigWerkApp {
                     let event = pedal::paint_pedal(
                         ui, colours, pedal.rect, stage_snap, snap.slot, id, clip,
                     );
+                    if event.is_some() {
+                        self.select_path(snap.slot);
+                    }
                     match event {
                         Some(PedalEvent::Open) => {
                             self.open_sheet(Sheet::for_stage(snap.slot, stage));
@@ -520,7 +539,8 @@ impl RigWerkApp {
                         snap.effects < MAX_EFFECTS,
                         clip,
                         id.with("add"),
-                    ) {
+                    ) && self.select_path(snap.slot)
+                    {
                         self.open_effect_browser(snap.slot, snap.effects);
                     }
                 }

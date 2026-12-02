@@ -30,6 +30,9 @@ the scope; and the input gain. A click on the device opens Setup › Input.
   *Double* and *Pitch* rows are off by default; the LED, or *Turn on* /
   *Turn off* on a right-click, switches them.  The *Double* row shows its
   delay (`20 ms`) or *Off*; the *Pitch* row the shift, *Bypass* or *Off*;
+  *Hide disabled* / *Show all* in the Paths header hides every stage that is
+  off or bypassed in every path, or brings them back; an empty NAM row and
+  *+ Add effect* stay so both groups can still be filled;
 - its latency and DSP load;
 - level, mute and solo, then the pan (`C`, `L40`, `R80`; double-click
   centres it), and a *match* line under the fader when its loudness-match

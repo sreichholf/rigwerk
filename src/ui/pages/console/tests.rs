@@ -1,5 +1,6 @@
 use super::{console_reason, strip_rects, strips_width, trim_line};
 use crate::app::blank_app;
+use crate::app::chain::ChainStage;
 use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
 use crate::audio::{PluginFormat, PluginPref};
@@ -294,4 +295,63 @@ fn each_path_strip_has_a_pan() {
     app.set_path_pan(0, -0.4);
     let tree = accesskit_frame(|ui| app.console_page(ui));
     assert_eq!(node_named(&tree, "Main pan").value(), Some("L40"));
+}
+
+#[test]
+fn hiding_disabled_takes_off_stages_out_of_the_chain() {
+    let mut app = blank_app();
+    app.set_stage_on(0, ChainStage::PreEq, false);
+    app.toggle_hide_disabled();
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    let names: Vec<String> = tree
+        .nodes
+        .iter()
+        .filter_map(|(_, node)| node.label().map(str::to_owned))
+        .collect();
+    assert!(!names.iter().any(|name| name == "Pre EQ"));
+    assert!(names.iter().any(|name| name == "NAM"), "the add row stays");
+    let _ = node_named(&tree, "Show all");
+
+    app.toggle_hide_disabled();
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    let _ = node_named(&tree, "Pre EQ");
+}
+
+#[test]
+fn hiding_disabled_takes_bypassed_effects_out_of_the_chain() {
+    let mut app = blank_app();
+    app.engine.restore_plugins(
+        0,
+        vec![PluginPref {
+            name: "Limiter".to_owned(),
+            path: "Limiter.vst3".to_owned(),
+            bypass: true,
+            ..PluginPref::default()
+        }],
+    );
+    app.toggle_hide_disabled();
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    let names: Vec<String> = tree
+        .nodes
+        .iter()
+        .filter_map(|(_, node)| node.label().map(str::to_owned))
+        .collect();
+    assert!(!names.iter().any(|name| name == "Limiter"));
+
+    app.toggle_hide_disabled();
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    let _ = node_named(&tree, "Limiter");
+}
+
+#[test]
+fn hiding_disabled_keeps_the_chain_inside_its_strip() {
+    let mut app = blank_app();
+    add_effect(&mut app);
+    add_effect(&mut app);
+    app.add_nam_block(0).expect("a NAM block");
+    app.set_stage_on(0, ChainStage::Nam(0), false);
+    app.set_stage_on(0, ChainStage::PreEq, false);
+    app.toggle_hide_disabled();
+    let _ = console_at(&mut app, eframe::egui::vec2(1040.0, 700.0));
+    let _ = console_at(&mut app, eframe::egui::vec2(1440.0, 900.0));
 }

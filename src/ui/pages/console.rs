@@ -148,47 +148,54 @@ impl RigWerkApp {
         if layout_density.scroll.is_some() {
             self.path_label_dots(ui, &slots, egui::pos2(label_end + 8.0, full.top()));
         }
+        // View and match actions sit at the group's right edge, clear of
+        // the path colour caps under the label row.
+        let dots = if layout_density.scroll.is_some() {
+            16.0 * slots.len() as f32
+        } else {
+            0.0
+        };
+        let after_label = label_end + 8.0 + dots + if dots > 0.0 { 8.0 } else { 0.0 };
+        // The buttons use the add column's header space too, so the label
+        // fits beside a single path strip.
+        let mut right = paths_left + paths_visible + ADD_GAP + ADD_W;
+
+        let toggle_label = if self.hide_disabled {
+            "Show all"
+        } else {
+            "Hide disabled"
+        };
+        let toggle_w = 76.0;
+        let toggle_left = (right - toggle_w).max(after_label);
+        if toggle_left + toggle_w <= right + 0.5 {
+            let rect = Rect::from_min_size(
+                egui::pos2(toggle_left, full.top()),
+                Vec2::new(toggle_w, LABEL_H),
+            );
+            let response = header_action(ui, rect, toggle_label, colours)
+                .on_hover_text("Hide stages that are off or bypassed in every path");
+            row_info(
+                &response,
+                egui::Role::Button,
+                true,
+                toggle_label,
+                None,
+                None,
+            );
+            if response.clicked() {
+                self.toggle_hide_disabled();
+            }
+            right = toggle_left - 6.0;
+        }
+
         // Matching one path to itself means nothing.
         if slots.len() >= 2 {
             let width = 100.0;
-            // Clear of the path colour caps under the label row.
-            let button_h = LABEL_H - 6.0;
-            let dots = if layout_density.scroll.is_some() {
-                16.0 * slots.len() as f32
-            } else {
-                0.0
-            };
-            let after_label = label_end + 8.0 + dots + if dots > 0.0 { 8.0 } else { 0.0 };
-            let right = paths_left + paths_visible;
             let left = (right - width).max(after_label);
             if left + width <= right + 0.5 {
                 let rect =
                     Rect::from_min_size(egui::pos2(left, full.top()), Vec2::new(width, LABEL_H));
-                let mut header = ui.new_child(
-                    UiBuilder::new()
-                        .max_rect(rect)
-                        .layout(Layout::right_to_left(Align::Center)),
-                );
-                // Right-to-left adds its spacing before the first item, so zero
-                // it and the button's right edge sits on the group edge.
-                header.spacing_mut().item_spacing.x = 0.0;
-                let text_font = font(Face::SansMedium, TypeRole::Secondary);
-                let text_h = header.fonts_mut(|fonts| fonts.row_height(&text_font));
-                let button = egui::Button::new(
-                    RichText::new("Match paths")
-                        .font(text_font)
-                        .color(colours.text2),
-                )
-                .fill(colours.slot)
-                .stroke(Stroke::new(1.0, colours.line2))
-                .corner_radius(CornerRadius::same(3))
-                .min_size(Vec2::new(width, button_h));
-                let response = header
-                    .scope(|ui| {
-                        ui.spacing_mut().button_padding.y = ((button_h - text_h) / 2.0).max(0.0);
-                        ui.add(button)
-                    })
-                    .inner
+                let response = header_action(ui, rect, "Match paths", colours)
                     .on_hover_text("Measure every path and set one loudness trim per path");
                 row_info(
                     &response,
@@ -422,6 +429,36 @@ fn console_reason(reason: &'static str) -> &'static str {
     } else {
         "Four extra outputs is the most"
     }
+}
+
+fn header_action(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    label: &str,
+    colours: &crate::ui::theme::Palette,
+) -> egui::Response {
+    let button_h = LABEL_H - 6.0;
+    let mut header = ui.new_child(
+        UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::right_to_left(Align::Center)),
+    );
+    // Right-to-left adds its spacing before the first item, so zero it and
+    // the button's right edge sits on the group edge.
+    header.spacing_mut().item_spacing.x = 0.0;
+    let text_font = font(Face::SansMedium, TypeRole::Secondary);
+    let text_h = header.fonts_mut(|fonts| fonts.row_height(&text_font));
+    let button = egui::Button::new(RichText::new(label).font(text_font).color(colours.text2))
+        .fill(colours.slot)
+        .stroke(Stroke::new(1.0, colours.line2))
+        .corner_radius(CornerRadius::same(3))
+        .min_size(Vec2::new(rect.width(), button_h));
+    header
+        .scope(|ui| {
+            ui.spacing_mut().button_padding = Vec2::new(2.0, ((button_h - text_h) / 2.0).max(0.0));
+            ui.add(button)
+        })
+        .inner
 }
 
 fn group_label(ui: &egui::Ui, at: egui::Pos2, text: &str) -> f32 {
