@@ -2,7 +2,7 @@
 //! in `install_paths`.
 
 use super::serde_util::skip_unreadable;
-use crate::audio::{
+use rigwerk_audio::{
     sanitize_send, CabSettings, DoubleSettings, EqSettings, GateSettings, LegacyNamSettings,
     NamBlockSettings, PathFeed, PathMix, PitchSettings, PluginPref, MAX_NAM_BLOCKS, MAX_PATHS,
     SEND_OFF_DB,
@@ -67,7 +67,7 @@ fn stored_sends<'de, D>(deserializer: D) -> Result<Vec<f32>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    crate::audio::serde_util::read_or_placeholder(deserializer, unreadable_send, unreadable_send)
+    rigwerk_audio::serde_util::read_or_placeholder(deserializer, unreadable_send, unreadable_send)
 }
 
 fn is_input(feed: &PathFeed) -> bool {

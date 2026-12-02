@@ -7,15 +7,15 @@ use egui::{Align, Layout, RichText};
 
 use super::catalog::{catalog_columns, catalog_empty_note, CatalogPick, CatalogRow};
 use crate::app::RigWerkApp;
-use crate::audio::cab::cab_note;
-use crate::audio::{
-    CabControls, CabNote, CAB_MAX_HIGH_CUT_HZ, CAB_MAX_LEVEL_DB, CAB_MAX_LOW_CUT_HZ,
-    CAB_MIN_LEVEL_DB,
-};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{
     format_db, row_info, segmented, styled_slider, OutlineButton, SliderStyle, TextField, CONTROL_H,
+};
+use rigwerk_audio::cab::cab_note;
+use rigwerk_audio::{
+    CabControls, CabNote, CAB_MAX_HIGH_CUT_HZ, CAB_MAX_LEVEL_DB, CAB_MAX_LOW_CUT_HZ,
+    CAB_MIN_LEVEL_DB,
 };
 
 fn hz_label(hz: f32) -> String {

@@ -4,7 +4,7 @@ use crate::app::devices::{
     default_index, device_restore_note, held_device, restore_device, HeldDevice,
 };
 use crate::app::settings::Preferences;
-use crate::audio::{self, Inventory};
+use rigwerk_audio::Inventory;
 
 pub(crate) struct StartupGate {
     pub(crate) preferences: Preferences,
@@ -112,7 +112,7 @@ pub(crate) fn restore_saved_devices(
 /// The name, id, and backend `save` writes for one side.
 pub(crate) fn persisted_identity(
     held: Option<&HeldDevice>,
-    live: Option<&audio::DeviceItem>,
+    live: Option<&rigwerk_audio::DeviceItem>,
 ) -> (Option<String>, String, String) {
     if let Some(held) = held {
         return (held.name.clone(), held.id.clone(), held.backend.clone());

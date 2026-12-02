@@ -5,7 +5,7 @@ use crate::app::settings::{
 use crate::app::LogTone;
 use crate::app::Page;
 use crate::app::RigWerkApp;
-use crate::audio::{BufferMode, DeviceItem, PluginFormat, PluginPref};
+use rigwerk_audio::{BufferMode, DeviceItem, PluginFormat, PluginPref};
 
 fn device(id: &str, name: &str, backend: &str) -> DeviceItem {
     DeviceItem {
@@ -163,7 +163,7 @@ fn saving_and_applying_a_session_round_trips_the_mix() {
     app.mute = true;
     app.drift = false;
     app.low_latency_output = false;
-    app.wasapi_output_mode = crate::audio::WasapiOutputMode::Shared;
+    app.wasapi_output_mode = rigwerk_audio::WasapiOutputMode::Shared;
     app.path_mut().mix.routes = [[false, true, false, true], [true, false, true, false]];
     app.bridge_buffer_mode = BufferMode::Fixed;
     app.bridge_buffer_ms = 7.5;
@@ -191,7 +191,7 @@ fn saving_and_applying_a_session_round_trips_the_mix() {
     assert_eq!(saved.input_gain, 6.0);
     assert_eq!(
         saved.wasapi_output_mode,
-        Some(crate::audio::WasapiOutputMode::Shared)
+        Some(rigwerk_audio::WasapiOutputMode::Shared)
     );
     assert_eq!(saved.paths[0].routes, app.path().mix.routes);
     assert_eq!(saved.paths[0].plugins[0].path, "C:/Plugins/Amp.vst3");
@@ -204,7 +204,7 @@ fn saving_and_applying_a_session_round_trips_the_mix() {
     app.mute = false;
     app.drift = true;
     app.low_latency_output = true;
-    app.wasapi_output_mode = crate::audio::WasapiOutputMode::RealStyle;
+    app.wasapi_output_mode = rigwerk_audio::WasapiOutputMode::RealStyle;
     app.input_channels = [true, true];
     app.path_mut().mix.output_enabled = [true, true];
     app.bridge_buffer_mode = BufferMode::Auto;
@@ -237,7 +237,7 @@ fn saving_and_applying_a_session_round_trips_the_mix() {
     assert!(!app.low_latency_output);
     assert_eq!(
         app.wasapi_output_mode,
-        crate::audio::WasapiOutputMode::Shared
+        rigwerk_audio::WasapiOutputMode::Shared
     );
     assert_eq!(
         app.path().mix.routes,
@@ -287,7 +287,7 @@ fn an_old_session_output_buffer_follows_the_input_buffer() {
 
 #[test]
 fn applying_a_session_restores_gate_settings() {
-    use crate::audio::{GateKey, GateSettings, GateSlot};
+    use rigwerk_audio::{GateKey, GateSettings, GateSlot};
 
     let mut app = test_app();
     let gate = GateSettings {
@@ -321,13 +321,13 @@ fn applying_a_session_restores_gate_settings() {
 #[test]
 fn sessions_carry_the_output_devices() {
     use crate::app::settings::ExtraOutputPref;
-    use crate::audio::{ChannelMap, OutputDeviceSettings, UnusedChannels};
+    use rigwerk_audio::{ChannelMap, OutputDeviceSettings, UnusedChannels};
 
     let mut app = test_app();
     let clock = OutputDeviceSettings {
         level_db: -4.5,
         mute: true,
-        path_map: crate::audio::PathMapSettings::first(ChannelMap {
+        path_map: rigwerk_audio::PathMapSettings::first(ChannelMap {
             left: 0b0011,
             right: 0b1100,
         }),
@@ -467,7 +467,7 @@ fn the_click_mask_follows_the_device_when_a_session_swaps_clock_and_extra_output
 
 #[test]
 fn saving_a_session_writes_current_gate() {
-    use crate::audio::{GateKey, GateSettings, GateSlot};
+    use rigwerk_audio::{GateKey, GateSettings, GateSlot};
 
     let mut app = test_app();
     app.session_name = "Mine".to_owned();

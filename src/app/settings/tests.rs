@@ -4,7 +4,7 @@ use super::*;
 use crate::app::appearance::ThemeChoice;
 use crate::app::latency::{LoopbackKind, MeasuredLatency};
 use crate::app::Page;
-use crate::audio::{
+use rigwerk_audio::{
     ChannelMap, EqSettings, GateKey, GateSettings, GateSlot, LegacyNamSettings, MixSide,
     NamPosition, OutputDeviceSettings, PluginFormat, PluginPref, UnusedChannels, WasapiOutputMode,
     MAX_EXTRA_OUTPUTS, MAX_NAM_BLOCKS, MAX_OUTPUT_CHANNELS, MAX_PATHS, VIRTUAL_OUTPUT_ID,
@@ -316,10 +316,10 @@ fn gate_round_trips_in_preferences_and_sessions() {
 #[test]
 fn nam_missing_from_an_old_path_uses_defaults() {
     let pref: PathPref = ron::from_str(r#"(name:"Main",level_db:-3.0)"#).expect("old path");
-    assert_eq!(pref.amp, crate::audio::LegacyNamSettings::default());
+    assert_eq!(pref.amp, rigwerk_audio::LegacyNamSettings::default());
     assert!(pref.amp.model_path.is_empty());
     assert!(!pref.amp.enabled);
-    assert_eq!(pref.amp.slot, crate::audio::NamPosition::Pre);
+    assert_eq!(pref.amp.slot, rigwerk_audio::NamPosition::Pre);
     assert!(pref.nam_blocks.is_empty());
     assert_eq!(pref.level_db, -3.0);
 }
@@ -412,8 +412,8 @@ fn a_saved_return_loads_without_a_solo_or_sends() {
         .preferences
         .expect("readable");
     let paths = &preferences.paths;
-    assert_eq!(paths[0].sends, vec![crate::audio::SEND_OFF_DB, -6.0]);
-    assert_eq!(paths[1].feed, crate::audio::PathFeed::Sends);
+    assert_eq!(paths[0].sends, vec![rigwerk_audio::SEND_OFF_DB, -6.0]);
+    assert_eq!(paths[1].feed, rigwerk_audio::PathFeed::Sends);
     assert!(!paths[1].solo);
     assert!(paths[1].sends.is_empty());
     assert!(!paths[1].mix().solo);
@@ -477,21 +477,21 @@ fn gate_knobs_are_sanitized_on_load() {
     let gate = preferences.paths[0].gate;
     assert!(gate.enabled);
     assert_eq!(gate.slot, GateSlot::Pre);
-    assert_eq!(gate.threshold_db, crate::audio::GATE_MIN_THRESHOLD_DB);
-    assert_eq!(gate.range_db, crate::audio::GATE_MAX_RANGE_DB);
+    assert_eq!(gate.threshold_db, rigwerk_audio::GATE_MIN_THRESHOLD_DB);
+    assert_eq!(gate.range_db, rigwerk_audio::GATE_MAX_RANGE_DB);
     assert_eq!(gate.hysteresis_db, defaults.hysteresis_db);
-    assert_eq!(gate.attack_ms, crate::audio::GATE_MIN_ATTACK_MS);
-    assert_eq!(gate.release_ms, crate::audio::GATE_MAX_RELEASE_MS);
-    assert_eq!(gate.hold_ms, crate::audio::GATE_MIN_HOLD_MS);
+    assert_eq!(gate.attack_ms, rigwerk_audio::GATE_MIN_ATTACK_MS);
+    assert_eq!(gate.release_ms, rigwerk_audio::GATE_MAX_RELEASE_MS);
+    assert_eq!(gate.hold_ms, rigwerk_audio::GATE_MIN_HOLD_MS);
     let session_gate = preferences.sessions[0].paths[0].gate;
     assert_eq!(session_gate.threshold_db, defaults.threshold_db);
-    assert_eq!(session_gate.range_db, crate::audio::GATE_MIN_RANGE_DB);
+    assert_eq!(session_gate.range_db, rigwerk_audio::GATE_MIN_RANGE_DB);
     assert_eq!(
         session_gate.hysteresis_db,
-        crate::audio::GATE_MAX_HYSTERESIS_DB
+        rigwerk_audio::GATE_MAX_HYSTERESIS_DB
     );
     assert_eq!(session_gate.attack_ms, defaults.attack_ms);
-    assert_eq!(session_gate.release_ms, crate::audio::GATE_MIN_RELEASE_MS);
+    assert_eq!(session_gate.release_ms, rigwerk_audio::GATE_MIN_RELEASE_MS);
     assert_eq!(session_gate.hold_ms, defaults.hold_ms);
 }
 
@@ -706,7 +706,7 @@ fn an_unreadable_path_keeps_its_slot_muted_and_the_routing_index() {
     assert!(placeholder.mute, "a damaged path must not be audible");
     assert!(placeholder.sends.is_empty(), "a damaged path sends nothing");
     assert_eq!(placeholder.name, "Unreadable path 2");
-    assert_eq!(placeholder.feed, crate::audio::PathFeed::Input);
+    assert_eq!(placeholder.feed, rigwerk_audio::PathFeed::Input);
     // Sanitized like any other path: default gain and settings, in range.
     let mut expected = PathPref {
         name: "Unreadable path 2".to_owned(),
@@ -721,7 +721,7 @@ fn an_unreadable_path_keeps_its_slot_muted_and_the_routing_index() {
     assert_eq!(preferences.clock_output.path_map[2].level_db, -11.0);
     assert_eq!(
         preferences.paths[0].sends,
-        vec![crate::audio::SEND_OFF_DB, -6.0, crate::audio::SEND_OFF_DB]
+        vec![rigwerk_audio::SEND_OFF_DB, -6.0, rigwerk_audio::SEND_OFF_DB]
     );
 }
 
@@ -754,7 +754,7 @@ fn an_unreadable_routing_row_keeps_its_position_silent() {
     assert!(bad.map.is_empty(), "{:?}", bad.map);
     assert_eq!(
         bad.level_db,
-        crate::audio::PATH_LEVEL_MIN_DB,
+        rigwerk_audio::PATH_LEVEL_MIN_DB,
         "the replaced row is at the level floor"
     );
     assert!(!bad.unreadable, "the load clears its own marker");
@@ -766,9 +766,9 @@ fn an_unreadable_routing_row_keeps_its_position_silent() {
     // The default device leaves its unused channels to the mono copy.  An
     // unrouted row would still be heard there; this one must not be.
     assert_eq!(preferences.clock_output.unused, UnusedChannels::MonoCopy);
-    let mut live = [false; crate::audio::MAX_PATHS];
+    let mut live = [false; rigwerk_audio::MAX_PATHS];
     live[1] = true;
-    let mut gains = [0.0; crate::audio::MAX_PATHS];
+    let mut gains = [0.0; rigwerk_audio::MAX_PATHS];
     gains[1] = 1.0;
     let silent =
         preferences
@@ -781,7 +781,7 @@ fn an_unreadable_routing_row_keeps_its_position_silent() {
     // Without the level floor the same empty map is heard through the mono
     // copy, so the silence above comes from the floor, not the empty map.
     let mut heard = preferences.clock_output;
-    heard.path_map[1] = crate::audio::PathMapSettings::unrouted();
+    heard.path_map[1] = rigwerk_audio::PathMapSettings::unrouted();
     let played = heard.settled_sum(live, gains, [[1.0; 2]; MAX_PATHS], 2, 1.0, 1.0);
     assert!(
         played.iter().any(|&sample| sample != 0.0),
@@ -816,7 +816,7 @@ fn an_unreadable_send_keeps_its_index_and_its_neighbours() {
     assert_eq!(sends[0], -3.0);
     assert_eq!(
         sends[1],
-        crate::audio::SEND_OFF_DB,
+        rigwerk_audio::SEND_OFF_DB,
         "the damaged send keeps its index off, not at 0 dB"
     );
     assert_eq!(
@@ -891,7 +891,7 @@ fn an_empty_send_entry_is_off_not_unity() {
     assert_eq!(sends[0], -3.0);
     assert_eq!(
         sends[1],
-        crate::audio::SEND_OFF_DB,
+        rigwerk_audio::SEND_OFF_DB,
         "RON's () is not a unity send"
     );
     assert_eq!(sends[2], -9.0);
@@ -927,17 +927,17 @@ fn unreadable_rows_in_a_kept_session_are_counted() {
     assert!(session.clock_output.path_map[1].map.is_empty());
     assert_eq!(
         session.clock_output.path_map[1].level_db,
-        crate::audio::PATH_LEVEL_MIN_DB
+        rigwerk_audio::PATH_LEVEL_MIN_DB
     );
     assert!(session.extra_outputs[0].settings.path_map[0].map.is_empty());
     assert_eq!(
         session.extra_outputs[0].settings.path_map[0].level_db,
-        crate::audio::PATH_LEVEL_MIN_DB
+        rigwerk_audio::PATH_LEVEL_MIN_DB
     );
     // The session's path send keeps its slot off, with its neighbours intact.
     assert_eq!(
         session.paths[0].sends,
-        vec![-3.0, crate::audio::SEND_OFF_DB, -9.0]
+        vec![-3.0, rigwerk_audio::SEND_OFF_DB, -9.0]
     );
 
     let notice = loaded
@@ -977,10 +977,10 @@ fn only_entries_the_load_keeps_are_reported() {
     let preferences = loaded.preferences.expect("the rest still loads");
 
     // The cap keeps four of each, and only the first four rows are stored.
-    assert_eq!(preferences.paths[0].sends.len(), crate::audio::MAX_PATHS);
+    assert_eq!(preferences.paths[0].sends.len(), rigwerk_audio::MAX_PATHS);
     assert_eq!(
         preferences.paths[0].sends,
-        vec![crate::audio::SEND_OFF_DB, -3.0, -4.0, -5.0]
+        vec![rigwerk_audio::SEND_OFF_DB, -3.0, -4.0, -5.0]
     );
     assert_eq!(preferences.clock_output.path_map[3].level_db, -4.0);
     // Two kept extra outputs (the skipped one and the duplicate are gone).
@@ -1144,7 +1144,7 @@ fn output_devices() -> (OutputDeviceSettings, Vec<ExtraOutputPref>) {
     let clock = OutputDeviceSettings {
         level_db: -6.0,
         mute: true,
-        path_map: crate::audio::PathMapSettings::first(ChannelMap {
+        path_map: rigwerk_audio::PathMapSettings::first(ChannelMap {
             left: 0b0101,
             right: 0b1010,
         }),
@@ -1169,7 +1169,7 @@ fn output_devices() -> (OutputDeviceSettings, Vec<ExtraOutputPref>) {
         ExtraOutputPref {
             settings: OutputDeviceSettings {
                 mute: true,
-                path_map: crate::audio::PathMapSettings::first(ChannelMap { left: 1, right: 1 }),
+                path_map: rigwerk_audio::PathMapSettings::first(ChannelMap { left: 1, right: 1 }),
                 ..OutputDeviceSettings::default()
             },
             ..ExtraOutputPref::virtual_output()
@@ -1196,7 +1196,7 @@ fn learned_loudness_saves_and_sanitizes() {
     settings.loudness.trim_db = 100.0;
     assert_eq!(
         settings.sanitized().loudness.trim_db,
-        crate::audio::LOUDNESS_TRIM_MAX_DB
+        rigwerk_audio::LOUDNESS_TRIM_MAX_DB
     );
 }
 
@@ -1241,7 +1241,7 @@ fn old_saves_without_output_devices_use_defaults() {
     let today = OutputDeviceSettings {
         level_db: 0.0,
         mute: false,
-        path_map: crate::audio::PathMapSettings::first(ChannelMap {
+        path_map: rigwerk_audio::PathMapSettings::first(ChannelMap {
             left: 0b01,
             right: 0b10,
         }),
@@ -1257,7 +1257,7 @@ fn old_saves_without_output_devices_use_defaults() {
     assert_eq!(preferences.clock_output.loudness.trim_db, 0.0);
     assert_eq!(
         preferences.clock_output.loudness.target_lufs,
-        crate::audio::LOUDNESS_TARGET_DEFAULT_LUFS
+        rigwerk_audio::LOUDNESS_TARGET_DEFAULT_LUFS
     );
     assert!(preferences.extra_outputs.is_empty());
     // The master stays where it was.
@@ -1511,7 +1511,7 @@ fn windows_virtual_out_drops_pipewire_sentinel_on_sanitize() {
 
 #[test]
 fn windows_virtual_out_rematch_binds_vb_cable_from_inventory() {
-    use crate::audio::DeviceItem;
+    use rigwerk_audio::DeviceItem;
 
     let cable = DeviceItem {
         id: "wasapi:{live-cable}".to_owned(),
@@ -1545,7 +1545,7 @@ fn windows_virtual_out_rematch_binds_vb_cable_from_inventory() {
 #[cfg(target_os = "windows")]
 #[test]
 fn a_virtual_out_whose_id_is_gone_is_rebound() {
-    use crate::audio::DeviceItem;
+    use rigwerk_audio::DeviceItem;
 
     let cable = DeviceItem {
         id: "wasapi:{new-cable}".to_owned(),
@@ -1725,7 +1725,7 @@ fn three_paths() -> (Vec<PathPref>, OutputDeviceSettings, Vec<ExtraOutputPref>) 
         },
     ];
     let mut clock = OutputDeviceSettings::default();
-    clock.path_map[1] = crate::audio::PathMapSettings {
+    clock.path_map[1] = rigwerk_audio::PathMapSettings {
         map: ChannelMap {
             left: 0b0100,
             right: 0b1000,
@@ -1733,11 +1733,11 @@ fn three_paths() -> (Vec<PathPref>, OutputDeviceSettings, Vec<ExtraOutputPref>) 
         level_db: -6.0,
         invert: true,
         trim_ms: 1.5,
-        ..crate::audio::PathMapSettings::default()
+        ..rigwerk_audio::PathMapSettings::default()
     };
-    clock.path_map[2] = crate::audio::PathMapSettings::unrouted();
+    clock.path_map[2] = rigwerk_audio::PathMapSettings::unrouted();
     let mut stream = ExtraOutputPref::virtual_output();
-    stream.settings.path_map[0] = crate::audio::PathMapSettings::unrouted();
+    stream.settings.path_map[0] = rigwerk_audio::PathMapSettings::unrouted();
     stream.settings.path_map[2].level_db = -2.0;
     // A generic extra output with its own bridge buffer and a per-path map.
     let mut phones = ExtraOutputPref {
@@ -1748,7 +1748,7 @@ fn three_paths() -> (Vec<PathPref>, OutputDeviceSettings, Vec<ExtraOutputPref>) 
         bridge_buffer_ms: 12.5,
         ..ExtraOutputPref::default()
     };
-    phones.settings.path_map[1] = crate::audio::PathMapSettings::unrouted();
+    phones.settings.path_map[1] = rigwerk_audio::PathMapSettings::unrouted();
     phones.settings.path_map[2].invert = true;
     // Expect what a load gives on this platform (Windows drops the PipeWire
     // RigWerk Out id).
@@ -1841,13 +1841,13 @@ fn paths_are_capped_and_sanitized_on_load() {
     assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
     assert!(loaded.backup.is_none());
     let preferences = loaded.preferences.expect("readable");
-    assert_eq!(preferences.paths.len(), crate::audio::MAX_PATHS);
+    assert_eq!(preferences.paths.len(), rigwerk_audio::MAX_PATHS);
     assert_eq!(preferences.paths[0].name, "Main");
     assert_eq!(preferences.paths[0].level_db, 0.0);
     assert_eq!(preferences.paths[0].colour, 1);
     assert_eq!(
         preferences.paths[1].level_db,
-        crate::audio::PATH_LEVEL_MAX_DB
+        rigwerk_audio::PATH_LEVEL_MAX_DB
     );
     // The unit rows are ordinary default paths, not "Unreadable path" slots.
     for position in 2..4 {
@@ -2013,7 +2013,7 @@ fn missing_tuner_fields_use_the_page_defaults() {
     let loaded = load_preferences(Some(raw), BACKUP);
     assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
     let preferences = loaded.preferences.expect("readable");
-    assert_eq!(preferences.tuner_tuning, crate::audio::DEFAULT_PRESET_ID);
+    assert_eq!(preferences.tuner_tuning, rigwerk_audio::DEFAULT_PRESET_ID);
     assert_eq!(preferences.tuner_reference_hz, 440.0);
     assert_eq!(preferences.tuner_channel, 0);
     assert_eq!(preferences.tuner_display, 0);
@@ -2122,7 +2122,7 @@ fn preferences_round_trip_the_metronome_and_stay_on_schema_2() {
     let preferences = Preferences {
         metronome_running: true,
         metronome_bpm: 100.0,
-        metronome_rhythm: crate::audio::ClickRhythm::SixEight,
+        metronome_rhythm: rigwerk_audio::ClickRhythm::SixEight,
         metronome_level_db: -6.0,
         clock_output: OutputDeviceSettings {
             click_mask: 0b1100,
@@ -2147,7 +2147,7 @@ fn preferences_round_trip_the_metronome_and_stay_on_schema_2() {
     assert_eq!(back.schema_version, 2);
     assert!(!back.metronome_running);
     assert_eq!(back.metronome_bpm, 100.0);
-    assert_eq!(back.metronome_rhythm, crate::audio::ClickRhythm::SixEight);
+    assert_eq!(back.metronome_rhythm, rigwerk_audio::ClickRhythm::SixEight);
     assert_eq!(back.metronome_level_db, -6.0);
     assert_eq!(back.clock_output.click_mask, 0b1100);
     assert_eq!(back.extra_outputs[0].settings.click_mask, 0b0001);
@@ -2163,7 +2163,7 @@ fn old_preferences_load_the_metronome_off() {
     assert_eq!(preferences.metronome_bpm, 120.0);
     assert_eq!(
         preferences.metronome_rhythm,
-        crate::audio::ClickRhythm::FourFour
+        rigwerk_audio::ClickRhythm::FourFour
     );
     assert_eq!(preferences.metronome_level_db, -12.0);
     assert_eq!(preferences.clock_output.click_mask, 0);
@@ -2192,7 +2192,7 @@ fn preferences_clamp_a_nan_tempo_and_an_unknown_rhythm() {
     assert!(nan.notices.is_empty(), "{:?}", nan.notices);
     let nan = nan.preferences.expect("readable");
     assert_eq!(nan.metronome_bpm, 120.0);
-    assert_eq!(nan.metronome_rhythm, crate::audio::ClickRhythm::FourFour);
+    assert_eq!(nan.metronome_rhythm, rigwerk_audio::ClickRhythm::FourFour);
     assert_eq!(nan.metronome_level_db, -12.0);
 
     let hot = load_preferences(
@@ -2201,7 +2201,7 @@ fn preferences_clamp_a_nan_tempo_and_an_unknown_rhythm() {
     );
     let hot = hot.preferences.expect("readable");
     assert_eq!(hot.metronome_bpm, 240.0);
-    assert_eq!(hot.metronome_rhythm, crate::audio::ClickRhythm::FourFour);
+    assert_eq!(hot.metronome_rhythm, rigwerk_audio::ClickRhythm::FourFour);
     assert_eq!(hot.metronome_level_db, 0.0);
 }
 
@@ -2274,8 +2274,8 @@ fn ui_size_is_sanitized_on_load_and_an_unknown_theme_is_system() {
 
 /// One output's settings with every stored field set by hand.
 fn golden_device(level_db: f32, click_mask: u8) -> OutputDeviceSettings {
-    let mut path_map = [crate::audio::PathMapSettings::default(); crate::audio::MAX_PATHS];
-    path_map[0] = crate::audio::PathMapSettings {
+    let mut path_map = [rigwerk_audio::PathMapSettings::default(); rigwerk_audio::MAX_PATHS];
+    path_map[0] = rigwerk_audio::PathMapSettings {
         map: ChannelMap {
             left: 0b0101,
             right: 0b1010,
@@ -2283,9 +2283,9 @@ fn golden_device(level_db: f32, click_mask: u8) -> OutputDeviceSettings {
         level_db: -2.5,
         invert: true,
         trim_ms: 1.25,
-        ..crate::audio::PathMapSettings::default()
+        ..rigwerk_audio::PathMapSettings::default()
     };
-    path_map[1] = crate::audio::PathMapSettings::unrouted();
+    path_map[1] = rigwerk_audio::PathMapSettings::unrouted();
     OutputDeviceSettings {
         level_db,
         mute: true,
@@ -2366,20 +2366,20 @@ fn golden_path(name: &str) -> PathPref {
         chain_bypass: true,
         // Drive is a return (no solo, no sends); the others send to it.
         feed: if is_return {
-            crate::audio::PathFeed::Sends
+            rigwerk_audio::PathFeed::Sends
         } else {
-            crate::audio::PathFeed::Input
+            rigwerk_audio::PathFeed::Input
         },
         sends: if is_return {
             Vec::new()
         } else {
-            vec![crate::audio::SEND_OFF_DB, -12.0]
+            vec![rigwerk_audio::SEND_OFF_DB, -12.0]
         },
-        double: crate::audio::DoubleSettings::default(),
-        pitch: crate::audio::PitchSettings::default(),
+        double: rigwerk_audio::DoubleSettings::default(),
+        pitch: rigwerk_audio::PitchSettings::default(),
         nam_blocks: Vec::new(),
-        amp: crate::audio::LegacyNamSettings::default(),
-        cab: crate::audio::CabSettings::default(),
+        amp: rigwerk_audio::LegacyNamSettings::default(),
+        cab: rigwerk_audio::CabSettings::default(),
         level_db: -4.0,
         match_db: 0.0,
         pan: 0.0,
@@ -2490,7 +2490,7 @@ fn golden_preferences() -> Preferences {
         record_click: true,
         metronome_running: false,
         metronome_bpm: 96.0,
-        metronome_rhythm: crate::audio::ClickRhythm::SixEight,
+        metronome_rhythm: rigwerk_audio::ClickRhythm::SixEight,
         metronome_level_db: -18.0,
         theme: ThemeChoice::Light,
         ui_size: 1.2,
@@ -2575,13 +2575,13 @@ fn the_last_click_mask_is_saved_only_once_used() {
     assert_eq!(back.last_click_mask, 0b1100);
 }
 
-fn shifted() -> crate::audio::PitchSettings {
-    crate::audio::PitchSettings {
+fn shifted() -> rigwerk_audio::PitchSettings {
+    rigwerk_audio::PitchSettings {
         enabled: true,
         semitones: -5,
         cents: 12.5,
         wet: 0.75,
-        ..crate::audio::PitchSettings::default()
+        ..rigwerk_audio::PitchSettings::default()
     }
 }
 
@@ -2612,7 +2612,7 @@ fn pitch_missing_from_old_saves_is_off_and_an_unset_one_is_not_written() {
     let preferences = load_preferences(Some(raw), BACKUP)
         .preferences
         .expect("readable");
-    let off = crate::audio::PitchSettings::default();
+    let off = rigwerk_audio::PitchSettings::default();
     assert_eq!(preferences.paths[0].pitch, off);
     assert!(!preferences.paths[0].pitch.enabled);
     assert_eq!(preferences.sessions[0].paths[0].pitch, off);
@@ -2642,9 +2642,9 @@ fn pitch_engine_and_mode_load_from_a_save() {
     let loaded = load_preferences(Some(raw), BACKUP);
     assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
     let preferences = loaded.preferences.expect("readable");
-    use crate::audio::{PitchEngine, PitchMode};
+    use rigwerk_audio::{PitchEngine, PitchMode};
     let pitch =
-        |enabled, bypass, semitones, cents, wet, engine, mode| crate::audio::PitchSettings {
+        |enabled, bypass, semitones, cents, wet, engine, mode| rigwerk_audio::PitchSettings {
             enabled,
             bypass,
             semitones,
@@ -2683,18 +2683,18 @@ fn pitch_is_sanitized_on_load() {
         )"#;
     let loaded = load_preferences(Some(raw), BACKUP);
     let preferences = loaded.preferences.expect("readable");
-    let defaults = crate::audio::PitchSettings::default();
+    let defaults = rigwerk_audio::PitchSettings::default();
     let pitch = preferences.paths[0].pitch;
     assert!(pitch.enabled);
-    assert_eq!(pitch.semitones, crate::audio::PITCH_MIN_SEMITONES);
+    assert_eq!(pitch.semitones, rigwerk_audio::PITCH_MIN_SEMITONES);
     assert_eq!(pitch.cents, defaults.cents);
     assert_eq!(pitch.wet, 1.0);
     assert_eq!(pitch.delay_ms, defaults.delay_ms);
     let session_pitch = preferences.sessions[0].paths[0].pitch;
-    assert_eq!(session_pitch.semitones, crate::audio::PITCH_MAX_SEMITONES);
-    assert_eq!(session_pitch.cents, crate::audio::PITCH_MIN_CENTS);
+    assert_eq!(session_pitch.semitones, rigwerk_audio::PITCH_MAX_SEMITONES);
+    assert_eq!(session_pitch.cents, rigwerk_audio::PITCH_MIN_CENTS);
     assert_eq!(session_pitch.wet, defaults.wet);
-    assert_eq!(session_pitch.delay_ms, crate::audio::PITCH_MAX_DELAY_MS);
+    assert_eq!(session_pitch.delay_ms, rigwerk_audio::PITCH_MAX_DELAY_MS);
 }
 
 #[test]
@@ -2738,8 +2738,8 @@ fn a_pan_round_trips_and_a_centred_one_is_not_written() {
     assert_eq!(pans, [0.0, -1.0, 0.0]);
 }
 
-fn doubled() -> crate::audio::DoubleSettings {
-    crate::audio::DoubleSettings {
+fn doubled() -> rigwerk_audio::DoubleSettings {
+    rigwerk_audio::DoubleSettings {
         enabled: true,
         delay_ms: 32.0,
         drift_ms: 4.5,
@@ -2777,7 +2777,7 @@ fn the_double_is_off_on_old_saves_and_sanitized_on_load() {
     let loaded = load_preferences(Some(raw), BACKUP);
     assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
     let preferences = loaded.preferences.expect("readable");
-    let defaults = crate::audio::DoubleSettings::default();
+    let defaults = rigwerk_audio::DoubleSettings::default();
     assert_eq!(preferences.paths[0].double, defaults);
     let b = preferences.paths[1].double;
     assert!(b.enabled);

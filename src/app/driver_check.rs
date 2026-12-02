@@ -12,8 +12,8 @@ use std::time::Instant;
 use crate::app::settings::rate_label;
 use crate::app::{LogTone, RigWerkApp};
 #[cfg(target_os = "linux")]
-use crate::audio::QuantumInfo;
-use crate::audio::{EngineState, OutputMode};
+use rigwerk_audio::QuantumInfo;
+use rigwerk_audio::{EngineState, OutputMode};
 
 /// Whether a driver result is good news or a limitation worth attention.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -113,13 +113,13 @@ impl RigWerkApp {
             return;
         }
         let output = self.selected_output().clone();
-        if output.demo || !crate::audio::is_pipewire_device(&output) {
+        if output.demo || !rigwerk_audio::is_pipewire_device(&output) {
             self.quantum = None;
             self.quantum_checked_key = None;
             return;
         }
         let period = self.cached_output_period(&output.id);
-        let next = crate::audio::pipewire_check_output(&output, period);
+        let next = rigwerk_audio::pipewire_check_output(&output, period);
         let changed = match (&self.quantum, &next) {
             (Some(previous), Some(next)) => {
                 previous.quantum != next.quantum
@@ -159,7 +159,7 @@ impl RigWerkApp {
             return;
         }
         let output = self.selected_output().clone();
-        if output.demo || !crate::audio::is_pipewire_device(&output) {
+        if output.demo || !rigwerk_audio::is_pipewire_device(&output) {
             return;
         }
         // The delivered block, only once it is the graph's own: a native
@@ -178,7 +178,7 @@ impl RigWerkApp {
                 .map(|info| info.alsa_period)
                 .unwrap_or(0)
         };
-        let native = crate::audio::is_native_id(&output.id);
+        let native = rigwerk_audio::is_native_id(&output.id);
         let graph_rate = if self.snapshot.output_rate > 0 {
             self.snapshot.output_rate
         } else {
@@ -197,7 +197,7 @@ impl RigWerkApp {
         let due = self.quantum_live_at.elapsed() >= std::time::Duration::from_secs(1);
         if due || self.quantum.is_none() {
             self.quantum_live_at = Instant::now();
-            self.quantum = crate::audio::pipewire_check_output(&output, period).map(updated);
+            self.quantum = rigwerk_audio::pipewire_check_output(&output, period).map(updated);
             return;
         }
         if let Some(info) = self.quantum.clone() {
@@ -225,7 +225,7 @@ impl RigWerkApp {
     /// DSP-safe floor.
     #[cfg(target_os = "linux")]
     pub(crate) fn low_latency_frames(&self) -> u32 {
-        crate::audio::node_latency_frames(
+        rigwerk_audio::node_latency_frames(
             true,
             self.output_buffer,
             self.clock_rate(),
@@ -238,8 +238,8 @@ impl RigWerkApp {
     /// bridge is opening that same device.
     #[cfg(target_os = "linux")]
     fn cached_output_period(&mut self, device_id: &str) -> u32 {
-        if crate::audio::is_native_id(device_id) {
-            return crate::audio::node_latency_frames(
+        if rigwerk_audio::is_native_id(device_id) {
+            return rigwerk_audio::node_latency_frames(
                 self.low_latency_output,
                 self.output_buffer,
                 self.clock_rate(),
@@ -254,7 +254,7 @@ impl RigWerkApp {
                 return *period;
             }
         }
-        let period = crate::audio::planned_output_period(
+        let period = rigwerk_audio::planned_output_period(
             device_id,
             self.low_latency_output,
             self.output_buffer,
@@ -280,7 +280,7 @@ impl RigWerkApp {
             return;
         }
         let output = self.selected_output();
-        if output.demo || !crate::audio::is_pipewire_device(output) {
+        if output.demo || !rigwerk_audio::is_pipewire_device(output) {
             if self.quantum.is_some() {
                 self.quantum = None;
             }
@@ -820,17 +820,17 @@ fn probe_output(
 ) -> Result<DriverActual, String> {
     use cpal::traits::{DeviceTrait, HostTrait};
 
-    if crate::audio::is_native_id(id) {
+    if rigwerk_audio::is_native_id(id) {
         let frames =
-            crate::audio::node_latency_frames(low_latency, buffer_frames, asked_rate, dsp_active);
+            rigwerk_audio::node_latency_frames(low_latency, buffer_frames, asked_rate, dsp_active);
         let rate = asked_rate.max(1);
-        let node = crate::audio::linux_node_name(id).unwrap_or(id);
+        let node = rigwerk_audio::linux_node_name(id).unwrap_or(id);
         let mut notes = vec![format!(
             "This is the PipeWire sink \"{node}\". RigWerk links its own playback node to it and asks that node for {frames} frames ({:.1} ms at {}). The graph stays the clock, so other apps keep playing.",
             block_ms(frames, rate),
             rate_label(rate)
         )];
-        let quantum_device = crate::audio::DeviceItem {
+        let quantum_device = rigwerk_audio::DeviceItem {
             id: id.to_owned(),
             name: String::new(),
             backend: "PIPEWIRE".to_owned(),
@@ -840,7 +840,7 @@ fn probe_output(
             asio_clsid: None,
         };
         let mut tone = DriverTone::Good;
-        if let Some(info) = crate::audio::pipewire_check_output(&quantum_device, frames) {
+        if let Some(info) = rigwerk_audio::pipewire_check_output(&quantum_device, frames) {
             let low = info.fits && info.low_latency;
             notes.push(info.note);
             if !low {
@@ -867,8 +867,8 @@ fn probe_output(
         .default_output_config()
         .map_err(|error| format!("No usable output configuration: {error}"))?;
     let rate = config.sample_rate();
-    let frames = crate::audio::smallest_output_buffer(&config, 32) as u32;
-    let direct = crate::audio::alsa_pcm_is_direct(id);
+    let frames = rigwerk_audio::smallest_output_buffer(&config, 32) as u32;
+    let direct = rigwerk_audio::alsa_pcm_is_direct(id);
     let mut notes = Vec::new();
     match config.buffer_size() {
         cpal::SupportedBufferSize::Range { min, max } => {
@@ -901,7 +901,7 @@ fn probe_output(
                 .to_owned(),
         );
     }
-    let quantum_device = crate::audio::DeviceItem {
+    let quantum_device = rigwerk_audio::DeviceItem {
         id: id.to_owned(),
         name: String::new(),
         backend: "ALSA".to_owned(),
@@ -915,7 +915,7 @@ fn probe_output(
     } else {
         DriverTone::Notice
     };
-    if let Some(info) = crate::audio::pipewire_check_output(&quantum_device, frames) {
+    if let Some(info) = rigwerk_audio::pipewire_check_output(&quantum_device, frames) {
         let low = info.fits && info.low_latency;
         notes.push(info.note);
         if !low {
@@ -934,7 +934,7 @@ fn probe_output(
 /// step it allows.  Notes say what that means for REAL-style.
 #[cfg(target_os = "windows")]
 fn probe_output(id: &str) -> Result<DriverActual, String> {
-    let info = crate::audio::probe_output_driver(wasapi_endpoint(id))?;
+    let info = rigwerk_audio::probe_output_driver(wasapi_endpoint(id))?;
     let rate = info.rate;
     let min = info.min_frames;
     let default = info.default_frames;

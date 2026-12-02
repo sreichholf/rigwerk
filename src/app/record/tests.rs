@@ -6,7 +6,7 @@ use super::{
     record_source_for, recording_path, resolved_record_folder, sanitize_take_name, stamp_from_unix,
 };
 use crate::app::settings::ExtraOutputPref;
-use crate::audio::RecordSource;
+use rigwerk_audio::RecordSource;
 
 fn extra_output(name: &str) -> ExtraOutputPref {
     ExtraOutputPref {
@@ -205,7 +205,7 @@ fn record_path_appends_a_suffix_when_the_take_exists() {
 fn the_recording_status_reads_the_idle_writer() {
     let app = crate::app::blank_app();
     let status = app.engine_recording_status();
-    assert!(matches!(status.phase, crate::audio::RecordPhase::Idle));
+    assert!(matches!(status.phase, rigwerk_audio::RecordPhase::Idle));
     assert_eq!(status.frames, 0);
     assert!(status.error.is_none());
 }

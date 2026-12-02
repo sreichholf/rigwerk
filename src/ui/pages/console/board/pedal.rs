@@ -5,13 +5,13 @@ use eframe::egui;
 use egui::{pos2, CornerRadius, Rect, Sense, Stroke, Vec2};
 
 use crate::app::chain::ChainStage;
-use crate::audio::PitchSettings;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
 use crate::ui::widgets::{
     arrows, dashed_rect, fit_text, palette_focus, row_info, row_menu, ChainEvent, EffectDrag,
     NamDrag, RowMenu,
 };
+use rigwerk_audio::PitchSettings;
 
 const LED_R: f32 = 4.0;
 const READOUT_H: f32 = 22.0;

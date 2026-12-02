@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use crate::app::settings::rate_label;
 use crate::app::RigWerkApp;
-use crate::audio::{OutputMode, MAX_ROUND_TRIP_MS};
+use rigwerk_audio::{OutputMode, MAX_ROUND_TRIP_MS};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -244,7 +244,7 @@ impl RigWerkApp {
     /// While the bridge runs, the mode the driver opened.  A refused
     /// exclusive or low-latency open is the fallback, not what was asked.
     pub(crate) fn output_mode(&self) -> OutputMode {
-        if self.engine.state == crate::audio::EngineState::Running {
+        if self.engine.state == rigwerk_audio::EngineState::Running {
             if let Some(opened) = self.snapshot.opened_output_mode {
                 return opened;
             }
@@ -303,9 +303,9 @@ pub(crate) fn output_mode_phrase(mode: OutputMode) -> &'static str {
     match mode {
         OutputMode::Standard => "Standard",
         OutputMode::LowLatency => "Low latency",
-        OutputMode::Shared => crate::audio::WasapiOutputMode::Shared.label(),
-        OutputMode::RealStyle => crate::audio::WasapiOutputMode::RealStyle.label(),
-        OutputMode::Exclusive => crate::audio::WasapiOutputMode::Exclusive.label(),
+        OutputMode::Shared => rigwerk_audio::WasapiOutputMode::Shared.label(),
+        OutputMode::RealStyle => rigwerk_audio::WasapiOutputMode::RealStyle.label(),
+        OutputMode::Exclusive => rigwerk_audio::WasapiOutputMode::Exclusive.label(),
         OutputMode::Asio => "ASIO",
     }
 }

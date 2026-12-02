@@ -13,7 +13,7 @@ use crate::ui::widgets::{engine_state_label, segmented, status_dot};
 
 use crate::ui::widgets::OutlineButton;
 
-pub(crate) fn dsp_text(dsp: Option<crate::audio::DspTime>) -> String {
+pub(crate) fn dsp_text(dsp: Option<rigwerk_audio::DspTime>) -> String {
     match dsp {
         Some(time) if time.block_ns > 0 => format!(
             "{:.2} ms avg · {:.2} ms peak of {:.1} ms · {:.0}% / {:.0}%",
@@ -44,7 +44,7 @@ fn chunk_text(count: u64) -> String {
 
 /// A non-zero skip that rounds to nothing reads "<1%", so a rare skip
 /// is not reported as none.
-fn percent_text(stats: &crate::audio::LockStats) -> String {
+fn percent_text(stats: &rigwerk_audio::LockStats) -> String {
     // Before any attempt `share` is 0, so the zero-skip case covers it.
     if stats.skipped() == 0 {
         return "0%".to_owned();
@@ -66,7 +66,7 @@ const NO_EFFECT_TRIED: &str = "(no effect ran — bypassed, at mix 0, or the cha
 /// A poisoned chain never processed its chunks, so it does not read as
 /// "no effect ran".  A bypassed effect, or one at mix 0, never runs its
 /// plugin either, which is normal, so the line names those causes.
-fn no_effect_ran(report: &crate::audio::PluginLockReport) -> bool {
+fn no_effect_ran(report: &rigwerk_audio::PluginLockReport) -> bool {
     !report.chain_poisoned
         && report.chain.attempts > 0
         && report.effects.iter().all(|effect| effect.attempts == 0)
@@ -74,7 +74,7 @@ fn no_effect_ran(report: &crate::audio::PluginLockReport) -> bool {
 
 /// A dead chain (a panicking edit) is not contention, so its counters
 /// would read as a misleading skip rate.
-fn chain_lock_text(report: &crate::audio::PluginLockReport) -> String {
+fn chain_lock_text(report: &rigwerk_audio::PluginLockReport) -> String {
     if report.chain_poisoned {
         "chain unavailable after an internal error".to_owned()
     } else {

@@ -10,10 +10,10 @@ use crate::app::issues::StopReason;
 use crate::app::screen::{format_ms, Drawer, SetupSection, Sheet, SHEET_MIN};
 use crate::app::settings::rate_label;
 use crate::app::{Page, RigWerkApp};
-use crate::audio::EngineState;
 use crate::ui::brand;
 use crate::ui::theme::{font, palette, Face, TypeRole};
 use crate::ui::widgets::{engine_state_label, segmented};
+use rigwerk_audio::EngineState;
 
 const DRAWER_W: f32 = 460.0;
 /// How far the sheet's resize handle reaches, above the edge and inside.

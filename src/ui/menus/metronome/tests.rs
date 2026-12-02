@@ -1,7 +1,7 @@
 use crate::app::blank_app;
-use crate::audio::{CLICK_LEVEL_MAX_DB, CLICK_LEVEL_MIN_DB, METRONOME_BPM_MAX, METRONOME_BPM_MIN};
 use crate::ui::widgets::accesskit_frame;
 use eframe::egui;
+use rigwerk_audio::{CLICK_LEVEL_MAX_DB, CLICK_LEVEL_MIN_DB, METRONOME_BPM_MAX, METRONOME_BPM_MIN};
 
 fn slider_named<'a>(
     tree: &'a egui::accesskit::TreeUpdate,

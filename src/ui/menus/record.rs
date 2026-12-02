@@ -3,8 +3,8 @@ use egui::{CornerRadius, RichText, Stroke};
 
 use crate::app::record::{lost_samples_label, record_source};
 use crate::app::RigWerkApp;
-use crate::audio::{EngineState, RecordPhase, RecordSource};
 use crate::ui::theme::{font, palette, Face, TypeRole};
+use rigwerk_audio::{EngineState, RecordPhase, RecordSource};
 
 impl RigWerkApp {
     pub(crate) fn record_control(&mut self, ui: &mut egui::Ui) {
@@ -77,7 +77,7 @@ impl RigWerkApp {
             });
     }
 
-    fn record_menu(&mut self, ui: &mut egui::Ui, status: &crate::audio::RecordStatus) {
+    fn record_menu(&mut self, ui: &mut egui::Ui, status: &rigwerk_audio::RecordStatus) {
         let colours = palette(ui.ctx());
         ui.label(
             RichText::new(self.record_source_line())

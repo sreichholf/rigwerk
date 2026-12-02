@@ -1,5 +1,5 @@
 use super::ChainSelection;
-use crate::audio::EqSlot;
+use rigwerk_audio::EqSlot;
 
 #[test]
 fn eq_edit_round_trips_through_selection() {
@@ -78,8 +78,8 @@ fn output_device_selection_falls_back_to_the_master() {
 }
 
 /// A stack with one block in `position`, for the chain-order tests.
-fn one_block(position: crate::audio::NamPosition) -> crate::audio::NamStack {
-    use crate::audio::{NamBlockControls, NamStack};
+fn one_block(position: rigwerk_audio::NamPosition) -> rigwerk_audio::NamStack {
+    use rigwerk_audio::{NamBlockControls, NamStack};
     let mut stack = NamStack::default();
     stack.push(NamBlockControls {
         id: 0,
@@ -92,8 +92,8 @@ fn one_block(position: crate::audio::NamPosition) -> crate::audio::NamStack {
 #[test]
 fn the_chain_is_in_signal_order_with_the_gate_where_its_slot_says() {
     use super::{chain_stages, ChainStage::*};
-    use crate::audio::GateSlot;
-    let pre = one_block(crate::audio::NamPosition::Pre);
+    use rigwerk_audio::GateSlot;
+    let pre = one_block(rigwerk_audio::NamPosition::Pre);
     assert_eq!(
         chain_stages(2, GateSlot::Post, &pre, false),
         [
@@ -131,7 +131,7 @@ fn the_chain_is_in_signal_order_with_the_gate_where_its_slot_says() {
 #[test]
 fn the_nam_block_sits_before_effects_by_default_and_after_when_post() {
     use super::{chain_stages, ChainStage::*};
-    use crate::audio::{GateSlot, NamPosition};
+    use rigwerk_audio::{GateSlot, NamPosition};
     assert_eq!(NamPosition::default(), NamPosition::Pre);
     let pre = one_block(NamPosition::Pre);
     let post = one_block(NamPosition::Post);
@@ -164,7 +164,7 @@ fn the_nam_block_sits_before_effects_by_default_and_after_when_post() {
 #[test]
 fn nam_blocks_in_both_positions_appear_in_signal_order() {
     use super::{chain_stages, neighbour_stage, ChainStage::*};
-    use crate::audio::{GateSlot, NamBlockControls, NamPosition, NamStack};
+    use rigwerk_audio::{GateSlot, NamBlockControls, NamPosition, NamStack};
     let mut stack = NamStack::default();
     for (id, position) in [
         (0, NamPosition::Pre),
@@ -212,8 +212,8 @@ fn nam_blocks_in_both_positions_appear_in_signal_order() {
 #[test]
 fn neighbours_walk_the_chain_and_stop_at_its_ends() {
     use super::{neighbour_stage, ChainStage::*};
-    use crate::audio::GateSlot;
-    let nam = one_block(crate::audio::NamPosition::Pre);
+    use rigwerk_audio::GateSlot;
+    let nam = one_block(rigwerk_audio::NamPosition::Pre);
     let next = |stage, gate| neighbour_stage(stage, 1, gate, &nam, false, true);
     let previous = |stage, gate| neighbour_stage(stage, 1, gate, &nam, false, false);
     assert_eq!(next(PreEq, GateSlot::Pre), Some(Gate));
@@ -243,7 +243,7 @@ fn neighbours_walk_the_chain_and_stop_at_its_ends() {
 fn stages_switch_on_and_off_per_path() {
     use super::ChainStage;
     // Switching an effect publishes a view set, which only the UI thread does.
-    let _main = crate::audio::claim_main_thread();
+    let _main = rigwerk_audio::claim_main_thread();
     let mut app = crate::app::blank_app();
     assert!(app.stage_on(0, ChainStage::PreEq));
     app.set_stage_on(0, ChainStage::PreEq, false);
@@ -253,7 +253,7 @@ fn stages_switch_on_and_off_per_path() {
     assert!(app.stage_on(0, ChainStage::Gate));
     app.engine.restore_plugins(
         0,
-        vec![crate::audio::PluginPref {
+        vec![rigwerk_audio::PluginPref {
             name: "A".to_owned(),
             path: "a.vst3".to_owned(),
             ..Default::default()
@@ -268,7 +268,7 @@ fn stages_switch_on_and_off_per_path() {
 #[test]
 fn the_pitch_stage_switches_on_and_off_and_keeps_its_settings() {
     use super::ChainStage;
-    use crate::audio::PitchSettings;
+    use rigwerk_audio::PitchSettings;
     let mut app = crate::app::blank_app();
     assert!(!app.stage_on(0, ChainStage::Pitch), "off by default");
     app.set_path_pitch(PitchSettings {
@@ -291,7 +291,7 @@ fn the_pitch_stage_switches_on_and_off_and_keeps_its_settings() {
 #[test]
 fn the_pitch_stage_is_first_and_not_on_a_return() {
     use super::{chain_stages, neighbour_stage, ChainStage::*};
-    use crate::audio::{GateSlot, NamPosition};
+    use rigwerk_audio::{GateSlot, NamPosition};
     let nam = one_block(NamPosition::Pre);
     assert_eq!(
         chain_stages(1, GateSlot::Pre, &nam, true),
@@ -316,7 +316,7 @@ fn the_pitch_stage_is_first_and_not_on_a_return() {
 #[test]
 fn the_double_is_first_and_not_on_a_return() {
     use super::{chain_stages, neighbour_stage, ChainStage::*};
-    use crate::audio::{GateSlot, NamPosition};
+    use rigwerk_audio::{GateSlot, NamPosition};
     let nam = one_block(NamPosition::Pre);
     assert_eq!(
         chain_stages(0, GateSlot::Post, &nam, false)[..2],
@@ -333,7 +333,7 @@ fn the_double_is_first_and_not_on_a_return() {
 #[test]
 fn the_double_stage_switches_on_and_off_and_keeps_its_settings() {
     use super::ChainStage;
-    use crate::audio::DoubleSettings;
+    use rigwerk_audio::DoubleSettings;
     let mut app = crate::app::blank_app();
     assert!(!app.stage_on(0, ChainStage::Double), "off by default");
     app.set_path_double(DoubleSettings {

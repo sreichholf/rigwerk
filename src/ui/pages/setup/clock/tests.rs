@@ -7,8 +7,8 @@ use super::{
     bridge_buffer_mode_picker, bridge_buffer_modes_fit, bridge_buffer_tab_row_width,
     fixed_bridge_buffer_size,
 };
-use crate::audio::BufferMode;
 use crate::ui::theme;
+use rigwerk_audio::BufferMode;
 
 /// A width where the three tabs do not fit.
 const NARROW_W: f32 = 150.0;

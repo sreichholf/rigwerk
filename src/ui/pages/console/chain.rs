@@ -13,13 +13,13 @@ use super::DensityStep;
 use crate::app::chain::ChainStage;
 use crate::app::screen::{format_ms, Sheet};
 use crate::app::RigWerkApp;
-use crate::audio::{GateSlot, NamPosition, MAX_EFFECTS};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{
     add_effect_row, chain_event, chain_row, effects_header, format_db, ChainEvent, ChainMark,
     ChainRow, EffectDrag, NamDrag, CHAIN_ROW_H,
 };
+use rigwerk_audio::{GateSlot, NamPosition, MAX_EFFECTS};
 
 /// Includes the gap under the row.
 const ROW_PITCH: f32 = CHAIN_ROW_H + 4.0;

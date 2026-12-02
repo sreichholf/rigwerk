@@ -1,7 +1,7 @@
 use super::LatencySource;
 use crate::app::blank_app;
 use crate::app::latency::{LoopbackKind, MeasuredLatency};
-use crate::audio::EngineState;
+use rigwerk_audio::EngineState;
 
 fn measurement() -> MeasuredLatency {
     MeasuredLatency {

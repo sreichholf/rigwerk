@@ -7,10 +7,10 @@ use std::f32::consts::PI;
 use eframe::egui;
 use egui::{Align2, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 
-use crate::audio::TuneState;
 use crate::ui::fonts::Face;
 use crate::ui::theme::ts;
 use crate::ui::theme::{font, with_alpha, Palette, TypeRole};
+use rigwerk_audio::TuneState;
 
 use super::{signed_cents, state_colour};
 

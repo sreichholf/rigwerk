@@ -5,12 +5,12 @@ use egui::{Align, Layout, RichText, Vec2};
 
 use crate::app::match_paths::{MatchPathReason, MATCH_PATHS_SECONDS};
 use crate::app::RigWerkApp;
-use crate::audio::{LOUDNESS_TARGET_MAX_LUFS, LOUDNESS_TARGET_MIN_LUFS, SILENCE_LUFS};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
 use crate::ui::widgets::{
     format_db, heading, row_info, segmented, styled_slider, OutlineButton, SliderStyle,
 };
+use rigwerk_audio::{LOUDNESS_TARGET_MAX_LUFS, LOUDNESS_TARGET_MIN_LUFS, SILENCE_LUFS};
 
 const COLUMN_GAP: f32 = 24.0;
 const MIN_TWO_COLUMNS_W: f32 = 760.0;

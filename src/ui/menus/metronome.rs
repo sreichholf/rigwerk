@@ -2,11 +2,11 @@ use eframe::egui;
 use egui::{CornerRadius, RichText, Stroke};
 
 use crate::app::RigWerkApp;
-use crate::audio::{
-    CLICK_LEVEL_MAX_DB, CLICK_LEVEL_MIN_DB, CLICK_RHYTHMS, METRONOME_BPM_MAX, METRONOME_BPM_MIN,
-};
 use crate::ui::theme::{font, palette, Face, TypeRole};
 use crate::ui::widgets::{format_db, styled_slider, SliderStyle};
+use rigwerk_audio::{
+    CLICK_LEVEL_MAX_DB, CLICK_LEVEL_MIN_DB, CLICK_RHYTHMS, METRONOME_BPM_MAX, METRONOME_BPM_MIN,
+};
 
 impl RigWerkApp {
     pub(crate) fn metronome_control(&mut self, ui: &mut egui::Ui) {

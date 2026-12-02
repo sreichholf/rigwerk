@@ -8,11 +8,13 @@ use egui::{Align, Layout, RichText, Vec2};
 use super::catalog::{catalog_columns, catalog_empty_note, CatalogPick, CatalogRow};
 use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
-use crate::audio::{NamPosition, MAX_NAM_BLOCKS, NAM_MAX_TRIM_DB, NAM_MIN_TRIM_DB, NAM_SOFT_LIMIT};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
 use crate::ui::widgets::{
     format_db, row_info, segmented, styled_slider, OutlineButton, SliderStyle, TextField, CONTROL_H,
+};
+use rigwerk_audio::{
+    NamPosition, MAX_NAM_BLOCKS, NAM_MAX_TRIM_DB, NAM_MIN_TRIM_DB, NAM_SOFT_LIMIT,
 };
 
 const LABEL_W: f32 = 96.0;

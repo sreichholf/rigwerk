@@ -1,5 +1,5 @@
 use crate::app::RigWerkApp;
-use crate::audio::EngineState;
+use rigwerk_audio::EngineState;
 
 /// Input block + bridge buffer at the input rate, plus the output step at the
 /// output rate.  Same terms as `latency_ms`, with no extra fudge.
@@ -20,7 +20,7 @@ fn latency_app() -> RigWerkApp {
     app.devices.use_asio_input = false;
     app.output_gain = 0.0;
     app.low_latency_output = false;
-    app.wasapi_output_mode = crate::audio::WasapiOutputMode::Shared;
+    app.wasapi_output_mode = rigwerk_audio::WasapiOutputMode::Shared;
     app.output_rate = 48_000;
     app.session_name = String::new();
     app
@@ -29,15 +29,15 @@ fn latency_app() -> RigWerkApp {
 #[test]
 fn set_wasapi_output_mode_keeps_the_legacy_bool_aligned() {
     let mut app = latency_app();
-    app.set_wasapi_output_mode(crate::audio::WasapiOutputMode::Shared);
+    app.set_wasapi_output_mode(rigwerk_audio::WasapiOutputMode::Shared);
     assert!(!app.low_latency_output);
-    app.set_wasapi_output_mode(crate::audio::WasapiOutputMode::RealStyle);
+    app.set_wasapi_output_mode(rigwerk_audio::WasapiOutputMode::RealStyle);
     assert!(app.low_latency_output);
-    app.set_wasapi_output_mode(crate::audio::WasapiOutputMode::Exclusive);
+    app.set_wasapi_output_mode(rigwerk_audio::WasapiOutputMode::Exclusive);
     assert!(!app.low_latency_output);
     assert_eq!(
         app.wasapi_output_mode,
-        crate::audio::WasapiOutputMode::Exclusive
+        rigwerk_audio::WasapiOutputMode::Exclusive
     );
 }
 
@@ -111,11 +111,11 @@ fn bridge_setters_clamp_like_a_saved_preference() {
 
     // The clock setter pushes as it stores, unlike the rate and buffer pairs
     // that the next `sync_bridge_config` pass re-opens the bridge with.
-    app.set_bridge_buffer_mode(crate::audio::BufferMode::Fixed);
-    assert_eq!(app.bridge_buffer_mode, crate::audio::BufferMode::Fixed);
+    app.set_bridge_buffer_mode(rigwerk_audio::BufferMode::Fixed);
+    assert_eq!(app.bridge_buffer_mode, rigwerk_audio::BufferMode::Fixed);
     assert_eq!(
         app.engine.shared.bridge_buffer_mode(),
-        crate::audio::BufferMode::Fixed
+        rigwerk_audio::BufferMode::Fixed
     );
     app.set_bridge_buffer_ms(12.5);
     assert_eq!(app.bridge_buffer_ms, 12.5);
@@ -456,7 +456,7 @@ fn console_levels_are_clamped_and_switches_stored() {
 #[test]
 fn a_push_over_the_placeholder_inventory_keeps_a_saved_extra_output_id() {
     let mut app = crate::app::blank_app();
-    app.devices.inventory = crate::audio::placeholder_inventory();
+    app.devices.inventory = rigwerk_audio::placeholder_inventory();
     app.extra_outputs
         .push(crate::app::settings::ExtraOutputPref {
             id: "alsa:hw:Quad".to_owned(),
@@ -473,7 +473,7 @@ fn a_push_over_the_placeholder_inventory_keeps_a_saved_extra_output_id() {
 fn the_engine_reads_follow_the_engine() {
     use std::sync::atomic::Ordering;
 
-    use crate::audio::{AsioPanelSide, DspTime};
+    use rigwerk_audio::{AsioPanelSide, DspTime};
 
     let mut app = crate::app::blank_app();
     assert_eq!(app.engine_state(), EngineState::Idle);
@@ -515,7 +515,7 @@ fn the_engine_reads_follow_the_engine() {
 
 #[test]
 fn a_selected_asio_driver_makes_the_panel_wait_for_the_bridge() {
-    use crate::audio::{AsioPanelSide, DeviceItem};
+    use rigwerk_audio::{AsioPanelSide, DeviceItem};
 
     let mut app = crate::app::blank_app();
     app.devices.inventory.asio.push(DeviceItem {
@@ -546,7 +546,7 @@ fn a_selected_asio_driver_makes_the_panel_wait_for_the_bridge() {
 
 #[test]
 fn request_asio_panel_raises_the_engine_flag() {
-    use crate::audio::AsioPanelSide;
+    use rigwerk_audio::AsioPanelSide;
 
     let mut app = crate::app::blank_app();
     assert!(!app.engine.shared.asio_panel.take(AsioPanelSide::Input));
@@ -560,7 +560,7 @@ fn request_asio_panel_raises_the_engine_flag() {
 
 #[test]
 fn reset_plugin_lock_counters_clears_the_engine_report() {
-    let _main = crate::audio::claim_main_thread();
+    let _main = rigwerk_audio::claim_main_thread();
     let mut app = crate::app::blank_app();
     {
         let path = app.engine.shared.path(0);

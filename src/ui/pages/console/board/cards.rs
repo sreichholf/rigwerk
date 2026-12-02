@@ -276,8 +276,8 @@ pub(super) fn output(app: &mut RigWerkApp, ui: &mut egui::Ui, device: usize, rec
         &mut body,
         row.settings.level_db,
         FaderRange {
-            min_db: crate::audio::DEVICE_LEVEL_MIN_DB,
-            max_db: crate::audio::DEVICE_LEVEL_MAX_DB,
+            min_db: rigwerk_audio::DEVICE_LEVEL_MIN_DB,
+            max_db: rigwerk_audio::DEVICE_LEVEL_MAX_DB,
         },
         &row.name,
         Some(row.settings.mute),

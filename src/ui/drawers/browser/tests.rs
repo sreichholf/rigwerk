@@ -4,8 +4,8 @@ use eframe::egui::{self, accesskit::Toggled};
 
 use crate::app::blank_app;
 use crate::app::plugins::PluginCandidate;
-use crate::audio::{PluginFormat, PluginPref};
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
+use rigwerk_audio::{PluginFormat, PluginPref};
 
 fn candidate(name: &str, category: &str) -> PluginCandidate {
     PluginCandidate {
@@ -133,17 +133,17 @@ fn the_list_only_builds_the_rows_on_screen() {
 
 #[test]
 fn enter_adds_the_chosen_effect_and_leaves_the_browser_open() {
-    let _main = crate::audio::claim_main_thread();
-    let _loader = crate::audio::set_test_loader(|_pref, _rate| {
+    let _main = rigwerk_audio::claim_main_thread();
+    let _loader = rigwerk_audio::set_test_loader(|_pref, _rate| {
         Ok((
-            crate::audio::clap::tests::fake_plugin_with_latency_for_test(0),
+            rigwerk_audio::clap::tests::fake_plugin_with_latency_for_test(0),
             false,
         ))
     });
     let mut hall = candidate("Hall", "Reverb");
-    hall.path = PathBuf::from(format!("{}hall", crate::audio::TEST_PATH));
+    hall.path = PathBuf::from(format!("{}hall", rigwerk_audio::TEST_PATH));
     let mut room = candidate("Room", "Reverb");
-    room.path = PathBuf::from(format!("{}room", crate::audio::TEST_PATH));
+    room.path = PathBuf::from(format!("{}room", rigwerk_audio::TEST_PATH));
     let mut app = blank_app();
     app.plugin_browser.library = vec![hall, room];
     app.open_effect_browser(0, 0);
@@ -169,15 +169,15 @@ fn enter_adds_the_chosen_effect_and_leaves_the_browser_open() {
 
 #[test]
 fn shift_enter_adds_and_opens_the_controls() {
-    let _main = crate::audio::claim_main_thread();
-    let _loader = crate::audio::set_test_loader(|_pref, _rate| {
+    let _main = rigwerk_audio::claim_main_thread();
+    let _loader = rigwerk_audio::set_test_loader(|_pref, _rate| {
         Ok((
-            crate::audio::clap::tests::fake_plugin_with_latency_for_test(0),
+            rigwerk_audio::clap::tests::fake_plugin_with_latency_for_test(0),
             false,
         ))
     });
     let mut room = candidate("Room", "Reverb");
-    room.path = PathBuf::from(format!("{}room", crate::audio::TEST_PATH));
+    room.path = PathBuf::from(format!("{}room", rigwerk_audio::TEST_PATH));
     let mut app = blank_app();
     app.plugin_browser.library = vec![room];
     app.open_effect_browser(0, 0);

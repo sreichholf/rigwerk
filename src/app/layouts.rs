@@ -6,7 +6,7 @@
 
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
-use crate::audio::{ChannelMap, PathMapSettings};
+use rigwerk_audio::{ChannelMap, PathMapSettings};
 /// The input routing that keeps IN 1 on L and IN 2 on R.
 const STEREO_IN: [[bool; 4]; 2] = [[true, false, false, false], [false, true, false, false]];
 /// IN 1 on both L and R (a mono guitar).

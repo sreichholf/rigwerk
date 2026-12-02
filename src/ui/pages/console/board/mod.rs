@@ -15,8 +15,6 @@ use crate::app::chain::{chain_stages, ChainStage};
 use crate::app::paths::PathInfo;
 use crate::app::screen::{format_ms, Sheet};
 use crate::app::RigWerkApp;
-use crate::audio::path_level_gain;
-use crate::audio::{MAX_EFFECTS, MAX_PATHS};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
 use crate::ui::widgets::{
@@ -24,6 +22,8 @@ use crate::ui::widgets::{
 };
 use geom::{layout, Band, Board, Input, PathInput, PathRow, Port, Stroke as Cable, Tier};
 use pedal::{PedalEvent, StageSnap};
+use rigwerk_audio::path_level_gain;
+use rigwerk_audio::{MAX_EFFECTS, MAX_PATHS};
 
 const INPUT_W: f32 = 184.0;
 const GUTTER: f32 = 96.0;
@@ -632,8 +632,8 @@ impl RigWerkApp {
         if styled_slider(
             &mut hui,
             &mut level,
-            crate::audio::PATH_LEVEL_MIN_DB,
-            crate::audio::PATH_LEVEL_MAX_DB,
+            rigwerk_audio::PATH_LEVEL_MIN_DB,
+            rigwerk_audio::PATH_LEVEL_MAX_DB,
             0.1,
             SliderStyle::named(colours.meter, format!("{} level", snap.name))
                 .value(shown)

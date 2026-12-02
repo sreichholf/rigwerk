@@ -1,0 +1,10 @@
+[package]
+name = "rigwerk-core"
+version = "0.9.0"
+edition = "2021"
+rust-version = "1.95"
+description = "RigWerk delay lines and the audio-thread allocation guard"
+license = "GPL-3.0-or-later"
+
+[features]
+test-support = []

@@ -5,8 +5,8 @@ use egui::{pos2, Event, Modifiers, Pos2};
 use super::{reduction_fraction, slot_hint, GateUnit, GATE_CONTROLS};
 use crate::app::chain::{chain_stages, ChainStage};
 use crate::app::{blank_app, RigWerkApp};
-use crate::audio::{EngineState, GateKey, GateSettings, GateSlot};
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
+use rigwerk_audio::{EngineState, GateKey, GateSettings, GateSlot};
 
 fn gate(app: &RigWerkApp) -> GateSettings {
     app.paths[0].as_ref().expect("path 0").mix.gate

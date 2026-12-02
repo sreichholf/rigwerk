@@ -174,7 +174,7 @@ impl RigWerkApp {
         self.mute = session.mute;
         self.drift = session.drift;
         let mode = session.wasapi_output_mode.unwrap_or_else(|| {
-            crate::audio::WasapiOutputMode::from_low_latency(session.low_latency_output)
+            rigwerk_audio::WasapiOutputMode::from_low_latency(session.low_latency_output)
         });
         self.set_wasapi_output_mode(mode);
         self.bridge_buffer_mode = bridge_buffer_from_pref(session.bridge_buffer_mode);

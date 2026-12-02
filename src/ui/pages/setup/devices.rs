@@ -10,7 +10,6 @@ use crate::app::devices::is_wrapper_driver;
 use crate::app::screen::SetupSection;
 use crate::app::settings::{rate_label, BUFFERS, RATES};
 use crate::app::{LogTone, RigWerkApp};
-use crate::audio::{AsioPanelSide, DeviceItem, EngineState, WasapiOutputMode};
 use crate::ui::fonts::Face;
 use crate::ui::pages::setup::driver_line::driver_line;
 use crate::ui::pages::setup::{hint, panel};
@@ -18,6 +17,7 @@ use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{
     asio_panel_chip, fit_text, palette_focus, row_info, segmented, TextField,
 };
+use rigwerk_audio::{AsioPanelSide, DeviceItem, EngineState, WasapiOutputMode};
 
 /// Allocated height of one row, including the gap under it.
 pub(crate) const DEVICE_ROW_H: f32 = 30.0;
@@ -119,7 +119,7 @@ pub(crate) fn device_row(
     peers: &[DeviceItem],
 ) -> bool {
     let colours = palette(ui.ctx());
-    let label = crate::audio::device_choice_label(device, peers);
+    let label = rigwerk_audio::device_choice_label(device, peers);
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, DEVICE_ROW_H), Sense::click());
     let card = egui::Rect::from_min_size(
@@ -279,7 +279,7 @@ pub(crate) fn filter_group<'a>(
         }
         if !filter.is_empty()
             && !device_matches_filter(
-                &crate::audio::device_choice_label(device, peers),
+                &rigwerk_audio::device_choice_label(device, peers),
                 &device.backend,
                 filter,
             )

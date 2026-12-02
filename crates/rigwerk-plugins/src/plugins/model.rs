@@ -1,0 +1,377 @@
+//! UI side of one path's effect chain.  Slots are loaded and activated
+//! here before a command sends them.  The audio thread never takes this
+//! model's lock.
+//!
+//! [`ChainModel::flush`] never waits on the audio side.  A live runtime
+//! applies commands on its next block, and returned slots come back on a
+//! later flush, for the caller to destroy on the UI thread.
+
+use std::collections::VecDeque;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+use super::chain::{
+    release_command, release_slot, ChainCommand, ChainHome, ChainRuntime, COMMAND_QUEUE,
+    MAX_EFFECTS, RETURN_QUEUE,
+};
+#[cfg(any(test, feature = "test-support"))]
+use super::handle::LoadedPlugin;
+use super::handle::PluginHandle;
+use super::pref::PluginPref;
+use super::queue::{queue, Consumer, Producer};
+use super::slot::{Slot, SlotLink, SlotPark};
+
+/// Slots to open.  The caller builds them and passes them to
+/// [`ChainModel::install`]; this plan does not load.
+pub struct ReloadPlan {
+    pub previous_rate: u32,
+    pub jobs: Vec<(usize, PluginPref)>,
+    /// The jobs' indices whose plugin asked to be rebuilt.
+    pub requested: Vec<usize>,
+}
+
+pub struct ChainModel {
+    /// The chain as it stands once every queued command has applied.
+    /// Ahead of the runtime until then.
+    links: Vec<SlotLink>,
+    rate: u32,
+    commands: Producer<ChainCommand>,
+    /// Commands that did not fit the queue yet, oldest first.
+    backlog: VecDeque<ChainCommand>,
+    returns: Consumer<Box<Slot>>,
+    home: Arc<ChainHome>,
+    /// The engine owns it, so a slot released here outlives every run.
+    slot_park: Arc<SlotPark>,
+}
+
+impl ChainModel {
+    /// `sample_rate` 0 means 48 kHz.  `chain_bypass` is the path's bypass
+    /// flag; the runtime loads it every block.
+    pub fn new(sample_rate: u32, chain_bypass: Arc<AtomicBool>, slot_park: Arc<SlotPark>) -> Self {
+        let rate = if sample_rate == 0 {
+            48_000
+        } else {
+            sample_rate
+        };
+        let command_park = Arc::clone(&slot_park);
+        let return_park = Arc::clone(&slot_park);
+        let (commands, command_rx) = queue(COMMAND_QUEUE, move |command| {
+            release_command(command, &command_park)
+        });
+        let (return_tx, returns) =
+            queue(RETURN_QUEUE, move |slot| release_slot(slot, &return_park));
+        let runtime = ChainRuntime::new(
+            rate,
+            chain_bypass,
+            command_rx,
+            return_tx,
+            Arc::clone(&slot_park),
+        );
+        Self {
+            links: Vec::new(),
+            rate,
+            commands,
+            backlog: VecDeque::new(),
+            returns,
+            home: ChainHome::new(runtime),
+            slot_park,
+        }
+    }
+
+    pub fn home(&self) -> Arc<ChainHome> {
+        Arc::clone(&self.home)
+    }
+
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    pub fn links(&self) -> &[SlotLink] {
+        &self.links
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.links.len() >= MAX_EFFECTS
+    }
+
+    pub fn has_unopened(&self) -> bool {
+        self.links.iter().any(SlotLink::needs_open)
+    }
+
+    fn send(&mut self, command: ChainCommand) {
+        self.backlog.push_back(command);
+    }
+
+    /// Never waits on the audio side.  A runtime this does not hold applies
+    /// the commands on its next block; those slots come back on a later
+    /// flush.  The caller releases what comes back, on the UI thread.
+    #[must_use]
+    #[allow(clippy::vec_box)] // The boxes travel queued: collecting them moves no slot.
+    pub fn flush(&mut self) -> Vec<Box<Slot>> {
+        let mut returned = Vec::new();
+        loop {
+            // First, so a runtime parked with a full return queue has room.
+            returned.extend(std::iter::from_fn(|| self.returns.pop()));
+            while let Some(command) = self.backlog.pop_front() {
+                if let Err(command) = self.commands.push(command) {
+                    self.backlog.push_front(command);
+                    break;
+                }
+            }
+            if self.commands.is_empty() {
+                break;
+            }
+            // Parked again as the lease drops, before the slots it handed
+            // back are collected.
+            let applied = match self.home.take() {
+                Some(mut runtime) => runtime.apply_commands(),
+                None => false,
+            };
+            returned.extend(std::iter::from_fn(|| self.returns.pop()));
+            // A full queue (or return queue) held commands back: go round
+            // again with the room just made.
+            if !applied {
+                break;
+            }
+        }
+        returned.extend(std::iter::from_fn(|| self.returns.pop()));
+        returned
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn pending(&self) -> bool {
+        !self.backlog.is_empty() || !self.commands.is_empty()
+    }
+
+    /// Only the first [`MAX_EFFECTS`] prefs are kept.
+    pub fn restore(&mut self, mut prefs: Vec<PluginPref>) {
+        for index in (0..self.links.len()).rev() {
+            self.send(ChainCommand::Remove { index });
+        }
+        self.links.clear();
+        if prefs.len() > MAX_EFFECTS {
+            eprintln!(
+                "[plugins] a path holds at most {MAX_EFFECTS} effects; {} were not restored",
+                prefs.len() - MAX_EFFECTS
+            );
+            prefs.truncate(MAX_EFFECTS);
+        }
+        for pref in prefs {
+            self.append(Slot::empty(pref));
+        }
+    }
+
+    /// Hands `slot` back when the chain is full.
+    #[allow(clippy::result_large_err)] // The caller drops the slot it gets back.
+    pub fn push(&mut self, slot: Slot) -> Result<(), Slot> {
+        if self.is_full() {
+            return Err(slot);
+        }
+        self.append(slot);
+        Ok(())
+    }
+
+    fn append(&mut self, slot: Slot) {
+        let index = self.links.len();
+        self.links.push(slot.link());
+        self.send(ChainCommand::Insert {
+            index,
+            slot: Box::new(slot),
+        });
+    }
+
+    /// The runtime hands the slot back; this does not destroy it.
+    pub fn remove(&mut self, index: usize) {
+        if index < self.links.len() {
+            self.links.remove(index);
+            self.send(ChainCommand::Remove { index });
+        }
+    }
+
+    pub fn move_slot(&mut self, index: usize, delta: isize) {
+        if index >= self.links.len() {
+            return;
+        }
+        let target = (index as isize + delta).clamp(0, self.links.len() as isize - 1) as usize;
+        if target != index {
+            self.links.swap(index, target);
+            self.send(ChainCommand::Swap {
+                a: index,
+                b: target,
+            });
+        }
+    }
+
+    /// Keeps the replaced effect's controls, so mix, bypass and the
+    /// counters carry over.
+    fn replace(&mut self, index: usize, mut slot: Slot) {
+        let Some(link) = self.links.get_mut(index) else {
+            return;
+        };
+        slot.controls = Arc::clone(&link.controls);
+        *link = slot.link();
+        self.send(ChainCommand::Replace {
+            index,
+            slot: Box::new(slot),
+        });
+    }
+
+    fn set_rate(&mut self, rate: u32) {
+        if rate != self.rate {
+            self.rate = rate;
+            self.send(ChainCommand::SetRate(rate));
+        }
+    }
+
+    /// Does not load.  Every slot when the rate changed, otherwise the
+    /// never-opened ones and those whose plugin asked to be rebuilt.  A
+    /// rate change with nothing installed is applied here.
+    pub fn reload_plan(&mut self, rate: u32) -> Option<ReloadPlan> {
+        let rate_changed = rate != self.rate;
+        let jobs: Vec<(usize, PluginPref)> = self
+            .links
+            .iter()
+            .enumerate()
+            .filter(|(_, link)| rate_changed || link.needs_open() || link.reload_wanted())
+            .map(|(index, link)| (index, link.restore_pref()))
+            .collect();
+        let requested = jobs
+            .iter()
+            .map(|(index, _)| *index)
+            .filter(|&index| self.links[index].reload_wanted())
+            .collect();
+        if jobs.is_empty() {
+            self.set_rate(rate);
+            return None;
+        }
+        Some(ReloadPlan {
+            previous_rate: self.rate,
+            jobs,
+            requested,
+        })
+    }
+
+    /// Only slots whose plugin asked to be rebuilt.  A reload request
+    /// opens nothing else.
+    pub fn request_plan(&mut self) -> Option<ReloadPlan> {
+        let jobs: Vec<(usize, PluginPref)> = self
+            .links
+            .iter()
+            .enumerate()
+            .filter(|(_, link)| link.reload_wanted())
+            .map(|(index, link)| (index, link.restore_pref()))
+            .collect();
+        (!jobs.is_empty()).then(|| ReloadPlan {
+            previous_rate: self.rate,
+            requested: jobs.iter().map(|(index, _)| *index).collect(),
+            jobs,
+        })
+    }
+
+    pub fn install(&mut self, rate: u32, built: Vec<(usize, Slot)>) {
+        for (index, slot) in built {
+            self.replace(index, slot);
+        }
+        self.set_rate(rate);
+    }
+
+    /// Opens a saved slot so its controls can be shown before playback,
+    /// or reads a loaded one's control list again.
+    pub fn ensure_loaded(&mut self, index: usize) {
+        if self.open_if_needed(index) {
+            return;
+        }
+        if let Some(handle) = self.links.get(index).and_then(|link| link.plugin.as_ref()) {
+            handle.refresh_parameters();
+        }
+    }
+
+    /// True when it opened one, failed or not.  That read the fresh
+    /// control list.
+    fn open_if_needed(&mut self, index: usize) -> bool {
+        let Some(link) = self.links.get(index) else {
+            return false;
+        };
+        if !link.needs_open() {
+            return false;
+        }
+        let slot = Slot::loaded(link.saved_pref(), self.rate);
+        self.replace(index, slot);
+        true
+    }
+
+    /// Opens a never-opened slot first.  A loaded slot is reached through
+    /// its link (`PathControls::set_plugin_parameter`).
+    pub fn set_parameter(&mut self, index: usize, id: u32, value: f64) -> Result<(), String> {
+        self.open_handle(index)?
+            .set_parameter(id, value)
+            .map(|_| ())
+    }
+
+    /// The plugin's own defaults, and the saved overrides are forgotten.
+    /// Opens a never-opened slot first.
+    pub fn reset_parameters(&mut self, index: usize) -> Result<(), String> {
+        self.open_handle(index)?.reset_parameters()
+    }
+
+    fn open_handle(&mut self, index: usize) -> Result<PluginHandle, String> {
+        self.open_if_needed(index);
+        let Some(link) = self.links.get(index) else {
+            return Err("That effect is no longer in the chain".to_owned());
+        };
+        match &link.plugin {
+            Some(plugin) => Ok(plugin.clone()),
+            None => Err(link
+                .error
+                .clone()
+                .unwrap_or_else(|| "The plugin is not loaded".to_owned())),
+        }
+    }
+
+    /// The UI sets bypass through the published links
+    /// (`PathControls::set_plugin_bypass`).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_bypass(&mut self, index: usize, bypass: bool) {
+        if let Some(link) = self.links.get(index) {
+            link.controls.set_bypass(bypass);
+        }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn insert_clap_for_test(&mut self, plugin: LoadedPlugin) {
+        self.append(super::chain::clap_slot_for_test(plugin, self.rate));
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn insert_delay_for_test(&mut self, latency: u32) {
+        self.append(Slot::delay_for_test(latency));
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn insert_tracked_slot_for_test(&mut self) {
+        self.append(Slot::tracked_for_test());
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn built_rates(&self) -> Vec<Option<u32>> {
+        self.links.iter().map(|link| link.built_rate).collect()
+    }
+}
+
+impl Drop for ChainModel {
+    fn drop(&mut self) {
+        // The links hold handles of the plugins in those slots: gone first,
+        // so a slot released to the park is its plugin's last owner, and the
+        // main thread destroys it.
+        self.links.clear();
+        for command in self.backlog.drain(..) {
+            release_command(command, &self.slot_park);
+        }
+        while let Some(slot) = self.returns.pop() {
+            release_slot(slot, &self.slot_park);
+        }
+    }
+}
+
+#[cfg(test)]
+pub mod tests;

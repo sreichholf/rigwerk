@@ -14,12 +14,11 @@ use crate::app::paths::PathInfo;
 use crate::app::settings::{bridge_buffer_from_pref, bridge_buffer_to_pref, BUFFERS};
 use crate::app::RigWerkApp;
 #[cfg(target_os = "linux")]
-use crate::audio::QuantumInfo;
-use crate::audio::{
+use rigwerk_audio::QuantumInfo;
+use rigwerk_audio::{
     BufferMode, CallbackFailure, EngineState, EXTRA_OUTPUT_DRIFT_LIMIT_PPM, MAX_ALIGN,
     MAX_EXTRA_OUTPUTS, SAFETY_CEILING_DB, SAFETY_GR_DB,
 };
-
 pub(crate) const DSP_WARN_SHARE: f32 = 0.70;
 pub(crate) const DSP_WARN_CLEAR: f32 = 0.60;
 pub(crate) const DSP_ERROR_SHARE: f32 = 0.95;
@@ -840,7 +839,7 @@ impl RigWerkApp {
             }
             let through_return = self.return_slots().into_iter().any(|ret| {
                 self.paths[ret].as_ref().is_some_and(|path| !path.mix.mute)
-                    && crate::audio::path_level_gain(self.path_send(info.slot, ret)) > 0.0
+                    && rigwerk_audio::path_level_gain(self.path_send(info.slot, ret)) > 0.0
                     && played(ret)
             });
             if played(info.slot) || through_return {
@@ -876,14 +875,14 @@ impl RigWerkApp {
     fn dsp_restart_target(&self) -> Option<u32> {
         if self.engine.state != EngineState::Running
             || !self.low_latency_output
-            || !crate::audio::is_native_id(&self.selected_output().id)
+            || !rigwerk_audio::is_native_id(&self.selected_output().id)
             || self.engine.quantum_note().is_some()
             || !self.engine.shared.dsp_active()
         {
             return None;
         }
         let current = self.snapshot.output_step_frames.max(1);
-        let target = crate::audio::dsp_safe_frames(self.clock_rate());
+        let target = rigwerk_audio::dsp_safe_frames(self.clock_rate());
         (target > current).then_some(target)
     }
 
@@ -1397,7 +1396,7 @@ impl RigWerkApp {
                 }
             }
             IssueAction::SharedOutput => {
-                self.set_wasapi_output_mode(crate::audio::WasapiOutputMode::Shared);
+                self.set_wasapi_output_mode(rigwerk_audio::WasapiOutputMode::Shared);
                 self.push_log("WASAPI clock: Shared output.", LogTone::Muted);
             }
             IssueAction::AutoBridgeBuffer => {

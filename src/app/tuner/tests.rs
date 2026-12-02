@@ -1,6 +1,6 @@
 use super::*;
 use crate::app::settings::page_key;
-use crate::audio::{TuneState, TuningGroup};
+use rigwerk_audio::{TuneState, TuningGroup};
 
 fn chromatic() -> Preferences {
     Preferences::default()
@@ -292,7 +292,7 @@ fn set_preset_forgets_the_pin_and_the_follow() {
     tuner.toggle_pin(2);
     assert!(tuner.pinned.is_some());
     assert!(tuner.following.is_some());
-    tuner.set_preset(crate::audio::tuning_index("eb-standard"));
+    tuner.set_preset(rigwerk_audio::tuning_index("eb-standard"));
     assert!(tuner.pinned.is_none());
     assert!(tuner.following.is_none());
     assert_eq!(tuner.follow_face().string, None);

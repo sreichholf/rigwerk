@@ -4,8 +4,8 @@ use egui::{pos2, vec2, Event, Modifiers, Pos2};
 use crate::app::blank_app;
 use crate::app::issues::StopReason;
 use crate::app::screen::Sheet;
-use crate::audio::CallbackFailure;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
+use rigwerk_audio::CallbackFailure;
 
 #[test]
 fn the_title_bar_names_mute_setup_and_the_tuner_but_no_classic_menu() {
@@ -69,7 +69,7 @@ fn the_buffer_line_shows_the_published_quantum_before_it_is_a_reading() {
     let mut app = blank_app();
     app.buffer_size = 64;
     app.output_buffer = 128;
-    app.engine.state = crate::audio::EngineState::Running;
+    app.engine.state = rigwerk_audio::EngineState::Running;
     app.snapshot.input_block_frames = 64;
     // The native node published the 64 it asked for while the setting still
     // says 128: the line shows the published number and marks it, then keeps
@@ -83,7 +83,7 @@ fn the_buffer_line_shows_the_published_quantum_before_it_is_a_reading() {
 #[test]
 fn the_driver_line_marks_a_rate_the_graph_has_not_reported() {
     let mut app = blank_app();
-    app.engine.state = crate::audio::EngineState::Running;
+    app.engine.state = rigwerk_audio::EngineState::Running;
     // The native path asked for the rate it will run at; until the graph
     // reports its own, the line marks the number, and one reported half is
     // not enough.

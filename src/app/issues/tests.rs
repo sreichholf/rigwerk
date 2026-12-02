@@ -11,7 +11,7 @@ use crate::app::driver_check::{DriverActual, DriverCheck, DriverTone};
 use crate::app::layouts::PathLayout;
 use crate::app::settings::{bridge_buffer_to_pref, ExtraOutputPref};
 use crate::app::{blank_app, Page, RigWerkApp};
-use crate::audio::{
+use rigwerk_audio::{
     BufferMode, CallbackFailure, ChannelMap, DeviceItem, EngineState, PathMapSettings, MAX_ALIGN,
 };
 
@@ -275,7 +275,7 @@ fn a_period_that_does_not_fit_the_graph_block_sets_the_buffer() {
     app.low_latency_output = false;
     app.output_buffer = 128;
     let issue = app
-        .quantum_info_issue(&crate::audio::QuantumInfo::assess(true, 64, 48_000, 128))
+        .quantum_info_issue(&rigwerk_audio::QuantumInfo::assess(true, 64, 48_000, 128))
         .expect("128 samples do not fit a 64-sample buffer");
     assert_eq!(issue.severity, IssueSeverity::Warning);
     assert_eq!(issue.title, "The buffer sizes do not line up");
@@ -295,12 +295,12 @@ fn a_period_that_does_not_fit_the_graph_block_sets_the_buffer() {
         "Output buffer set to 64 samples."
     );
     assert!(app
-        .quantum_info_issue(&crate::audio::QuantumInfo::assess(true, 64, 48_000, 64))
+        .quantum_info_issue(&rigwerk_audio::QuantumInfo::assess(true, 64, 48_000, 64))
         .is_none());
     // Low latency picks the driver's period: the buffer would not help.
     app.low_latency_output = true;
     let issue = app
-        .quantum_info_issue(&crate::audio::QuantumInfo::assess(true, 64, 48_000, 96))
+        .quantum_info_issue(&rigwerk_audio::QuantumInfo::assess(true, 64, 48_000, 96))
         .unwrap();
     assert_eq!(issue.action, IssueAction::LowLatencyOff);
 }
@@ -309,7 +309,7 @@ fn a_period_that_does_not_fit_the_graph_block_sets_the_buffer() {
 #[test]
 fn a_large_graph_block_matters_only_under_low_latency_while_running() {
     let mut app = blank_app();
-    let idle = crate::audio::QuantumInfo::assess(true, 1024, 48_000, 64);
+    let idle = rigwerk_audio::QuantumInfo::assess(true, 1024, 48_000, 64);
     assert!(app.quantum_info_issue(&idle).is_none(), "not running yet");
     app.engine.state = EngineState::Running;
     let issue = app.quantum_info_issue(&idle).expect("low latency is on");
@@ -381,7 +381,7 @@ fn an_unchecked_low_latency_driver_warns_until_it_has_a_reading() {
     assert!(app.live_issues().is_empty(), "a reading answers it");
     app.driver_probe = None;
     app.low_latency_output = false;
-    app.wasapi_output_mode = crate::audio::WasapiOutputMode::Shared;
+    app.wasapi_output_mode = rigwerk_audio::WasapiOutputMode::Shared;
     assert!(
         app.live_issues().is_empty(),
         "without a low-latency mode the step matters less"
@@ -772,7 +772,7 @@ fn dismissing_one_quantum_problem_does_not_hide_another() {
     let mut app = blank_app();
     app.engine.state = EngineState::Running;
     app.output_buffer = 128;
-    app.quantum = Some(crate::audio::QuantumInfo::assess(true, 64, 48_000, 128));
+    app.quantum = Some(rigwerk_audio::QuantumInfo::assess(true, 64, 48_000, 128));
     let issues = app.live_issues();
     assert_eq!(issues.len(), 1, "{issues:?}");
     assert_eq!(issues[0].key, IssueKey::QuantumMisfit);
@@ -781,7 +781,7 @@ fn dismissing_one_quantum_problem_does_not_hide_another() {
     assert_eq!(app.issue_view().hidden, 1);
 
     // The period fits now, but the graph block is not the low one.
-    app.quantum = Some(crate::audio::QuantumInfo::assess(true, 1024, 48_000, 64));
+    app.quantum = Some(rigwerk_audio::QuantumInfo::assess(true, 1024, 48_000, 64));
     app.refresh_issues();
     let view = app.issue_view();
     assert_eq!(view.hidden, 0, "a different problem: {view:?}");
@@ -1289,7 +1289,7 @@ fn a_device_against_the_ceiling_warns_until_the_signal_drops() {
     );
 
     app.snapshot.out_reduction_db = 0.0;
-    app.snapshot.extra_output_reduction_db = [0.0; crate::audio::MAX_EXTRA_OUTPUTS];
+    app.snapshot.extra_output_reduction_db = [0.0; rigwerk_audio::MAX_EXTRA_OUTPUTS];
     app.tick_issues(now);
     assert!(app
         .live_issues()
@@ -1325,9 +1325,9 @@ fn native_low_latency_app() -> RigWerkApp {
     app.engine.state = EngineState::Running;
     app.engine.restore_plugins(
         0,
-        vec![crate::audio::PluginPref {
+        vec![rigwerk_audio::PluginPref {
             path: "missing.vst3".to_owned(),
-            ..crate::audio::PluginPref::default()
+            ..rigwerk_audio::PluginPref::default()
         }],
     );
     app
@@ -1345,7 +1345,7 @@ fn a_dsp_error_offers_the_restart_once_and_a_decline_holds_it() {
     let prompt = app.dsp_restart.clone().expect("the error opens the window");
     assert_eq!(
         prompt.target_frames,
-        crate::audio::dsp_safe_frames(app.sample_rate)
+        rigwerk_audio::dsp_safe_frames(app.sample_rate)
     );
     assert_eq!(prompt.current_frames, 1, "no step has been reported yet");
 

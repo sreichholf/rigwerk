@@ -4,13 +4,12 @@
 #![cfg_attr(not(test), forbid(dead_code))]
 
 mod app;
-mod audio;
 mod ui;
 
 /// Catches an allocation on the sample path, in a debug build and the tests.
 #[cfg(debug_assertions)]
 #[global_allocator]
-static ALLOCATOR: audio::rt_guard::GuardAllocator = audio::rt_guard::GuardAllocator;
+static ALLOCATOR: rigwerk_audio::rt_guard::GuardAllocator = rigwerk_audio::rt_guard::GuardAllocator;
 
 #[cfg(test)]
 mod tests;
@@ -164,7 +163,7 @@ fn screenshot_exit_status(recorded: i32, launch_ok: bool) -> Option<i32> {
 }
 
 fn main() -> eframe::Result<()> {
-    // The child half of `audio::clap::scan_library_isolated`, before the
+    // The child half of `rigwerk_audio::clap::scan_library_isolated`, before the
     // screenshot console and eframe, so the child opens no window and the
     // parent reads only the exit status and the file.
     let (scan_requested, scan) = parse_clap_scan(std::env::args_os());
@@ -179,12 +178,12 @@ fn main() -> eframe::Result<()> {
         // reads only the code.
         std::thread::spawn(move || {
             std::thread::sleep(limit);
-            std::process::exit(audio::clap::CHILD_EXIT_ABANDONED);
+            std::process::exit(rigwerk_audio::clap::CHILD_EXIT_ABANDONED);
         });
-        let found = audio::clap::scan_library();
-        let code = match audio::clap::write_scan_file(&path, found) {
+        let found = rigwerk_audio::clap::scan_library();
+        let code = match rigwerk_audio::clap::write_scan_file(&path, found) {
             Ok(()) => 0,
-            Err(_) => audio::clap::CHILD_EXIT_UNWRITABLE,
+            Err(_) => rigwerk_audio::clap::CHILD_EXIT_UNWRITABLE,
         };
         std::process::exit(code);
     }

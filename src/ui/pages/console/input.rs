@@ -5,10 +5,10 @@ use super::{level_block, strip_detail, strip_parts, LevelBlock, StripLayout};
 use crate::app::screen::{SetupSection, Sheet};
 use crate::app::settings::{INPUT_GAIN_MAX_DB, INPUT_GAIN_MIN_DB};
 use crate::app::RigWerkApp;
-use crate::audio::{AsioPanelSide, EngineState};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{asio_panel_chip, chip, fit_text, horizontal_meter, row_info, FaderRange};
+use rigwerk_audio::{AsioPanelSide, EngineState};
 
 const SCOPE_H: f32 = 56.0;
 

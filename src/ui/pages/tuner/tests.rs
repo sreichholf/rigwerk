@@ -1,5 +1,5 @@
 use super::*;
-use crate::audio::TunerReading;
+use rigwerk_audio::TunerReading;
 
 fn lead(string: Option<usize>, midi: i16) -> Lead {
     Lead {
@@ -19,7 +19,7 @@ fn lead(string: Option<usize>, midi: i16) -> Lead {
 
 #[test]
 fn readout_keeps_the_preset_spelling() {
-    let eb = crate::audio::tuning_by_id("eb-standard").expect("Eb standard");
+    let eb = rigwerk_audio::tuning_by_id("eb-standard").expect("Eb standard");
     assert_eq!(
         note_label(&lead(Some(0), 39), Some(eb)),
         Some(("Eb", "2".to_owned()))

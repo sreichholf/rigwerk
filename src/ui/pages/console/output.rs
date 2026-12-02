@@ -11,10 +11,10 @@ use super::{
 use crate::app::output_devices::OutputBadge;
 use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
-use crate::audio::{LoudnessReading, DEVICE_LEVEL_MAX_DB, DEVICE_LEVEL_MIN_DB};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{horizontal_meter, path_dot, row_info, FaderRange};
+use rigwerk_audio::{LoudnessReading, DEVICE_LEVEL_MAX_DB, DEVICE_LEVEL_MIN_DB};
 
 const LIMITER_RANGE_DB: f32 = 12.0;
 
@@ -163,7 +163,7 @@ impl RigWerkApp {
 
 /// `— LUFS` until the first three seconds are in.  The trim has its own line.
 pub(super) fn loudness_line(reading: LoudnessReading) -> String {
-    if reading.short_term_lufs > crate::audio::SILENCE_LUFS {
+    if reading.short_term_lufs > rigwerk_audio::SILENCE_LUFS {
         format!("{:.1} LUFS", reading.short_term_lufs)
     } else {
         "— LUFS".to_owned()

@@ -95,7 +95,7 @@ fn the_sheet_lists_the_sends_on_both_ends() {
 #[test]
 fn a_send_at_the_bottom_reads_off() {
     use super::send_label;
-    assert_eq!(send_label(crate::audio::SEND_OFF_DB), "Off");
+    assert_eq!(send_label(rigwerk_audio::SEND_OFF_DB), "Off");
     assert_eq!(send_label(-12.0), "−12.0 dB");
 }
 
@@ -103,8 +103,8 @@ fn a_send_at_the_bottom_reads_off() {
 fn duplicate_as_double_is_offered_on_an_input_path_only() {
     use crate::app::blank_app;
     use crate::app::screen::Sheet;
-    use crate::audio::PathFeed;
     use crate::ui::widgets::{accesskit_frame, node_named};
+    use rigwerk_audio::PathFeed;
 
     let mut app = blank_app();
     app.open_sheet(Sheet::Path { path: 0 });

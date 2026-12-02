@@ -1,9 +1,9 @@
 use crate::app::blank_app;
 use crate::app::screen::Sheet;
 use crate::app::settings::ExtraOutputPref;
-use crate::audio::DeviceItem;
 use crate::ui::widgets::{accesskit_frame, node_named};
 use eframe::egui::accesskit::Toggled;
+use rigwerk_audio::DeviceItem;
 
 fn four_channel_extra() -> crate::app::RigWerkApp {
     let mut app = blank_app();
@@ -57,7 +57,7 @@ fn the_click_row_and_presets_are_named() {
 #[test]
 fn the_bridge_buffer_slider_pins_its_range() {
     use crate::app::settings::{bridge_buffer_to_pref, BRIDGE_BUFFER_MS_MAX, BRIDGE_BUFFER_MS_MIN};
-    use crate::audio::BufferMode;
+    use rigwerk_audio::BufferMode;
 
     let mut app = four_channel_extra();
     app.extra_outputs[0].bridge_buffer_mode = bridge_buffer_to_pref(BufferMode::Fixed);
@@ -101,12 +101,12 @@ fn a_map_edit_writes_the_path_slot_and_keeps_the_other_paths() {
         1,
         crate::app::output_devices::MapEdit::Cell {
             slot: 0,
-            side: crate::audio::MixSide::L,
+            side: rigwerk_audio::MixSide::L,
             channel: 3,
             on: true,
         },
     );
     let first = app.device_path_map(1, 0).unwrap();
-    assert!(first.map.routes(crate::audio::MixSide::L, 3));
+    assert!(first.map.routes(rigwerk_audio::MixSide::L, 3));
     assert_eq!(app.device_path_map(1, second), Some(other));
 }

@@ -5,10 +5,10 @@ use eframe::egui;
 use egui::{CornerRadius, RichText, Stroke, Vec2};
 
 use crate::app::RigWerkApp;
-use crate::audio::VIRTUAL_OUTPUT_NAME;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
 use crate::ui::widgets::row_info;
+use rigwerk_audio::VIRTUAL_OUTPUT_NAME;
 
 pub(crate) const ASIO_WASAPI_CONFLICT_HINT: &str =
     "ASIO may have locked this card — Windows can refuse the stream as in use";
@@ -64,7 +64,7 @@ impl RigWerkApp {
             .inventory
             .outputs
             .iter()
-            .find(|device| crate::audio::is_vb_cable_render(&device.name))
+            .find(|device| rigwerk_audio::is_vb_cable_render(&device.name))
             .cloned();
         let mut candidates: Vec<(String, String, String, bool)> = {
             #[cfg(target_os = "linux")]
@@ -74,7 +74,7 @@ impl RigWerkApp {
                     .outputs
                     .iter()
                     .filter_map(|device| {
-                        let is_pw = crate::audio::linux_node_name(&device.id).is_some();
+                        let is_pw = rigwerk_audio::linux_node_name(&device.id).is_some();
                         if pw_clock != is_pw {
                             return None;
                         }
@@ -100,7 +100,7 @@ impl RigWerkApp {
                             return None;
                         }
                         // VB-Cable is under Virtual, not a plain extra.
-                        if crate::audio::is_vb_cable_render(&device.name) {
+                        if rigwerk_audio::is_vb_cable_render(&device.name) {
                             return None;
                         }
                         Some((
@@ -162,7 +162,7 @@ impl RigWerkApp {
                 if has_virtual {
                     response.on_disabled_hover_text("Already added");
                 } else if response.clicked() {
-                    self.add_extra_output_device(crate::audio::VIRTUAL_OUTPUT_ID);
+                    self.add_extra_output_device(rigwerk_audio::VIRTUAL_OUTPUT_ID);
                 }
             }
             #[cfg(target_os = "windows")]
@@ -187,7 +187,7 @@ impl RigWerkApp {
                 } else if !has_cable {
                     response.on_disabled_hover_text("Install VB-Audio Virtual Cable, then rescan.");
                 } else if response.clicked() {
-                    self.add_extra_output_device(crate::audio::VIRTUAL_OUTPUT_ID);
+                    self.add_extra_output_device(rigwerk_audio::VIRTUAL_OUTPUT_ID);
                 }
             }
             #[cfg(not(any(target_os = "linux", target_os = "windows")))]

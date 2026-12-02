@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::app::settings::ExtraOutputPref;
 use crate::app::{LogTone, RigWerkApp};
-use crate::audio::{is_vb_cable_render, EngineState, RecordPhase, RecordSource, RecordStatus};
+use rigwerk_audio::{is_vb_cable_render, EngineState, RecordPhase, RecordSource, RecordStatus};
 
 pub(crate) fn default_record_folder() -> String {
     folder_from_env(

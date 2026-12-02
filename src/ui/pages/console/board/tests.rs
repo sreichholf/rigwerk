@@ -7,9 +7,9 @@ use crate::app::blank_app;
 use crate::app::chain::ChainStage;
 use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
-use crate::audio::PluginPref;
 use crate::ui::theme::{configure_style, palette};
 use crate::ui::widgets::{node_named, run_frame};
+use rigwerk_audio::PluginPref;
 
 fn board_frame(app: &mut RigWerkApp) -> eframe::egui::accesskit::TreeUpdate {
     app.chrome.board = true;
@@ -231,7 +231,7 @@ fn three_effects() -> RigWerkApp {
         0,
         ["A", "B", "C"]
             .into_iter()
-            .map(|name| crate::audio::PluginPref {
+            .map(|name| rigwerk_audio::PluginPref {
                 name: name.to_owned(),
                 path: format!("{name}.vst3"),
                 ..Default::default()
@@ -526,7 +526,7 @@ fn a_double_click_on_an_effect_asks_for_the_editor_not_the_sheet() {
 
 #[test]
 fn the_pitch_led_flips_bypass_and_turns_an_off_stage_on() {
-    let on = crate::audio::PitchSettings {
+    let on = rigwerk_audio::PitchSettings {
         enabled: true,
         bypass: false,
         ..Default::default()
@@ -535,7 +535,7 @@ fn the_pitch_led_flips_bypass_and_turns_an_off_stage_on() {
     assert!(bypassed.enabled && bypassed.bypass);
     assert!(super::pedal::led_pitch(bypassed).enabled && !super::pedal::led_pitch(bypassed).bypass);
 
-    let off = crate::audio::PitchSettings {
+    let off = rigwerk_audio::PitchSettings {
         enabled: false,
         bypass: false,
         ..Default::default()

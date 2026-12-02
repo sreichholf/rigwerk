@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::app::chain::{neighbour_stage, ChainSelection, ChainStage};
 use crate::app::{LogTone, RigWerkApp};
-use crate::audio::{PitchEngine, PitchMode, PitchSettings};
+use rigwerk_audio::{PitchEngine, PitchMode, PitchSettings};
 
 /// Bottom sheet: one thing at a time (`docs/ui-spec.md` §4.3, §6).  A path
 /// is its engine slot.

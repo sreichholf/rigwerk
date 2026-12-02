@@ -12,15 +12,15 @@ use crate::app::settings::{
     bridge_buffer_from_pref, bridge_buffer_to_pref, BRIDGE_BUFFER_MS_MAX, BRIDGE_BUFFER_MS_MIN,
 };
 use crate::app::{LogTone, RigWerkApp};
-use crate::audio::{
-    BufferMode, MapPreset, MixSide, OutputDeviceSettings, UnusedChannels, DEVICE_LEVEL_MAX_DB,
-    DEVICE_LEVEL_MIN_DB, MAX_OUTPUT_CHANNELS, PATH_TRIM_MAX_MS,
-};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
 use crate::ui::widgets::{
     asio_panel_chip, chip, format_db, heading, horizontal_meter, level_row, row_info, segmented,
     styled_slider, SliderStyle, ROW_H, VALUE_W,
+};
+use rigwerk_audio::{
+    BufferMode, MapPreset, MixSide, OutputDeviceSettings, UnusedChannels, DEVICE_LEVEL_MAX_DB,
+    DEVICE_LEVEL_MIN_DB, MAX_OUTPUT_CHANNELS, PATH_TRIM_MAX_MS,
 };
 
 use crate::ui::widgets::OutlineButton;
@@ -86,7 +86,7 @@ impl RigWerkApp {
                     remove = true;
                 }
                 if row.clock {
-                    let side = crate::audio::AsioPanelSide::Output;
+                    let side = rigwerk_audio::AsioPanelSide::Output;
                     if let Some(ready) = self.driver_panel(side) {
                         if asio_panel_chip(
                             ui,
@@ -237,7 +237,7 @@ impl RigWerkApp {
                         .color(colours.text3),
                 );
                 ui.label(
-                    RichText::new(if value > crate::audio::SILENCE_LUFS {
+                    RichText::new(if value > rigwerk_audio::SILENCE_LUFS {
                         format!("{value:.1}")
                     } else {
                         "—".to_owned()
@@ -260,8 +260,8 @@ impl RigWerkApp {
             let response = styled_slider(
                 ui,
                 &mut target,
-                crate::audio::LOUDNESS_TARGET_MIN_LUFS,
-                crate::audio::LOUDNESS_TARGET_MAX_LUFS,
+                rigwerk_audio::LOUDNESS_TARGET_MIN_LUFS,
+                rigwerk_audio::LOUDNESS_TARGET_MAX_LUFS,
                 0.5,
                 SliderStyle::named(colours.accent, "Loudness target")
                     .value(target_text)
@@ -297,7 +297,7 @@ impl RigWerkApp {
             let response = ui.add(
                 egui::DragValue::new(&mut trim)
                     .speed(0.1)
-                    .range(-crate::audio::LOUDNESS_TRIM_MAX_DB..=crate::audio::LOUDNESS_TRIM_MAX_DB)
+                    .range(-rigwerk_audio::LOUDNESS_TRIM_MAX_DB..=rigwerk_audio::LOUDNESS_TRIM_MAX_DB)
                     .custom_formatter(|value, _| format_db(value as f32, 1)),
             );
             row_info(
@@ -437,7 +437,7 @@ impl RigWerkApp {
                 let response = ui.add(
                     egui::DragValue::new(&mut level_db)
                         .speed(0.1)
-                        .range(crate::audio::PATH_LEVEL_MIN_DB..=crate::audio::PATH_LEVEL_MAX_DB)
+                        .range(rigwerk_audio::PATH_LEVEL_MIN_DB..=rigwerk_audio::PATH_LEVEL_MAX_DB)
                         .custom_formatter(|value, _| format_db(value as f32, 1)),
                 );
                 row_info(

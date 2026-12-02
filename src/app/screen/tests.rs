@@ -57,7 +57,7 @@ fn with_effects(names: &[&str]) -> crate::app::RigWerkApp {
         0,
         names
             .iter()
-            .map(|name| crate::audio::PluginPref {
+            .map(|name| rigwerk_audio::PluginPref {
                 name: (*name).to_owned(),
                 path: format!("{name}.vst3"),
                 ..Default::default()
@@ -91,7 +91,7 @@ fn a_stage_sheet_selects_its_path_and_marks_its_stage() {
 
 #[test]
 fn previous_and_next_walk_the_chain_in_signal_order() {
-    use crate::audio::GateSlot;
+    use rigwerk_audio::GateSlot;
     let mut app = with_effects(&["A", "B"]);
     app.path_mut().mix.gate.slot = GateSlot::Pre;
     app.open_sheet(Sheet::Double { path: 0 });
@@ -130,7 +130,7 @@ fn previous_and_next_walk_the_chain_in_signal_order() {
 #[test]
 fn a_return_has_no_double_or_pitch_stage() {
     use crate::app::chain::ChainSelection;
-    use crate::audio::PathFeed;
+    use rigwerk_audio::PathFeed;
     let mut app = with_effects(&[]);
     app.open_sheet(Sheet::Pitch { path: 0 });
     assert_eq!(app.chain_selected, ChainSelection::Pitch);

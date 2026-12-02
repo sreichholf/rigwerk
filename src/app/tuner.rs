@@ -1,12 +1,12 @@
 //! The pinned string, and the one All-strings follows, are not saved.
-//! The DSP lives in `audio::tuner`.
+//! The DSP lives in `rigwerk_audio::tuner`.
 
 use crate::app::LogTone;
 use std::time::{Duration, Instant};
 
 use crate::app::settings::Preferences;
 use crate::app::{Page, RigWerkApp};
-use crate::audio::{
+use rigwerk_audio::{
     tuning_index, AudioEngine, EngineState, TunerAnalysis, TunerChannel, TunerFrame,
     TunerTolerance, Tuning, DEFAULT_PRESET_ID, TAP_COPY_FRAMES, TUNINGS,
 };

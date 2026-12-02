@@ -3,8 +3,8 @@ use super::{
     sanitize_effect_ids, visible_effects, EffectFilter, EffectId, PluginCandidate, SCAN_GRACE,
     SCAN_TIMEOUT,
 };
-use crate::audio::vst3::TestBundles;
-use crate::audio::PluginFormat;
+use rigwerk_audio::vst3::TestBundles;
+use rigwerk_audio::PluginFormat;
 use std::path::PathBuf;
 
 /// A module with an effect, its controller, an instrument, and an effect
@@ -130,7 +130,7 @@ fn a_bundle_whose_audio_classes_are_all_instruments_is_not_listed() {
 #[test]
 fn an_effect_that_cannot_open_an_editor_opens_its_parameters() {
     use crate::app::paths::EffectKey;
-    use crate::audio::PluginPref;
+    use rigwerk_audio::PluginPref;
     let missing = |path: &str| PluginPref {
         path: path.to_owned(),
         name: path.to_owned(),
@@ -175,7 +175,7 @@ fn mono_and_stereo_tags_declare_the_channel_count() {
 
 #[test]
 fn a_clap_candidate_reads_its_channels_from_its_features() {
-    let candidate = |features: &[&str]| crate::audio::clap::ClapCandidate {
+    let candidate = |features: &[&str]| rigwerk_audio::clap::ClapCandidate {
         path: "amp.clap".into(),
         plugin_id: "rig.amp".to_owned(),
         name: "Amp".to_owned(),
@@ -197,7 +197,7 @@ fn a_clap_candidate_reads_its_channels_from_its_features() {
 
 #[test]
 fn an_unreadable_clap_bundle_keeps_its_row_and_reason() {
-    let broken = crate::audio::clap::ClapCandidate {
+    let broken = rigwerk_audio::clap::ClapCandidate {
         path: "Broken.clap".into(),
         plugin_id: String::new(),
         name: "Broken".to_owned(),
@@ -518,8 +518,8 @@ fn a_show_lv2_flag_filters_the_lv2_rows() {
 
 #[test]
 fn an_lv2_bundle_path_lists_its_effects() {
-    let bundle =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/audio/lv2/testdata/example.lv2");
+    let bundle = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("crates/rigwerk-plugins/src/lv2/testdata/example.lv2");
     let found = super::candidates_from_path(&bundle);
     let rows: Vec<_> = found
         .iter()
@@ -549,10 +549,10 @@ fn an_lv2_bundle_path_lists_its_effects() {
 
 #[test]
 fn the_browser_adds_at_the_position_and_stays_open() {
-    let _main = crate::audio::claim_main_thread();
-    let _loader = crate::audio::set_test_loader(|_pref, _rate| {
+    let _main = rigwerk_audio::claim_main_thread();
+    let _loader = rigwerk_audio::set_test_loader(|_pref, _rate| {
         Ok((
-            crate::audio::clap::tests::fake_plugin_with_latency_for_test(0),
+            rigwerk_audio::clap::tests::fake_plugin_with_latency_for_test(0),
             false,
         ))
     });
@@ -560,12 +560,12 @@ fn the_browser_adds_at_the_position_and_stays_open() {
     app.engine.restore_plugins(
         0,
         vec![
-            crate::audio::PluginPref {
+            rigwerk_audio::PluginPref {
                 name: "A".to_owned(),
                 path: "a.vst3".to_owned(),
                 ..Default::default()
             },
-            crate::audio::PluginPref {
+            rigwerk_audio::PluginPref {
                 name: "C".to_owned(),
                 path: "c.vst3".to_owned(),
                 ..Default::default()
@@ -573,7 +573,7 @@ fn the_browser_adds_at_the_position_and_stays_open() {
         ],
     );
     let mut added = listed("B", "Rig", "Delay");
-    added.path = PathBuf::from(format!("{}b", crate::audio::TEST_PATH));
+    added.path = PathBuf::from(format!("{}b", rigwerk_audio::TEST_PATH));
     app.open_effect_browser(0, 1);
     assert_eq!(app.chrome.drawer, Some(crate::app::screen::Drawer::Browser));
     assert!(app.add_listed_effect(&added, false));
@@ -635,7 +635,7 @@ fn three_effects() -> crate::app::RigWerkApp {
         0,
         ["A", "B", "C"]
             .into_iter()
-            .map(|name| crate::audio::PluginPref {
+            .map(|name| rigwerk_audio::PluginPref {
                 name: name.to_owned(),
                 path: format!("{name}.vst3"),
                 ..Default::default()

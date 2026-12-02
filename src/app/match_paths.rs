@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::screen::Sheet;
 use crate::app::{LogTone, RigWerkApp};
-use crate::audio::{
+use rigwerk_audio::{
     EngineState, LOUDNESS_TARGET_MAX_LUFS, LOUDNESS_TARGET_MIN_LUFS, PATH_MATCH_MAX_DB,
     SILENCE_LUFS,
 };
@@ -61,7 +61,7 @@ impl MatchPathsSettings {
             target_lufs,
             reference_path: self
                 .reference_path
-                .filter(|path| *path < crate::audio::MAX_PATHS),
+                .filter(|path| *path < rigwerk_audio::MAX_PATHS),
         }
     }
 }

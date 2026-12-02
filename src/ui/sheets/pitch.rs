@@ -7,14 +7,14 @@ use egui::{Align, Layout, RichText, Vec2};
 
 use crate::app::screen::format_ms;
 use crate::app::RigWerkApp;
-use crate::audio::{
-    PitchEngine, PitchMode, PitchSettings, PITCH_MAX_CENTS, PITCH_MAX_DELAY_MS,
-    PITCH_MAX_SEMITONES, PITCH_MIN_CENTS, PITCH_MIN_DELAY_MS, PITCH_MIN_SEMITONES,
-};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
 use crate::ui::widgets::{
     segmented_hinted, segmented_with_tips, styled_slider, OutlineButton, SliderStyle, CONTROL_H,
+};
+use rigwerk_audio::{
+    PitchEngine, PitchMode, PitchSettings, PITCH_MAX_CENTS, PITCH_MAX_DELAY_MS,
+    PITCH_MAX_SEMITONES, PITCH_MIN_CENTS, PITCH_MIN_DELAY_MS, PITCH_MIN_SEMITONES,
 };
 
 const LABEL_W: f32 = 96.0;

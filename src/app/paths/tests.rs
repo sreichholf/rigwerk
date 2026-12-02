@@ -1,8 +1,8 @@
 use super::EffectKey;
 use crate::app::blank_app;
 use crate::app::paths::{NamBlock, SignalPath};
-use crate::audio::nam::NamKind;
-use crate::audio::{
+use rigwerk_audio::nam::NamKind;
+use rigwerk_audio::{
     ChannelMap, NamBlockControls, NamPosition, OutputDeviceSettings, PathMapSettings, PathState,
     PluginPref, MAX_PATHS,
 };
@@ -166,7 +166,7 @@ fn paths_save_in_display_order_with_compacted_device_maps() {
 
 #[test]
 fn a_removed_path_fades_where_it_played() {
-    use crate::audio::OutputMixer;
+    use rigwerk_audio::OutputMixer;
     let mut app = blank_app();
     let copy = app.duplicate_path(0).unwrap();
     app.set_path_mute(copy, false);
@@ -272,7 +272,7 @@ fn a_new_extra_output_copies_the_clock_outputs_paths() {
     app.devices
         .inventory
         .outputs
-        .push(crate::audio::DeviceItem {
+        .push(rigwerk_audio::DeviceItem {
             id: "pipewire:alsa_output.usb".to_owned(),
             name: "Interface".to_owned(),
             backend: "PipeWire".to_owned(),
@@ -283,7 +283,7 @@ fn a_new_extra_output_copies_the_clock_outputs_paths() {
         });
     app.devices.output_idx = 0;
     let second = app.add_path().unwrap();
-    app.add_extra_output_device(crate::audio::VIRTUAL_OUTPUT_ID);
+    app.add_extra_output_device(rigwerk_audio::VIRTUAL_OUTPUT_ID);
     let extra_output = app.extra_outputs.last().expect("added");
     assert_eq!(extra_output.settings.path_map, app.clock_output.path_map);
     assert_eq!(
@@ -371,7 +371,7 @@ fn plugin_editors_are_keyed_by_path_and_effect() {
 
 #[test]
 fn apply_click_pair_routes_music_to_one_and_two_and_the_click_to_three_and_four() {
-    use crate::audio::{DeviceItem, MapPreset, UnusedChannels};
+    use rigwerk_audio::{DeviceItem, MapPreset, UnusedChannels};
 
     let mut app = blank_app();
     app.devices.inventory.outputs.push(DeviceItem {
@@ -457,7 +457,7 @@ fn set_click_channel_moves_one_bit_of_one_device() {
     assert_eq!(app.clock_output.click_mask, 0b1000_0100);
 
     // Past the mask, or no such device: nothing moves.
-    app.set_click_channel(0, crate::audio::MAX_OUTPUT_CHANNELS, true);
+    app.set_click_channel(0, rigwerk_audio::MAX_OUTPUT_CHANNELS, true);
     app.set_click_channel(2, 0, true);
     assert_eq!(app.clock_output.click_mask, 0b1000_0100);
     assert_eq!(app.extra_outputs[0].settings.click_mask, 0b1000);
@@ -468,10 +468,10 @@ fn the_gate_reduction_reads_the_snapshot_only_while_the_bridge_runs() {
     let mut app = crate::app::blank_app();
     app.snapshot.gate_reduction_db[1] = 24.0;
     assert_eq!(app.gate_reduction_db(1), 0.0);
-    app.engine.state = crate::audio::EngineState::Running;
+    app.engine.state = rigwerk_audio::EngineState::Running;
     assert_eq!(app.gate_reduction_db(1), 24.0);
     assert_eq!(app.gate_reduction_db(0), 0.0);
-    assert_eq!(app.gate_reduction_db(crate::audio::MAX_PATHS), 0.0);
+    assert_eq!(app.gate_reduction_db(rigwerk_audio::MAX_PATHS), 0.0);
 }
 
 #[test]
@@ -579,7 +579,7 @@ fn a_duplicated_path_loads_its_own_nam_model() {
 
 #[test]
 fn moving_one_nam_block_after_the_effects_moves_only_that_block() {
-    use crate::audio::NamPosition;
+    use rigwerk_audio::NamPosition;
     let mut app = blank_app();
     let slot = app.add_path().expect("a free slot");
     let pedal = app.add_nam_block(slot).expect("a block");
@@ -612,7 +612,7 @@ fn moving_one_nam_block_after_the_effects_moves_only_that_block() {
 #[test]
 fn a_preset_into_a_live_slot_never_reuses_a_block_id() {
     use crate::app::settings::PathPref;
-    use crate::audio::NamBlockSettings;
+    use rigwerk_audio::NamBlockSettings;
     let mut app = blank_app();
     let live = app.path_slots()[0];
     app.add_nam_block(live).expect("a block");
@@ -667,7 +667,7 @@ fn a_preset_into_a_live_slot_never_reuses_a_block_id() {
 #[test]
 fn an_interleaved_save_loads_in_stack_order() {
     use crate::app::settings::PathPref;
-    use crate::audio::{NamBlockControls, NamBlockSettings, NamPosition};
+    use rigwerk_audio::{NamBlockControls, NamBlockSettings, NamPosition};
     let block = |position: NamPosition, model: &str| NamBlockSettings {
         model: model.to_owned(),
         controls: NamBlockControls {
@@ -694,7 +694,7 @@ fn an_interleaved_save_loads_in_stack_order() {
 
 #[test]
 fn an_effects_return_takes_sends_from_the_paths_fed_by_the_input() {
-    use crate::audio::{PathFeed, SEND_OFF_DB};
+    use rigwerk_audio::{PathFeed, SEND_OFF_DB};
     let mut app = blank_app();
     let second = app.add_path().expect("slot 1");
     let fx = app.add_return().expect("slot 2");
@@ -748,7 +748,7 @@ fn a_solo_does_not_silence_a_return() {
 
 #[test]
 fn sends_save_in_display_order_and_load_into_the_new_slots() {
-    use crate::audio::{PathFeed, SEND_OFF_DB};
+    use rigwerk_audio::{PathFeed, SEND_OFF_DB};
     let mut app = blank_app();
     app.add_path();
     let fx = app.add_return().expect("slot 2");
@@ -788,7 +788,7 @@ fn a_layout_routes_only_the_paths_fed_by_the_input() {
 
 #[test]
 fn the_last_path_fed_by_the_input_cannot_become_a_return() {
-    use crate::audio::PathFeed;
+    use rigwerk_audio::PathFeed;
     let mut app = blank_app();
     app.set_path_feed(0, PathFeed::Sends);
     assert!(!app.paths[0].as_ref().unwrap().mix.is_return());
@@ -802,7 +802,7 @@ fn the_last_path_fed_by_the_input_cannot_become_a_return() {
 #[test]
 fn a_layout_with_no_path_fed_by_the_input_adds_empty_ones() {
     use crate::app::layouts::PathLayout;
-    use crate::audio::PathFeed;
+    use rigwerk_audio::PathFeed;
     let mut app = blank_app();
     app.add_path().expect("slot 1");
     app.set_path_feed(0, PathFeed::Sends);
@@ -819,7 +819,7 @@ fn a_layout_with_no_path_fed_by_the_input_adds_empty_ones() {
 
 #[test]
 fn the_pitch_shifter_counts_as_a_stage_except_on_a_return() {
-    use crate::audio::{PathFeed, PitchSettings};
+    use rigwerk_audio::{PathFeed, PitchSettings};
     let mut app = blank_app();
     assert_eq!(app.path_infos()[0].stages, 0);
     app.set_path_pitch(PitchSettings {
@@ -837,7 +837,8 @@ fn the_pitch_shifter_counts_as_a_stage_except_on_a_return() {
     assert_eq!(app.path_infos()[0].stages, 0, "a return never runs it");
     // The figure is the DSP's own at the shown rate: about 4 ms.
     let rate = app.sample_rate.max(1);
-    let ms = |pitch| crate::audio::pitch_latency_samples(pitch, rate) as f32 * 1000.0 / rate as f32;
+    let ms =
+        |pitch| rigwerk_audio::pitch_latency_samples(pitch, rate) as f32 * 1000.0 / rate as f32;
     let tight = |delay_ms| PitchSettings {
         delay_ms,
         ..PitchSettings::default()
@@ -851,7 +852,7 @@ fn the_pitch_shifter_counts_as_a_stage_except_on_a_return() {
     // Spectral is its mode's figure, whatever the delay: Balanced is
     // about 10.6 ms.
     let spectral = PitchSettings {
-        engine: crate::audio::PitchEngine::Spectral,
+        engine: rigwerk_audio::PitchEngine::Spectral,
         ..tight(40.0)
     };
     let want = ms(spectral);
@@ -877,7 +878,7 @@ fn a_path_pan_is_clamped_pushed_and_saved() {
 
 #[test]
 fn the_double_counts_as_a_stage_except_on_a_return() {
-    use crate::audio::{DoubleSettings, PathFeed};
+    use rigwerk_audio::{DoubleSettings, PathFeed};
     let mut app = blank_app();
     assert_eq!(app.path_infos()[0].stages, 0);
     app.set_path_double(DoubleSettings {
@@ -896,7 +897,7 @@ fn the_double_counts_as_a_stage_except_on_a_return() {
 
 #[test]
 fn duplicate_as_double_spreads_a_centred_path_and_mirrors_a_panned_one() {
-    use crate::audio::{DoubleSettings, PathFeed};
+    use rigwerk_audio::{DoubleSettings, PathFeed};
     let mut app = blank_app();
     app.set_path_level(0, -4.0);
     app.push_paths_to_engine();

@@ -1,6 +1,6 @@
 use super::*;
 use crate::app::blank_app;
-use crate::audio::DeviceItem;
+use rigwerk_audio::DeviceItem;
 
 fn device(id: &str, name: &str, backend: &str, asio_clsid: Option<u128>) -> DeviceItem {
     DeviceItem {

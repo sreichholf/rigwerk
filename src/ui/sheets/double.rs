@@ -7,10 +7,12 @@ use egui::{Align, Layout, RichText};
 use super::pitch::{hint, row, MAX_CONTROLS_W};
 use crate::app::screen::format_ms;
 use crate::app::RigWerkApp;
-use crate::audio::{DoubleSettings, DOUBLE_MAX_DELAY_MS, DOUBLE_MAX_DRIFT_MS, DOUBLE_MIN_DELAY_MS};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{segmented_hinted, styled_slider, OutlineButton, SliderStyle, CONTROL_H};
+use rigwerk_audio::{
+    DoubleSettings, DOUBLE_MAX_DELAY_MS, DOUBLE_MAX_DRIFT_MS, DOUBLE_MIN_DELAY_MS,
+};
 
 const SUMMARY: &str = "First in the chain · the other paths do not wait for it";
 

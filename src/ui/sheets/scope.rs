@@ -6,10 +6,10 @@ use egui::{Align2, CornerRadius, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::app::screen::format_ms;
 use crate::app::RigWerkApp;
-use crate::audio::EngineState;
 use crate::ui::fonts::Face;
 use crate::ui::scope::{amp_to_db, format_compact};
 use crate::ui::theme::{font, palette, Palette, TypeRole};
+use rigwerk_audio::EngineState;
 
 /// The trace area, and the height the console's sheet leaves for it.
 const TRACE_H: f32 = 220.0;

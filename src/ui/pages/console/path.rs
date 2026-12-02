@@ -5,7 +5,6 @@ use super::{level_block, menu_entry, menu_item, strip_parts, trim_line, LevelBlo
 use crate::app::screen::{format_ms, Sheet};
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
-use crate::audio::{PATH_LEVEL_MAX_DB, PATH_LEVEL_MIN_DB};
 use crate::ui::fonts::Face;
 use crate::ui::sheets::path::DOUBLE_HINT;
 use crate::ui::theme::{font, palette, TypeRole, PATH_COLOUR_NAMES};
@@ -13,6 +12,7 @@ use crate::ui::widgets::{
     chip, fit_text, horizontal_meter, popover, row_info, segmented, FaderRange, OutlineButton,
     TextField,
 };
+use rigwerk_audio::{PATH_LEVEL_MAX_DB, PATH_LEVEL_MIN_DB};
 
 impl RigWerkApp {
     pub(super) fn path_strip(

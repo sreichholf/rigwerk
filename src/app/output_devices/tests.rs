@@ -5,7 +5,7 @@ use super::{
 use crate::app::blank_app;
 use crate::app::devices::inventory_fingerprint;
 use crate::app::settings::ExtraOutputPref;
-use crate::audio::{DeviceItem, EngineState, MAX_OUTPUT_CHANNELS};
+use rigwerk_audio::{DeviceItem, EngineState, MAX_OUTPUT_CHANNELS};
 
 #[test]
 fn channel_count_prefers_the_stream_then_the_scan() {
@@ -185,7 +185,7 @@ fn a_extra_output_reading_needs_a_running_bridge_and_a_stream() {
     );
     assert_eq!(app.extra_output_reading(0), None, "no stream of its own");
     assert_eq!(
-        app.extra_output_reading(crate::audio::MAX_EXTRA_OUTPUTS),
+        app.extra_output_reading(rigwerk_audio::MAX_EXTRA_OUTPUTS),
         None
     );
 }
@@ -212,7 +212,7 @@ fn with_quad_output() -> crate::app::RigWerkApp {
 
 #[test]
 fn a_plays_dot_fills_an_empty_map_and_clears_a_plain_one() {
-    use crate::audio::ChannelMap;
+    use rigwerk_audio::ChannelMap;
     let mut app = with_quad_output();
     app.extra_outputs[0].settings.path_map[0].map = ChannelMap { left: 0, right: 0 };
     assert!(!app.path_reaches_device(0, 1));
@@ -234,7 +234,7 @@ fn a_plays_dot_fills_an_empty_map_and_clears_a_plain_one() {
 #[test]
 fn a_plays_dot_never_clears_a_custom_map() {
     use crate::app::screen::Sheet;
-    use crate::audio::ChannelMap;
+    use rigwerk_audio::ChannelMap;
     let mut app = with_quad_output();
     let custom = ChannelMap {
         left: 0b0101,
@@ -250,7 +250,7 @@ fn a_plays_dot_never_clears_a_custom_map() {
 
 #[test]
 fn a_plays_dot_ignores_bits_past_the_device() {
-    use crate::audio::ChannelMap;
+    use rigwerk_audio::ChannelMap;
     let mut app = blank_app();
     // Out 1/2, plus 3/4 kept from a wider device the clock output was.
     app.clock_output.path_map[0].map = ChannelMap {
@@ -332,7 +332,7 @@ fn strips_badge_the_clock_and_the_extra_outputs() {
 fn the_buffer_line_reads_what_the_device_opened() {
     let mut app = with_quad_output();
     app.low_latency_output = false;
-    app.wasapi_output_mode = crate::audio::WasapiOutputMode::Shared;
+    app.wasapi_output_mode = rigwerk_audio::WasapiOutputMode::Shared;
     let chosen = if cfg!(target_os = "windows") {
         "Shared"
     } else {
@@ -340,7 +340,7 @@ fn the_buffer_line_reads_what_the_device_opened() {
     };
     assert_eq!(app.output_buffer_line(0), chosen);
     app.engine.state = EngineState::Running;
-    app.snapshot.opened_output_mode = Some(crate::audio::OutputMode::LowLatency);
+    app.snapshot.opened_output_mode = Some(rigwerk_audio::OutputMode::LowLatency);
     app.snapshot.output_rate = 48_000;
     app.snapshot.output_step_frames = 128;
     // A native PipeWire stream publishes the quantum it asked for before its
@@ -361,7 +361,7 @@ fn output_level_and_mute_stay_in_range() {
     app.set_output_level(1, 40.0);
     assert_eq!(
         app.extra_outputs[0].settings.level_db,
-        crate::audio::DEVICE_LEVEL_MAX_DB
+        rigwerk_audio::DEVICE_LEVEL_MAX_DB
     );
     app.set_output_level(0, f32::NAN);
     assert_eq!(app.clock_output.level_db, 0.0);
@@ -377,12 +377,12 @@ fn output_loudness_target_and_output_trim_stay_in_range() {
     app.set_output_trim(0, 40.0);
     assert_eq!(
         app.clock_output.loudness.trim_db,
-        crate::audio::LOUDNESS_TRIM_MAX_DB
+        rigwerk_audio::LOUDNESS_TRIM_MAX_DB
     );
     app.set_output_trim(0, f32::NAN);
     assert_eq!(
         app.clock_output.loudness.trim_db,
-        crate::audio::LOUDNESS_TRIM_MAX_DB,
+        rigwerk_audio::LOUDNESS_TRIM_MAX_DB,
         "a NaN leaves the value alone"
     );
     app.set_output_trim(0, -3.0);
@@ -391,17 +391,17 @@ fn output_loudness_target_and_output_trim_stay_in_range() {
     app.set_output_loudness_target(0, 40.0);
     assert_eq!(
         app.clock_output.loudness.target_lufs,
-        crate::audio::LOUDNESS_TARGET_MAX_LUFS
+        rigwerk_audio::LOUDNESS_TARGET_MAX_LUFS
     );
     app.set_output_loudness_target(0, f32::NAN);
     assert_eq!(
         app.clock_output.loudness.target_lufs,
-        crate::audio::LOUDNESS_TARGET_DEFAULT_LUFS
+        rigwerk_audio::LOUDNESS_TARGET_DEFAULT_LUFS
     );
     app.set_output_loudness_target(0, -100.0);
     assert_eq!(
         app.clock_output.loudness.target_lufs,
-        crate::audio::LOUDNESS_TARGET_MIN_LUFS
+        rigwerk_audio::LOUDNESS_TARGET_MIN_LUFS
     );
 }
 
@@ -414,7 +414,7 @@ fn a_learn_adds_the_difference_and_refuses_a_short_window() {
     assert_eq!(learned_trim_after(0.0, -14.0, -23.0, 26), None);
     assert_eq!(learned_trim_after(0.0, -14.0, -23.0, 27), Some(9.0));
     assert_eq!(
-        learned_trim_after(0.0, -14.0, crate::audio::SILENCE_LUFS, 80),
+        learned_trim_after(0.0, -14.0, rigwerk_audio::SILENCE_LUFS, 80),
         None
     );
     assert!(usable_loudness(-14.0, -33.0));
@@ -425,7 +425,7 @@ fn a_learn_adds_the_difference_and_refuses_a_short_window() {
 #[test]
 fn a_map_summary_reads_pairs_sides_and_unreached_channels() {
     use super::map_summary;
-    use crate::audio::{ChannelMap, UnusedChannels};
+    use rigwerk_audio::{ChannelMap, UnusedChannels};
 
     let mut app = with_quad_output();
     let settings = &mut app.extra_outputs[0].settings;
@@ -499,7 +499,7 @@ fn a_map_edit_writes_one_slot_and_logs_what_committed() {
     );
     assert_eq!(
         app.extra_outputs[0].settings.path_map[0].level_db,
-        crate::audio::PATH_LEVEL_MAX_DB
+        rigwerk_audio::PATH_LEVEL_MAX_DB
     );
     assert!(app
         .log
@@ -530,7 +530,7 @@ fn a_map_edit_writes_one_slot_and_logs_what_committed() {
     );
     assert_eq!(
         app.extra_outputs[0].settings.path_map[0].trim_ms,
-        crate::audio::PATH_TRIM_MAX_MS
+        rigwerk_audio::PATH_TRIM_MAX_MS
     );
     assert_eq!(app.log.len(), logged, "a drag logs only when it ends");
 
@@ -538,14 +538,14 @@ fn a_map_edit_writes_one_slot_and_logs_what_committed() {
         1,
         MapEdit::Cell {
             slot: 0,
-            side: crate::audio::MixSide::L,
+            side: rigwerk_audio::MixSide::L,
             channel: 3,
             on: true,
         },
     );
     assert!(app.extra_outputs[0].settings.path_map[0]
         .map
-        .routes(crate::audio::MixSide::L, 3));
+        .routes(rigwerk_audio::MixSide::L, 3));
     assert_eq!(app.current_layout(), None);
     assert_eq!(
         custom_label(app.routing_last_layout),

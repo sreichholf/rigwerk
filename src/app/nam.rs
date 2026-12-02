@@ -17,10 +17,10 @@ use crate::app::chain::ChainSelection;
 use crate::app::paths::NamBlock;
 use crate::app::screen::Sheet;
 use crate::app::{LogTone, RigWerkApp};
-use crate::audio::nam::{
+use rigwerk_audio::nam::{
     prepare_nam_file, scan_nam_folder, slim_submodel, NamCatalogEntry, NamFile, NamLoad,
 };
-use crate::audio::{NamBlockControls, MAX_NAM_BLOCKS, NAM_SOFT_LIMIT};
+use rigwerk_audio::{NamBlockControls, MAX_NAM_BLOCKS, NAM_SOFT_LIMIT};
 
 /// The viewport the folder window is parented to, so it opens in front.
 /// Copied from the frame at the start of each pass.
@@ -369,7 +369,7 @@ impl RigWerkApp {
 
     /// Adds a block to path `slot`: an empty one, enabled, before the
     /// effects, with the next free id.  `None` at
-    /// [`MAX_NAM_BLOCKS`](crate::audio::MAX_NAM_BLOCKS), with a log line.
+    /// [`MAX_NAM_BLOCKS`](rigwerk_audio::MAX_NAM_BLOCKS), with a log line.
     pub(crate) fn add_nam_block(&mut self, slot: usize) -> Option<usize> {
         let path = self.paths.get_mut(slot).and_then(Option::as_mut)?;
         if path.nam.len() >= MAX_NAM_BLOCKS {

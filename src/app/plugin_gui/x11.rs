@@ -5,7 +5,7 @@
 use xcb::{x, Xid};
 
 use super::{EditorFrame, FrameEvents};
-use crate::audio::clap::{ParentWindow, ResizeHints};
+use rigwerk_audio::clap::{ParentWindow, ResizeHints};
 
 /// `WM_SIZE_HINTS` flags (ICCCM 4.1.2.3).
 const P_MIN_SIZE: u32 = 1 << 4;

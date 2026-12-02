@@ -44,7 +44,7 @@ use crate::app::settings::{
     PREFERENCES_SCHEMA,
 };
 use crate::app::startup::{persisted_identity, restore_saved_devices, StartupGate};
-use crate::audio::{
+use rigwerk_audio::{
     self, AudioEngine, BufferMode, EngineState, EqSettings, EqSlot, GateSettings, Inventory,
     OutputDeviceSettings, Snapshot, WasapiOutputMode, MAX_EXTRA_OUTPUTS, MAX_PATHS,
 };
@@ -151,7 +151,7 @@ pub struct RigWerkApp {
     /// Mixed onto device channels, so the master mute does not stop it.
     pub(crate) metronome_running: bool,
     pub(crate) metronome_bpm: f32,
-    pub(crate) metronome_rhythm: crate::audio::ClickRhythm,
+    pub(crate) metronome_rhythm: rigwerk_audio::ClickRhythm,
     pub(crate) metronome_level_db: f32,
     pub(crate) theme: appearance::ThemeChoice,
     pub(crate) ui_size: f32,
@@ -166,7 +166,7 @@ pub struct RigWerkApp {
     /// On Windows this stays aligned with [`Self::wasapi_output_mode`]
     /// so a cross-platform save still round-trips.
     pub(crate) low_latency_output: bool,
-    pub(crate) wasapi_output_mode: crate::audio::WasapiOutputMode,
+    pub(crate) wasapi_output_mode: rigwerk_audio::WasapiOutputMode,
     /// 0 follows the input.
     pub(crate) output_rate: u32,
     pub(crate) output_buffer: usize,
@@ -206,7 +206,7 @@ pub struct RigWerkApp {
     /// Recomputed at startup, when the output changes, and once the bridge
     /// reports its real period.
     #[cfg(target_os = "linux")]
-    pub(crate) quantum: Option<audio::QuantumInfo>,
+    pub(crate) quantum: Option<rigwerk_audio::QuantumInfo>,
     pub(crate) session_name: String,
     pub(crate) record_folder: String,
     pub(crate) nam_folder: String,
@@ -220,7 +220,7 @@ pub struct RigWerkApp {
     /// Started the first time a block needs one.
     pub(crate) nam_loader: Option<nam::NamLoader>,
     /// Waiting because the path already runs
-    /// [`MAX_NAM_BLOCKS`](crate::audio::MAX_NAM_BLOCKS) of DSP.
+    /// [`MAX_NAM_BLOCKS`](rigwerk_audio::MAX_NAM_BLOCKS) of DSP.
     pub(crate) nam_confirm: Option<usize>,
     /// Dismissed or acted on once.
     pub(crate) nam_warning: Option<nam::NamLoadWarning>,
@@ -449,9 +449,9 @@ impl RigWerkApp {
             input_channels: [true, true],
             mute: false,
             metronome_running: false,
-            metronome_bpm: crate::audio::METRONOME_BPM_DEFAULT,
-            metronome_rhythm: crate::audio::ClickRhythm::FourFour,
-            metronome_level_db: crate::audio::CLICK_LEVEL_DEFAULT_DB,
+            metronome_bpm: rigwerk_audio::METRONOME_BPM_DEFAULT,
+            metronome_rhythm: rigwerk_audio::ClickRhythm::FourFour,
+            metronome_level_db: rigwerk_audio::CLICK_LEVEL_DEFAULT_DB,
             theme: appearance::ThemeChoice::System,
             ui_size: appearance::UI_SIZE_DEFAULT,
             effect_double_click: settings::EffectOpen::Editor,
@@ -674,7 +674,7 @@ impl RigWerkApp {
             .cloned()
             .map(ExtraOutputPref::sanitized)
             .collect();
-        extra_outputs.truncate(crate::audio::MAX_EXTRA_OUTPUTS);
+        extra_outputs.truncate(rigwerk_audio::MAX_EXTRA_OUTPUTS);
         self.extra_outputs = extra_outputs;
         // The inventory is still the placeholder.  The first real scan
         // adopts the saved ids.
@@ -717,7 +717,7 @@ impl RigWerkApp {
     ) -> Self {
         // This is the thread that services CLAP plugins.  Record it before
         // any plugin can load.
-        crate::audio::mark_main_thread();
+        rigwerk_audio::mark_main_thread();
         // A screenshot run never opens audio hardware, so it starts from
         // defaults.
         let raw_preferences = if screenshot.is_some() {
@@ -734,7 +734,7 @@ impl RigWerkApp {
         // Paint before hosts are probed.  Restore and auto-start wait
         // for the scan thread.  The screenshot flag is set first: the
         // page and auto-start read it.
-        app.devices.inventory = audio::placeholder_inventory();
+        app.devices.inventory = rigwerk_audio::placeholder_inventory();
         app.devices.inventory_fingerprint = inventory_fingerprint(&app.devices.inventory);
         app.screenshot = screenshot.map(|path| ScreenshotJob::new(path, screenshot_exit));
         app.apply_preferences(&preferences, loaded.stored_schema_version);
@@ -770,7 +770,7 @@ impl RigWerkApp {
         // open on top of it.
         #[cfg(target_os = "linux")]
         if !screenshot_mode {
-            audio::recover_stale_quantum();
+            rigwerk_audio::recover_stale_quantum();
         }
         for notice in loaded.notices {
             app.push_log(notice, LogTone::Amber);
