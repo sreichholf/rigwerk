@@ -192,7 +192,7 @@ Three screens and two overlays.  No sidebar.
 
 ```
 ┌ Title bar ──────────────────────────────────────────────────────────────┐
-│ RigWerk │ Session ▾  ·  ● Running [Stop]  ≈ 7.6 ms  ·  ● Rec  ♩ 96 4/4  Tuner │ Setup  Mute │
+│ RigWerk │ Session ▾  ·  ● Running [Stop]  ≈ 7.6 ms  ·  ● Rec  ♩ 96 4/4  Mixer Board  Tuner │ Setup  Mute │
 ├─────────────────────────────────────────────────────────────────────────┤
 │ (Error banner, only while an error is open)                               │
 ├─────────────────────────────────────────────────────────────────────────┤
@@ -240,8 +240,10 @@ Left to right:
 - **Metronome**: tempo, rhythm, and the beat number with the downbeat in the
   accent while it runs (today's BEAT).  A click starts or stops it; the arrow
   opens tempo (40–240 BPM), rhythm and level.
-- **Mixer / Board**: the console body (§3.3).  Shown only on the console;
-  *Mixer* is the default.
+- **Mixer / Board**: the console body (§3.3), on every screen.  Clicking
+  either opens the console with that body, so Tuner and Setup are left
+  directly instead of with Esc or a second click on their button.  *Mixer*
+  is the default.
 - **Tuner** (Ctrl+T).
 - **Setup** (Ctrl+,).
 - **Mute**: mutes the master (Ctrl+Shift+M).  While muted it is filled with
@@ -270,10 +272,11 @@ opens Setup at that section.  The status bar stays on every screen.
 ### 3.3 Console
 
 The home screen (boards 1, 6).  A *Mixer* / *Board* control in the title bar,
-shown only on the console, switches the body between the mixer and the board
-below.  *Mixer* is the default; the choice is remembered (`console_board`,
-`#[serde(default)]`).  `RIGWERK_PAGE=board` opens the console on the board;
-a screenshot run that does not set it takes the mixer.
+on every screen, switches the body between the mixer and the board below and
+returns to the console when Tuner or Setup is open.  *Mixer* is the default;
+the choice is remembered (`console_board`, `#[serde(default)]`).
+`RIGWERK_PAGE=board` opens the console on the board; a screenshot run that
+does not set it takes the mixer.
 
 The Paths header carries a global *Hide disabled* / *Show all* view choice.
 Hiding removes every stage that
