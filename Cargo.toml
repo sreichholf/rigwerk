@@ -86,11 +86,12 @@ opt-level = 2
 [profile.release.package.rigwerk]
 opt-level = 3
 
-# The hot DSP keeps one unit, so the mixer/path/plugin calls inline across
-# modules.  It is small enough that its codegen is not the build's long pole.
+# The mixer/path/plugin calls are per block, not per sample.  One unit
+# serialised this crate's codegen (46.5 s vs 30.3 s on 12 cores); set it back
+# to 1 only if a DSP load check says the inlining was worth it.
 [profile.release.package.rigwerk-audio]
 opt-level = 3
-codegen-units = 1
+codegen-units = 16
 
 # Build scripts and proc macros do not need the release opt level; at 3 and
 # one unit they were most of a cold build.
