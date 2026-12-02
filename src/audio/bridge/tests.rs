@@ -19,6 +19,8 @@ fn plain() -> StartConfig {
         exclusive_output: false,
         #[cfg(target_os = "linux")]
         pipewire_low_latency: false,
+        #[cfg(target_os = "linux")]
+        dsp_active: false,
     }
 }
 

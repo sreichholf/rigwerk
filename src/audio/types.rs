@@ -12,7 +12,8 @@ pub const DEMO_OUTPUT_ID: &str = "demo:output";
 /// The quantum RigWerk asks PipeWire for while the low-latency bridge runs.
 #[cfg(target_os = "linux")]
 pub const PIPEWIRE_LOW_QUANTUM: u32 = 64;
-/// Above this, a PipeWire route is the desktop's shared size, not low latency.
+/// Above this at 48 kHz, a PipeWire route is the desktop's shared size, not
+/// low latency.  The limit scales with the graph rate.
 #[cfg(target_os = "linux")]
 pub const PIPEWIRE_LOW_QUANTUM_MAX: u32 = 256;
 
@@ -46,14 +47,14 @@ impl QuantumInfo {
                 note: "The PipeWire graph buffer could not be read (the desktop settings are missing or the server is not running). RigWerk still uses the ALSA buffer; start PipeWire for the low-latency path.".to_owned(),
             };
         }
-        let low_latency = quantum <= PIPEWIRE_LOW_QUANTUM_MAX;
+        let low_latency_max = (PIPEWIRE_LOW_QUANTUM_MAX as u64 * rate as u64 / 48_000) as u32;
+        let low_latency = quantum <= low_latency_max.max(PIPEWIRE_LOW_QUANTUM_MAX);
         let fits = alsa_period > 0 && alsa_period <= quantum && quantum.is_multiple_of(alsa_period);
         let note = if !low_latency {
             format!(
-                "The PipeWire graph buffer is still {quantum} samples ({:.1} ms at {:.1} kHz). That is the shared desktop size, not the clock output. Low latency asks the graph for {} samples.",
+                "The PipeWire graph buffer is still {quantum} samples ({:.1} ms at {:.1} kHz). That is the shared desktop size, not the clock output. Low latency asks the graph for a smaller buffer.",
                 ms(quantum),
                 rate as f32 / 1000.0,
-                PIPEWIRE_LOW_QUANTUM
             )
         } else if alsa_period == 0 {
             format!(
@@ -98,6 +99,17 @@ impl QuantumInfo {
             return self.clone();
         }
         Self::assess(self.available, self.quantum, self.rate, alsa_period)
+    }
+
+    /// Replaces the settings-store quantum with the graph step a native node
+    /// actually ran, so the card does not keep showing the request.  `rate`
+    /// is the rate that node opened at; `0` keeps the store's rate.
+    pub fn with_quantum(&self, quantum: u32, rate: u32) -> Self {
+        if quantum == 0 || (quantum == self.quantum && rate == self.rate) {
+            return self.clone();
+        }
+        let rate = if rate == 0 { self.rate } else { rate };
+        Self::assess(self.available, quantum, rate, self.alsa_period)
     }
 }
 
@@ -348,4 +360,8 @@ pub struct StartConfig {
     /// quantum is released as soon as the bridge stops.
     #[cfg(target_os = "linux")]
     pub pipewire_low_latency: bool,
+    /// Linux: whether the chain needs the DSP-safe floor.  The engine samples
+    /// it once so the graph force and every node request agree.
+    #[cfg(target_os = "linux")]
+    pub dsp_active: bool,
 }

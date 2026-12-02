@@ -62,6 +62,11 @@ Checked against the code on 2026-11-25: the loudness, effect, NAM, cab,
 CLAP log, VST3 unload window, stranded plugin, RT guard, ASIO and drift
 entries below still hold.
 
+- **PipeWire graph force.**  The `clock.force-quantum` marker is one set of
+  settings keys, so two RigWerk instances on one graph share it: the second
+  start restores the first's force, and only a value the marker itself
+  forced is restored.  A crash is recovered on the next app start or bridge
+  start; a clean stop clears the marker.
 - **Loudness.**  Integrated loudness is the last 60 s, not the whole run.
   *Learn* is one-shot.  Learn measures an
   output for 8 s, needs at least 27 absolute-gated 400 ms blocks (about 3 s

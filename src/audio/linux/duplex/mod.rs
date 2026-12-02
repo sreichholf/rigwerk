@@ -52,6 +52,11 @@ fn properties(pairs: &[(&str, &str)]) -> pw::properties::PropertiesBox {
     props
 }
 
+/// The clock side's buffer, never the larger input buffer.
+fn duplex_frames(low_latency: bool, output_buffer: usize, rate: u32, dsp_active: bool) -> u32 {
+    node_latency_frames(low_latency, output_buffer, rate, dsp_active)
+}
+
 pub(crate) fn run(
     config: &StartConfig,
     shared: Arc<Shared>,
@@ -65,10 +70,14 @@ pub(crate) fn run(
         .ok_or_else(|| setup("Choose a PipeWire output".to_owned()))?
         .to_owned();
     let rate = config.output_rate.unwrap_or(config.sample_rate).max(1);
-    // One node, one quantum: the smaller of the two buffer requests.
-    let frames = node_latency_frames(
+    // One node, one quantum.  The clock side sets it: a large input buffer
+    // cannot raise the graph latency, and the DSP floor is already inside
+    // `node_latency_frames`.
+    let frames = duplex_frames(
         config.pipewire_low_latency,
-        config.buffer_size.min(config.output_buffer),
+        config.output_buffer,
+        rate,
+        config.dsp_active,
     );
     let latency = format!("{frames}/{rate}");
 

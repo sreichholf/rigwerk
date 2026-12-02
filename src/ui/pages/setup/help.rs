@@ -83,8 +83,10 @@ impl RigWerkApp {
                     "PipeWire is how RigWerk opens devices on Linux. \
                      It opens its own input and output and links them to the devices you pick, \
                      so each device is its own row. On PipeWire the graph is the clock.\n\n\
-                     Low latency sets a 64-sample buffer on RigWerk (about 1.3 ms at 48 kHz) \
-                     and asks the PipeWire graph for the same 64-sample buffer.\n\n\
+                     Low latency asks the graph for 64 samples when the chain has no expensive \
+                     stages, and 128 samples (or the next size up at higher rates) when effects, \
+                     NAM or a cabinet are loaded, so the chain has time to finish one block. \
+                     Changing the graph buffer requires a bridge restart.\n\n\
                      A direct ALSA clock output still asks for the smallest buffer size the card allows \
                      (at least 32 samples). That size is compared with the graph buffer: \
                      equal or evenly divisible values fit. \

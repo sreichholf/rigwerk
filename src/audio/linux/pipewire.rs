@@ -31,7 +31,7 @@ pub(crate) fn is_pipewire_pcm(device_id: &str) -> bool {
 
 /// `default` is PipeWire only when ALSA's default plugin says so.  A
 /// running socket is not enough: Pulse often leaves one while
-/// `pcm.!default` is still `type pulse`.  Forcing 64 frames there pins
+/// `pcm.!default` is still `type pulse`.  Forcing the graph there pins
 /// the wrong server.
 pub(crate) fn is_pipewire_endpoint(device_id: &str, name: &str) -> bool {
     if is_pipewire_pcm(device_id) || name.to_ascii_lowercase().contains("pipewire") {
@@ -181,6 +181,62 @@ pub(crate) fn read_forced_quantum() -> Result<u32, String> {
     Ok(metadata_value(&text, "clock.force-quantum").unwrap_or(0))
 }
 
+/// The value to restore and the value this process forced, written before
+/// the quantum so a crash between the two still has a value to use.
+#[cfg(target_os = "linux")]
+const MARKER_PREVIOUS: &str = "rigwerk.previous-quantum";
+#[cfg(target_os = "linux")]
+const MARKER_FORCED: &str = "rigwerk.forced-quantum";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ForceMarker {
+    pub(crate) previous: u32,
+    pub(crate) forced: u32,
+}
+
+/// Only the value this marker wrote is ours to undo.  A store that moved
+/// since then belongs to another app, so its force is left alone.
+pub(crate) fn marker_restore(marker: ForceMarker, current: u32) -> Option<u32> {
+    (marker.forced > 0 && current == marker.forced).then_some(marker.previous)
+}
+
+#[cfg(target_os = "linux")]
+fn read_marker() -> Option<ForceMarker> {
+    let text = read_metadata()?;
+    Some(ForceMarker {
+        previous: metadata_value(&text, MARKER_PREVIOUS)?,
+        forced: metadata_value(&text, MARKER_FORCED)?,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn clear_markers() {
+    let _ = write_metadata(MARKER_PREVIOUS, "none");
+    let _ = write_metadata(MARKER_FORCED, "none");
+}
+
+/// Restores a force a previous process left behind.  Two instances share
+/// one store: only the value this marker forced is undone, and a live
+/// second instance loses its force.
+#[cfg(target_os = "linux")]
+pub(crate) fn recover_stale_quantum() {
+    let Some(marker) = read_marker() else {
+        return;
+    };
+    let Ok(current) = read_forced_quantum() else {
+        // Unread now: a later start can still decide.
+        return;
+    };
+    match marker_restore(marker, current) {
+        Some(previous) => {
+            let _ = restore_quantum(previous);
+        }
+        // The force is gone; the marker would restore it again on the next
+        // start.
+        None => clear_markers(),
+    }
+}
+
 /// `previous` is `None` when the store could not be read, and then nothing
 /// is written.  A write is owned even when the read-back fails, so stop can
 /// still restore it.  `previous == 0` means nothing was forced.
@@ -232,14 +288,27 @@ fn write_metadata(key: &str, value: &str) -> Result<(), String> {
 /// `Ok(None)`: the write was accepted and the read-back failed.  The caller
 /// owns the force and must restore the previous value.
 #[cfg(target_os = "linux")]
-pub(crate) fn force_low_quantum() -> Result<Option<State>, String> {
-    write_metadata("clock.force-quantum", &LOW_QUANTUM.to_string())?;
+pub(crate) fn force_low_quantum(frames: u32, previous: u32) -> Result<Option<State>, String> {
+    write_metadata(MARKER_PREVIOUS, &previous.to_string())?;
+    if let Err(error) = write_metadata(MARKER_FORCED, &frames.to_string()) {
+        clear_markers();
+        return Err(error);
+    }
+    if let Err(error) = write_metadata("clock.force-quantum", &frames.to_string()) {
+        // No force was written, so there is nothing to recover.
+        clear_markers();
+        return Err(error);
+    }
     Ok(state())
 }
 
 /// The error is returned so a failed restore is shown, not discarded.
 pub(crate) fn restore_quantum(previous: u32) -> Result<(), String> {
-    write_metadata("clock.force-quantum", &previous.to_string())
+    write_metadata("clock.force-quantum", &previous.to_string())?;
+    // A marker left behind would restore the same value on the next start.
+    #[cfg(target_os = "linux")]
+    clear_markers();
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]

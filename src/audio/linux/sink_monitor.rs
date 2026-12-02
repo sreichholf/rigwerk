@@ -19,7 +19,6 @@ use crate::audio::panic_guard::contain;
 use crate::audio::rt_guard::RtGuard;
 
 use super::native::{ensure_init, is_alsa_shim, node_name};
-use super::pipewire::LOW_QUANTUM;
 
 const MONITOR_NODE: &str = "RigWerk Sink Monitor";
 /// A reading older than this is no reading: the monitor stopped flowing.
@@ -119,7 +118,7 @@ impl SinkMonitor {
     /// `None` when the output is not a PipeWire sink or the thread cannot
     /// start.  Connecting happens on the monitor's thread; a failure there
     /// leaves the reading `None`.
-    pub(crate) fn open(output_id: &str, rate: u32) -> Option<Self> {
+    pub(crate) fn open(output_id: &str, rate: u32, frames: u32) -> Option<Self> {
         let target = monitor_target(output_id)?;
         let meter = Arc::new(MonitorMeter::default());
         let stop = Arc::new(AtomicBool::new(false));
@@ -129,7 +128,7 @@ impl SinkMonitor {
             thread::Builder::new()
                 .name("rigwerk-sink-monitor".to_owned())
                 .spawn(move || {
-                    let _ = run(target.as_deref(), rate, meter, stop);
+                    let _ = run(target.as_deref(), rate, frames, meter, stop);
                 })
                 .ok()?
         };
@@ -155,6 +154,7 @@ impl Drop for SinkMonitor {
 pub(crate) fn run(
     target: Option<&str>,
     rate: u32,
+    frames: u32,
     meter: Arc<MonitorMeter>,
     stop: Arc<AtomicBool>,
 ) -> Result<(), String> {
@@ -174,7 +174,7 @@ pub(crate) fn run(
     props.insert(*pw::keys::NODE_DESCRIPTION, MONITOR_NODE);
     props.insert(
         *pw::keys::NODE_LATENCY,
-        format!("{LOW_QUANTUM}/{}", rate.max(1)),
+        format!("{}/{}", frames.max(1), rate.max(1)),
     );
     props.insert("node.passive", "true");
     props.insert("stream.capture.sink", "true");

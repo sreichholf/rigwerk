@@ -879,30 +879,47 @@ impl AudioEngine {
         self.replace_run();
 
         self.shared.reset();
+        // A force from a killed process is restored before this run writes
+        // its own, so a stale one cannot survive a restart.
+        #[cfg(target_os = "linux")]
+        pipewire::recover_stale_quantum();
+        // Plugin load stays on the UI thread.  A device that opens at
+        // another rate is reloaded here by `service_plugins`.  It runs
+        // before the buffer choice, because the chain decides the floor.
+        let run_rate = config.output_rate.unwrap_or(config.sample_rate);
+        self.shared.prepare_plugins(run_rate);
+        // The chain's cost is sampled once: the force and every node request
+        // must agree on it.
+        #[cfg(target_os = "linux")]
+        let config = {
+            let mut config = config;
+            config.dsp_active = self.shared.dsp_active();
+            config
+        };
+        #[cfg(target_os = "linux")]
+        let graph_frames = super::linux::native::node_latency_frames(
+            config.pipewire_low_latency,
+            config.output_buffer,
+            run_rate,
+            config.dsp_active,
+        );
         // Before the output opens, so the first cycle is already the
         // requested size.  A missing pw-metadata is not fatal.  If the
         // previous force cannot be read, nothing is written: a later
         // restore must not invent 0.
         #[cfg(target_os = "linux")]
         if config.pipewire_low_latency {
-            self.apply_quantum_force();
+            self.apply_quantum_force(graph_frames);
         }
         // Only Low latency can starve the sink.
         #[cfg(target_os = "linux")]
         {
             self.sink_monitor = if config.pipewire_low_latency {
-                SinkMonitor::open(
-                    &config.output_id,
-                    config.output_rate.unwrap_or(config.sample_rate),
-                )
+                SinkMonitor::open(&config.output_id, run_rate, graph_frames)
             } else {
                 None
             };
         }
-        // Plugin load stays on the UI thread.  A device that opens at
-        // another rate is reloaded here by `service_plugins`.
-        self.shared
-            .prepare_plugins(config.output_rate.unwrap_or(config.sample_rate));
         self.stop = Arc::new(AtomicBool::new(false));
         self.shared.set_status("Opening independent output…");
         self.state = EngineState::Starting;
@@ -1082,7 +1099,7 @@ impl AudioEngine {
     }
 
     #[cfg(target_os = "linux")]
-    fn apply_quantum_force(&mut self) {
+    fn apply_quantum_force(&mut self, frames: u32) {
         use super::linux::pipewire::{QuantumForce, State};
 
         let previous = pipewire::read_forced_quantum();
@@ -1090,7 +1107,7 @@ impl AudioEngine {
         let mut confirmed: Option<State> = None;
         let mut restored = false;
         match &previous {
-            Ok(value) => match pipewire::force_low_quantum() {
+            Ok(value) => match pipewire::force_low_quantum(frames, *value) {
                 Ok(state) => {
                     wrote = true;
                     if state.is_none() {

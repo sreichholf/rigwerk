@@ -13,12 +13,12 @@ use crate::app::output_devices::OutputDeviceRow;
 use crate::app::paths::PathInfo;
 use crate::app::settings::{bridge_buffer_from_pref, bridge_buffer_to_pref, BUFFERS};
 use crate::app::RigWerkApp;
+#[cfg(target_os = "linux")]
+use crate::audio::QuantumInfo;
 use crate::audio::{
     BufferMode, CallbackFailure, EngineState, EXTRA_OUTPUT_DRIFT_LIMIT_PPM, MAX_ALIGN,
     MAX_EXTRA_OUTPUTS, SAFETY_CEILING_DB, SAFETY_GR_DB,
 };
-#[cfg(target_os = "linux")]
-use crate::audio::{QuantumInfo, PIPEWIRE_LOW_QUANTUM};
 
 pub(crate) const DSP_WARN_SHARE: f32 = 0.70;
 pub(crate) const DSP_WARN_CLEAR: f32 = 0.60;
@@ -331,6 +331,8 @@ impl StopReason {
 #[derive(Debug, Default)]
 pub(crate) struct IssueState {
     pub(crate) dsp: DspAlarm,
+    /// The DSP restart window was declined for this run.
+    pub(crate) dsp_restart_declined: bool,
     pub(crate) dropouts: DropoutWatch,
     /// That extra output's own ring.
     pub(crate) extra_output_dropouts: [DropoutWatch; MAX_EXTRA_OUTPUTS],
@@ -354,6 +356,7 @@ impl IssueState {
     /// The latches, dropout count and dismissals belong to the run that ended.
     pub(crate) fn new_run(&mut self) {
         self.dsp = DspAlarm::default();
+        self.dsp_restart_declined = false;
         self.dropouts = DropoutWatch::default();
         self.extra_output_dropouts = Default::default();
         self.extra_output_drift = Default::default();
@@ -403,6 +406,8 @@ pub(crate) enum IssueAction {
     AutoBridgeBuffer,
     ShowExtraOutput(usize),
     ExtraOutputAutoBridgeBuffer(usize),
+    /// The graph buffer is fixed until the bridge restarts.
+    RestartForDsp(u32),
     /// The safety ceiling has no control of its own.  The index matches
     /// [`Anchor::Output`].
     ShowOutput(usize),
@@ -422,11 +427,23 @@ impl IssueAction {
             IssueAction::AutoBridgeBuffer | IssueAction::ExtraOutputAutoBridgeBuffer(_) => {
                 "Use Auto bridge buffer".to_owned()
             }
+            IssueAction::RestartForDsp(frames) => format!("Restart at {frames} frames"),
             IssueAction::ShowExtraOutput(_) | IssueAction::ShowOutput(_) => {
                 "Show output".to_owned()
             }
         }
     }
+}
+
+/// Why a DSP overload needs a restart: the graph buffer cannot change under
+/// a running node.  The window asks before the bridge is torn down.
+#[derive(Clone, Debug)]
+pub(crate) struct DspRestartPrompt {
+    pub(crate) current_frames: u32,
+    pub(crate) target_frames: u32,
+    pub(crate) rate: u32,
+    pub(crate) avg_share: f32,
+    pub(crate) peak_share: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -496,6 +513,7 @@ impl RigWerkApp {
             .issue_state
             .dsp
             .next(total.avg_share(), total.peak_share());
+        self.offer_dsp_restart();
         let issues = self.live_issues();
         self.issue_state.settle(&issues);
         self.open_on_new_error(&issues);
@@ -851,6 +869,61 @@ impl RigWerkApp {
         }
     }
 
+    /// The larger graph a restart would ask for, when one can help.  Only
+    /// Low latency writes the force, and Standard already asked the node for
+    /// the DSP floor.  A failed force leaves nothing to restart for.
+    #[cfg(target_os = "linux")]
+    fn dsp_restart_target(&self) -> Option<u32> {
+        if self.engine.state != EngineState::Running
+            || !self.low_latency_output
+            || !crate::audio::is_native_id(&self.selected_output().id)
+            || self.engine.quantum_note().is_some()
+            || !self.engine.shared.dsp_active()
+        {
+            return None;
+        }
+        let current = self.snapshot.output_step_frames.max(1);
+        let target = crate::audio::dsp_safe_frames(self.clock_rate());
+        (target > current).then_some(target)
+    }
+
+    /// The window's facts, or `None` when a restart cannot change the graph.
+    #[cfg(target_os = "linux")]
+    fn dsp_restart_prompt(&self) -> Option<DspRestartPrompt> {
+        let target_frames = self.dsp_restart_target()?;
+        let total = self.engine.total_dsp_time().unwrap_or_default();
+        Some(DspRestartPrompt {
+            current_frames: self.snapshot.output_step_frames.max(1),
+            target_frames,
+            rate: self.clock_rate(),
+            avg_share: total.avg_share(),
+            peak_share: total.peak_share(),
+        })
+    }
+
+    /// An overload that has become an error opens the restart window itself;
+    /// a warning stays in the issue list until the person asks.
+    fn offer_dsp_restart(&mut self) {
+        #[cfg(target_os = "linux")]
+        {
+            if self.screenshot.is_some() {
+                return;
+            }
+            if self.issue_state.dsp.severity() != Some(IssueSeverity::Error) {
+                if self.issue_state.dsp.severity().is_none() {
+                    self.issue_state.dsp_restart_declined = false;
+                }
+                return;
+            }
+            if self.dsp_restart.is_some() || self.issue_state.dsp_restart_declined {
+                return;
+            }
+            if let Some(prompt) = self.dsp_restart_prompt() {
+                self.dsp_restart = Some(prompt);
+            }
+        }
+    }
+
     /// The mixer's total per buffer, so peaks from different buffers never
     /// add.  The anchor is the heaviest path, or Master when there is none.
     fn dsp_issue(&self, infos: &[PathInfo], issues: &mut Vec<LiveIssue>) {
@@ -891,13 +964,27 @@ impl RigWerkApp {
             buffer_ns / 1e6,
             peak_share * 100.0
         );
+        #[cfg(target_os = "linux")]
+        let restart = self.dsp_restart_target();
+        #[cfg(not(target_os = "linux"))]
+        let restart: Option<u32> = None;
+        let restart_note = restart.map_or_else(String::new, |target| {
+            format!(
+                " The {}-frame graph buffer is fixed until the bridge restarts; the DSP-safe size is {target} frames.",
+                self.snapshot.output_step_frames.max(1)
+            )
+        });
         let detail = if infos.len() > 1 {
             format!(
-                "{shares}; {place} takes {:.2} ms. Remove an effect or raise the buffer.",
+                "{shares}; {place} takes {:.2} ms. Remove an effect or raise the buffer.{restart_note}",
                 most / 1e6
             )
         } else {
-            format!("{shares}. Remove an effect or raise the buffer.")
+            format!("{shares}. Remove an effect or raise the buffer.{restart_note}")
+        };
+        let action = match restart {
+            Some(target) => IssueAction::RestartForDsp(target),
+            None => self.safer_latency_action(),
         };
         issues.push(LiveIssue {
             key: IssueKey::Dsp,
@@ -910,7 +997,7 @@ impl RigWerkApp {
             detail,
             place,
             anchor,
-            action: IssueAction::OpenDiagnostics,
+            action,
         });
     }
 
@@ -994,8 +1081,9 @@ impl RigWerkApp {
             severity: IssueSeverity::Warning,
             title: "Low latency is on, but the graph buffer is not".to_owned(),
             detail: format!(
-                "The desktop PipeWire graph runs {graph_samples} samples ({:.1} ms), not the {PIPEWIRE_LOW_QUANTUM} samples RigWerk asked for. Another app may hold the graph buffer.",
-                graph_samples as f32 / info.rate.max(1) as f32 * 1000.0
+                "The desktop PipeWire graph runs {graph_samples} samples ({:.1} ms), not the {} samples RigWerk asked for. Another app may hold the graph buffer.",
+                graph_samples as f32 / info.rate.max(1) as f32 * 1000.0,
+                self.low_latency_frames()
             ),
             place: "Setup".to_owned(),
             anchor,
@@ -1300,6 +1388,14 @@ impl RigWerkApp {
                 );
             }
             IssueAction::LowLatencyOff => self.set_low_latency_output(false),
+            IssueAction::RestartForDsp(_) => {
+                // The graph may have moved since the row was built.  A
+                // restart that no longer helps does not open a window.
+                #[cfg(target_os = "linux")]
+                {
+                    self.dsp_restart = self.dsp_restart_prompt();
+                }
+            }
             IssueAction::SharedOutput => {
                 self.set_wasapi_output_mode(crate::audio::WasapiOutputMode::Shared);
                 self.push_log("WASAPI clock: Shared output.", LogTone::Muted);

@@ -44,3 +44,18 @@ fn an_unreadable_quantum_says_so_instead_of_pretending() {
     assert!(!info.fits);
     assert!(info.note.contains("could not be read"));
 }
+
+#[test]
+fn a_reported_step_replaces_the_request_and_keeps_the_node_rate() {
+    let info = QuantumInfo::assess(true, 1024, 48_000, 64);
+    assert!(!info.low_latency);
+    let actual = info.with_quantum(128, 96_000);
+    assert_eq!(actual.quantum, 128);
+    assert_eq!(actual.rate, 96_000);
+    assert!(actual.low_latency, "128 at 96 kHz is a low-latency graph");
+    assert_eq!(
+        info.with_quantum(0, 96_000).quantum,
+        1024,
+        "an absent step is not a reading"
+    );
+}

@@ -410,6 +410,23 @@ impl Shared {
         self.paths.iter().filter(|path| path.state().is_live())
     }
 
+    /// Whether a live path runs work whose cost can exceed a 64-frame block.
+    /// A restored chain counts before its effects open, because the buffer is
+    /// chosen before the load finishes.  The EQ and gate stay out: they run
+    /// per sample and do not change the buffer choice.
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn dsp_active(&self) -> bool {
+        self.live_paths().any(|path| {
+            let mix = path.mix();
+            path.has_plugins()
+                || path.chain_pending()
+                || !path.nam().is_empty()
+                || mix.cab.enabled
+                || mix.double.enabled
+                || mix.pitch.enabled
+        })
+    }
+
     /// Path 0, which the pre-path test accessors below act on.
     #[cfg(test)]
     fn main_path(&self) -> &PathControls {
