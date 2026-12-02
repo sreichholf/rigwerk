@@ -1434,3 +1434,44 @@ fn the_duplex_rate_publishers_post_no_kernel() {
     shared.note_direct_rate(48_000);
     assert_eq!(shared.clock_kernel.pending_pair(), None);
 }
+
+#[test]
+fn dsp_active_counts_a_restored_chain_before_it_opens() {
+    let shared = super::Shared::new(48_000);
+    assert!(!shared.dsp_active(), "no live path runs work yet");
+    let pending = crate::audio::PluginPref {
+        path: "missing.vst3".to_owned(),
+        ..crate::audio::PluginPref::default()
+    };
+    shared.restore_path(
+        0,
+        &crate::audio::PathMix::default(),
+        &crate::audio::NamStack::default(),
+        vec![pending],
+    );
+    assert!(shared.dsp_active(), "a saved chain counts before it opens");
+    shared.ensure_plugin_loaded(0);
+    assert!(
+        !shared.dsp_active(),
+        "a chain that failed to open runs nothing"
+    );
+}
+
+#[test]
+fn dsp_active_counts_the_heavy_stages_and_not_the_eq() {
+    let shared = super::Shared::new(48_000);
+    assert!(!shared.dsp_active());
+    let path = &shared.paths[0];
+    path.set_pitch(crate::audio::PitchSettings {
+        enabled: true,
+        ..Default::default()
+    });
+    assert!(shared.dsp_active(), "the pitch shifter costs a block");
+    path.set_pitch(crate::audio::PitchSettings::default());
+    assert!(!shared.dsp_active());
+    path.set_cab(crate::audio::CabControls {
+        enabled: true,
+        ..Default::default()
+    });
+    assert!(shared.dsp_active(), "the cabinet costs a block");
+}

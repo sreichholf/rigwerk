@@ -1,9 +1,9 @@
 use std::sync::atomic::Ordering;
 
 use super::{
-    capture_window, endpoint_kind, extra_output_node_name, is_alsa_shim, is_native_id,
-    node_extra_outputs, node_latency_frames, path_delay_ns, playback_frames, push_capture,
-    EndpointKind, CAPTURE_NODE, PLAYBACK_NODE,
+    capture_window, dsp_safe_frames, endpoint_kind, extra_output_node_name, is_alsa_shim,
+    is_native_id, node_extra_outputs, node_latency_frames, path_delay_ns, playback_frames,
+    push_capture, EndpointKind, CAPTURE_NODE, PLAYBACK_NODE,
 };
 use crate::audio::output_map::{MAX_EXTRA_OUTPUTS, VIRTUAL_OUTPUT_ID};
 use crate::audio::shared::{ExtraOutputLink, ExtraOutputPlan, Shared};
@@ -97,21 +97,30 @@ fn endpoints_skip_monitors_and_our_own_nodes() {
 
 #[test]
 fn node_latency_follows_the_low_latency_switch() {
-    assert_eq!(node_latency_frames(true, 1024), 64);
-    assert_eq!(node_latency_frames(false, 256), 256);
-    assert_eq!(node_latency_frames(false, 8), 32);
-    assert_eq!(node_latency_frames(false, 90_000), 8192);
+    assert_eq!(node_latency_frames(true, 1024, 48_000, false), 64);
+    assert_eq!(node_latency_frames(true, 1024, 96_000, false), 128);
+    assert_eq!(node_latency_frames(true, 1024, 48_000, true), 128);
+    assert_eq!(node_latency_frames(true, 1024, 96_000, true), 256);
+    assert_eq!(node_latency_frames(false, 256, 48_000, false), 256);
+    assert_eq!(node_latency_frames(false, 64, 48_000, true), 128);
+    assert_eq!(node_latency_frames(false, 8, 48_000, false), 32);
+    assert_eq!(node_latency_frames(false, 90_000, 48_000, false), 8192);
+    assert_eq!(dsp_safe_frames(44_100), 128);
+    assert_eq!(dsp_safe_frames(48_000), 128);
+    assert_eq!(dsp_safe_frames(96_000), 256);
+    assert_eq!(dsp_safe_frames(192_000), 512);
 }
 
 #[test]
 fn playback_fills_the_requested_quantum_not_the_mapped_maxsize() {
     // Stereo f32 is 8 bytes/frame.  8192 is a typical map; the cycle asks
     // for 64.
-    assert_eq!(playback_frames(8192 * 8, 8, 64), 64);
-    assert_eq!(playback_frames(8192 * 8, 8, 0), 8192);
-    assert_eq!(playback_frames(128 * 8, 8, 1024), 128);
-    assert_eq!(playback_frames(64, 8, 16), 8);
-    assert_eq!(playback_frames(0, 8, 64), 0);
+    assert_eq!(playback_frames(8192 * 8, 8, 64, 0), 64);
+    assert_eq!(playback_frames(8192 * 8, 8, 0, 64), 64);
+    assert_eq!(playback_frames(8192 * 8, 8, 0, 0), 8192);
+    assert_eq!(playback_frames(128 * 8, 8, 1024, 0), 128);
+    assert_eq!(playback_frames(64, 8, 16, 0), 8);
+    assert_eq!(playback_frames(0, 8, 64, 0), 0);
 }
 
 #[test]

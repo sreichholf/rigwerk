@@ -570,7 +570,7 @@ impl RigWerkApp {
             if cfg!(target_os = "windows") {
                 "Direct is ASIO. System is WASAPI, DirectSound and MME, and every device stays selectable. Whether one interface can play while its ASIO driver holds it depends on that driver. RigWerk tries the pairing and shows the driver's error."
             } else {
-                "Direct is PipeWire and ALSA hardware (hw:). System is PulseAudio and the desktop default. Low latency asks a PipeWire clock output for a 64-sample buffer. A failed settings read does not by itself stop the bridge."
+                "Direct is PipeWire and ALSA hardware (hw:). System is PulseAudio and the desktop default. Low latency asks a PipeWire clock output for 64 samples, or 128+ when effects are loaded. A failed settings read does not by itself stop the bridge."
             },
         );
     }

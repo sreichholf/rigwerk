@@ -137,6 +137,7 @@ impl RigWerkApp {
             return;
         }
         self.bridge_restart_pending = false;
+        self.dsp_restart = None;
         self.cancel_loudness_measurement();
         self.bridge_signature = self.current_bridge_signature();
         // A plugin may change a value without reporting it.
@@ -176,6 +177,9 @@ impl RigWerkApp {
             exclusive_output,
             #[cfg(target_os = "linux")]
             pipewire_low_latency,
+            // Sampled again once the run's plugins are prepared.
+            #[cfg(target_os = "linux")]
+            dsp_active: false,
         };
         self.push_log(
             format!(
@@ -198,6 +202,8 @@ impl RigWerkApp {
     pub(crate) fn stop_bridge(&mut self) {
         self.bridge_restart_pending = false;
         self.bridge_signature = 0;
+        // A stopped bridge cannot honour a stale restart prompt.
+        self.dsp_restart = None;
         self.cancel_loudness_measurement();
         self.engine.stop();
         self.issue_state.new_run();
@@ -211,6 +217,23 @@ impl RigWerkApp {
         } else {
             self.push_log("Bridge stopped. Devices released.", LogTone::Muted);
         }
+    }
+
+    /// Whether the clock bridge is open and running.
+    pub(crate) fn bridge_running(&self) -> bool {
+        self.engine.state == EngineState::Running
+    }
+
+    /// A DSP overload can only get a larger graph buffer by reopening the
+    /// node.  The caller has already shown the reason and the new size.
+    pub(crate) fn restart_bridge_for_dsp(&mut self) {
+        self.dsp_restart = None;
+        self.stop_bridge();
+        self.bridge_restart_pending = true;
+        self.push_log(
+            "Restarting the bridge with a DSP-safe buffer.",
+            LogTone::Amber,
+        );
     }
 
     /// Stopping is asynchronous, so the new start waits until the old
@@ -590,9 +613,14 @@ impl RigWerkApp {
 
     pub(crate) fn set_low_latency_output(&mut self, on: bool) {
         self.low_latency_output = on;
+        let on_message = if cfg!(target_os = "windows") {
+            "Low latency on: the clock output asks for WASAPI's smallest buffer."
+        } else {
+            "Low latency on: the graph buffer follows the chain (64 frames, or 128+ samples with effects)."
+        };
         self.push_log(
             if on {
-                "Low latency on: asks PipeWire for a 64-sample buffer and ALSA for its smallest buffer."
+                on_message
             } else {
                 "Low latency off: the clock output uses its buffer size."
             },

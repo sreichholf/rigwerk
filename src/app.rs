@@ -195,6 +195,8 @@ pub struct RigWerkApp {
     /// For "Custom · edited from <layout>".
     pub(crate) routing_last_layout: Option<crate::app::layouts::PathLayout>,
     pub(crate) issue_state: crate::app::issues::IssueState,
+    /// A DSP overload the user has to acknowledge before the bridge restarts.
+    pub(crate) dsp_restart: Option<crate::app::issues::DspRestartPrompt>,
     /// `None` appends.
     pub(crate) plugin_effect_at: Option<usize>,
     pub(crate) meters: meters::Meters,
@@ -479,6 +481,7 @@ impl RigWerkApp {
             routing_preset_path: None,
             routing_last_layout: None,
             issue_state: Default::default(),
+            dsp_restart: None,
             plugin_effect_at: None,
             meters: meters::Meters::new(),
             snapshot: Snapshot::default(),
@@ -754,6 +757,12 @@ impl RigWerkApp {
             app.begin_plugin_scan();
         }
         app.push_log("Looking for audio devices…", LogTone::Blue);
+        // A force a killed run left behind is undone before a new bridge can
+        // open on top of it.
+        #[cfg(target_os = "linux")]
+        if !screenshot_mode {
+            audio::recover_stale_quantum();
+        }
         for notice in loaded.notices {
             app.push_log(notice, LogTone::Amber);
         }

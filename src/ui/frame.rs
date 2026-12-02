@@ -204,6 +204,7 @@ impl eframe::App for RigWerkApp {
         }
 
         self.calibration_window(&ctx);
+        self.dsp_restart_window(&ctx);
 
         if self.startup.is_some() {
             egui::Window::new("Starting RigWerk")
@@ -352,6 +353,113 @@ impl RigWerkApp {
         }
         if escape {
             self.close_innermost();
+        }
+    }
+}
+
+impl RigWerkApp {
+    /// The DSP overload is explained before the bridge is torn down: the
+    /// graph buffer cannot change under a running node.
+    fn dsp_restart_window(&mut self, ctx: &egui::Context) {
+        let Some(prompt) = self.dsp_restart.clone() else {
+            return;
+        };
+        // A stopped bridge has no graph to restart, and a cleared alarm is no
+        // reason to keep the window.
+        if !self.bridge_running() || self.issue_state.dsp.severity().is_none() {
+            self.dsp_restart = None;
+            return;
+        }
+        let colours = palette(ctx);
+        let current_ms = prompt.current_frames as f32 / prompt.rate.max(1) as f32 * 1000.0;
+        let target_ms = prompt.target_frames as f32 / prompt.rate.max(1) as f32 * 1000.0;
+        let mut restart = false;
+        let mut keep = false;
+        egui::Window::new("DSP buffer")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .fixed_size(Vec2::new(460.0, 250.0))
+            .frame(
+                egui::Frame::new()
+                    .fill(colours.strip)
+                    .stroke(egui::Stroke::new(1.0, colours.line2))
+                    .corner_radius(egui::CornerRadius::same(12))
+                    .inner_margin(Margin::same(16)),
+            )
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new("The chain needs a larger buffer")
+                        .font(font(Face::Sans, TypeRole::Title))
+                        .color(colours.text),
+                );
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(format!(
+                        "RigWerk runs the graph at {} frames ({current_ms:.1} ms). The effects use {:.0}% of that on average and {:.0}% at peak. A block that runs past this window cuts the output.",
+                        prompt.current_frames,
+                        prompt.avg_share * 100.0,
+                        prompt.peak_share * 100.0,
+                    ))
+                    .font(font(Face::Sans, TypeRole::Body))
+                    .color(colours.text2),
+                );
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(format!(
+                        "PipeWire fixes the graph buffer when the bridge opens, so the new size only applies after a restart. Restarting at {} frames ({target_ms:.1} ms) gives the chain that much time per block.",
+                        prompt.target_frames,
+                    ))
+                    .font(font(Face::Sans, TypeRole::Body))
+                    .color(colours.text2),
+                );
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(format!(
+                                        "Restart at {} frames",
+                                        prompt.target_frames
+                                    ))
+                                    .font(font(Face::Sans, TypeRole::Control))
+                                    .color(colours.accent_text),
+                                )
+                                .fill(with_alpha(colours.accent, 18))
+                                .stroke(egui::Stroke::new(1.0, with_alpha(colours.accent, 55)))
+                                .corner_radius(egui::CornerRadius::same(7)),
+                            )
+                            .clicked()
+                        {
+                            restart = true;
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(format!(
+                                        "Keep {} frames",
+                                        prompt.current_frames
+                                    ))
+                                    .font(font(Face::Sans, TypeRole::Secondary))
+                                    .color(colours.text),
+                                )
+                                .fill(colours.slot)
+                                .stroke(egui::Stroke::new(1.0, colours.line2))
+                                .corner_radius(egui::CornerRadius::same(7)),
+                            )
+                            .clicked()
+                        {
+                            keep = true;
+                        }
+                    });
+                });
+            });
+        if restart {
+            self.restart_bridge_for_dsp();
+        } else if keep {
+            self.dsp_restart = None;
+            self.issue_state.dsp_restart_declined = true;
         }
     }
 }

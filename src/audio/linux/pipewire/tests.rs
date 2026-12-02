@@ -1,6 +1,6 @@
 use super::{
-    decide_quantum_force, default_pcm_is_pipewire, is_pipewire_pcm, metadata_value, parse_state,
-    QuantumForce,
+    decide_quantum_force, default_pcm_is_pipewire, is_pipewire_pcm, marker_restore, metadata_value,
+    parse_state, ForceMarker, QuantumForce,
 };
 
 #[test]
@@ -92,4 +92,30 @@ fn restore_quantum_reports_a_missing_tool() {
             "restore error should name the tool: {error}"
         ),
     }
+}
+
+#[test]
+fn a_stale_marker_only_restores_the_value_it_forced() {
+    let marker = ForceMarker {
+        previous: 0,
+        forced: 64,
+    };
+    assert_eq!(marker_restore(marker, 64), Some(0), "our force is undone");
+    assert_eq!(
+        marker_restore(marker, 128),
+        None,
+        "another app's force is left alone"
+    );
+    assert_eq!(marker_restore(marker, 0), None, "the force is already gone");
+    assert_eq!(
+        marker_restore(
+            ForceMarker {
+                previous: 1024,
+                forced: 0
+            },
+            0
+        ),
+        None,
+        "a marker with no forced value restores nothing"
+    );
 }

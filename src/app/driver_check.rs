@@ -11,6 +11,8 @@ use std::time::Instant;
 
 use crate::app::settings::rate_label;
 use crate::app::{LogTone, RigWerkApp};
+#[cfg(target_os = "linux")]
+use crate::audio::QuantumInfo;
 use crate::audio::{EngineState, OutputMode};
 
 /// Whether a driver result is good news or a limitation worth attention.
@@ -63,6 +65,9 @@ struct ProbePlan {
     /// Linux: the normal output buffer, in frames.
     #[cfg(target_os = "linux")]
     buffer_frames: usize,
+    /// Linux: whether the chain needs the DSP-safe floor.
+    #[cfg(target_os = "linux")]
+    dsp_active: bool,
 }
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -80,6 +85,7 @@ impl ProbePlan {
                 self.asked_rate,
                 self.low_latency,
                 self.buffer_frames,
+                self.dsp_active,
             )
         }
     }
@@ -172,18 +178,59 @@ impl RigWerkApp {
                 .map(|info| info.alsa_period)
                 .unwrap_or(0)
         };
+        let native = crate::audio::is_native_id(&output.id);
+        let graph_rate = if self.snapshot.output_rate > 0 {
+            self.snapshot.output_rate
+        } else {
+            self.clock_rate()
+        };
+        // The step is the graph's own only once it is reported; before that
+        // the request is still what the card should show.
+        let updated = |info: QuantumInfo| {
+            if native && frames > 0 {
+                info.with_quantum(frames, graph_rate)
+            } else {
+                info
+            }
+        };
         // pw-metadata is a process spawn — at most once a second while live.
         let due = self.quantum_live_at.elapsed() >= std::time::Duration::from_secs(1);
         if due || self.quantum.is_none() {
             self.quantum_live_at = Instant::now();
-            self.quantum = crate::audio::pipewire_check_output(&output, period);
+            self.quantum = crate::audio::pipewire_check_output(&output, period).map(updated);
             return;
         }
         if let Some(info) = self.quantum.clone() {
+            let info = updated(info);
             if period > 0 && info.alsa_period != period {
                 self.quantum = Some(info.with_period(period));
+            } else if native && frames > 0 {
+                self.quantum = Some(info);
             }
         }
+    }
+
+    /// The rate the clock output runs at: the chosen output rate, or the
+    /// sample rate while it follows the input.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn clock_rate(&self) -> u32 {
+        if self.output_rate == 0 {
+            self.sample_rate
+        } else {
+            self.output_rate
+        }
+    }
+
+    /// The frames the low-latency path asks of the graph, including the
+    /// DSP-safe floor.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn low_latency_frames(&self) -> u32 {
+        crate::audio::node_latency_frames(
+            true,
+            self.output_buffer,
+            self.clock_rate(),
+            self.engine.shared.dsp_active(),
+        )
     }
 
     /// The period this output will ask for. Cached until the device, the
@@ -192,7 +239,12 @@ impl RigWerkApp {
     #[cfg(target_os = "linux")]
     fn cached_output_period(&mut self, device_id: &str) -> u32 {
         if crate::audio::is_native_id(device_id) {
-            return crate::audio::node_latency_frames(self.low_latency_output, self.output_buffer);
+            return crate::audio::node_latency_frames(
+                self.low_latency_output,
+                self.output_buffer,
+                self.clock_rate(),
+                self.engine.shared.dsp_active(),
+            );
         }
         if let Some((id, low_latency, buffer, period)) = &self.period_cache {
             if id == device_id
@@ -594,6 +646,8 @@ impl RigWerkApp {
             low_latency: self.low_latency_output,
             #[cfg(target_os = "linux")]
             buffer_frames: self.output_buffer,
+            #[cfg(target_os = "linux")]
+            dsp_active: self.engine.shared.dsp_active(),
         })
     }
 
@@ -762,11 +816,13 @@ fn probe_output(
     asked_rate: u32,
     low_latency: bool,
     buffer_frames: usize,
+    dsp_active: bool,
 ) -> Result<DriverActual, String> {
     use cpal::traits::{DeviceTrait, HostTrait};
 
     if crate::audio::is_native_id(id) {
-        let frames = crate::audio::node_latency_frames(low_latency, buffer_frames);
+        let frames =
+            crate::audio::node_latency_frames(low_latency, buffer_frames, asked_rate, dsp_active);
         let rate = asked_rate.max(1);
         let node = crate::audio::linux_node_name(id).unwrap_or(id);
         let mut notes = vec![format!(

@@ -1,3 +1,4 @@
+use super::duplex_frames;
 use super::virtual_source::{VirtualOutputSlot, VirtualWrite};
 
 #[test]
@@ -99,6 +100,8 @@ fn duplex_bridge_runs_against_a_live_daemon() {
         exclusive_output: false,
         #[cfg(target_os = "linux")]
         pipewire_low_latency: false,
+        #[cfg(target_os = "linux")]
+        dsp_active: false,
     };
     let thread = {
         let shared = Arc::clone(&shared);
@@ -140,4 +143,15 @@ fn duplex_bridge_runs_against_a_live_daemon() {
     assert!(snapshot.input_frames > 0, "the source should be linked");
     assert!(peak_in > 0.0 && peak_out > 0.0, "audio should flow through");
     assert_eq!(snapshot.dropouts, 0);
+}
+
+#[test]
+fn the_duplex_node_asks_the_clock_buffer_not_the_larger_input_one() {
+    // 256 frames on the output, a 1024-frame input buffer: the clock side
+    // sets the quantum.
+    assert_eq!(duplex_frames(false, 256, 48_000, false), 256);
+    // Low latency ignores the raised output buffer until effects need room.
+    assert_eq!(duplex_frames(true, 1024, 48_000, false), 64);
+    assert_eq!(duplex_frames(true, 64, 48_000, true), 128);
+    assert_eq!(duplex_frames(true, 64, 96_000, true), 256);
 }

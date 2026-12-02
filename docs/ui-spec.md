@@ -880,6 +880,14 @@ it (not the limiter warning, as today).  Filter: *All*, *Warnings*,
   banner, with *Rescan* and *Open Setup*; a banner for a stopped real-time
   callback offers *Open diagnostics* instead, because rescanning devices
   cannot fix a plugin that panicked.
+- An overload that outgrows a native PipeWire low-latency graph offers
+  *Restart at N frames*.  It opens a small *DSP buffer* window that
+  explains the current and new block and asks before the bridge stops;
+  *Keep* holds it until the alarm clears.  It is offered only while Low
+  latency is on, the graph force was accepted, and the graph still runs
+  below the DSP-safe size; otherwise the action falls back to the safer
+  latency control (*Turn Low latency off*, *Use Auto buffer*, or a larger
+  output buffer).
 
 ### 6.5 Diagnostics sheet
 

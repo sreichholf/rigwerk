@@ -312,6 +312,8 @@ fn a_lingering_bridge_refuses_a_second_start_with_the_same_message() {
         exclusive_output: false,
         #[cfg(target_os = "linux")]
         pipewire_low_latency: false,
+        #[cfg(target_os = "linux")]
+        dsp_active: false,
     });
 
     assert_eq!(engine.state, EngineState::Error);

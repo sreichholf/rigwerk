@@ -103,9 +103,13 @@ pub(crate) use linux::hotplug;
 #[cfg(target_os = "linux")]
 pub(crate) use linux::native::registry as pipewire_registry;
 #[cfg(target_os = "linux")]
-pub(crate) use linux::native::{is_native_id, node_latency_frames, node_name as linux_node_name};
+pub(crate) use linux::native::{
+    dsp_safe_frames, is_native_id, node_latency_frames, node_name as linux_node_name,
+};
 #[cfg(target_os = "linux")]
-pub(crate) use linux::pipewire::{check_output as pipewire_check_output, is_pipewire_device};
+pub(crate) use linux::pipewire::{
+    check_output as pipewire_check_output, is_pipewire_device, recover_stale_quantum,
+};
 pub use loudness::LoudnessReading;
 pub(crate) use loudness::SILENCE_LUFS;
 pub(crate) use metronome::{clamp_click_level_db, clamp_metronome_bpm, click_level_gain};
@@ -157,9 +161,9 @@ pub(crate) use tuner::{
 };
 #[cfg(test)]
 pub(crate) use tuner::{tuning_by_id, TunerReading};
+#[cfg(target_os = "linux")]
+pub use types::QuantumInfo;
 pub use types::{
     BufferMode, DeviceItem, EngineState, Inventory, OutputMode, Snapshot, StartConfig,
     WasapiOutputMode,
 };
-#[cfg(target_os = "linux")]
-pub use types::{QuantumInfo, PIPEWIRE_LOW_QUANTUM};

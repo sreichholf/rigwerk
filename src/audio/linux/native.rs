@@ -75,14 +75,37 @@ pub(crate) fn is_alsa_shim(device_id: &str) -> bool {
         || (alsa_pcm_is_default(device_id) && pipewire::is_pipewire_endpoint(device_id, ""))
 }
 
-/// Frames for `node.latency`.  Low latency matches the metadata switch's
-/// 64-frame quantum; otherwise the output buffer.
-pub(crate) fn node_latency_frames(low_latency: bool, buffer_frames: usize) -> u32 {
-    if low_latency {
-        LOW_QUANTUM
+/// Frames for `node.latency`.  Low latency is 64 frames at 48 kHz only while
+/// no expensive stage runs; the DSP-safe floor is 128 at 48 kHz and scales
+/// with the graph rate.  Otherwise the output buffer is the request.
+pub(crate) fn node_latency_frames(
+    low_latency: bool,
+    buffer_frames: usize,
+    rate: u32,
+    dsp_active: bool,
+) -> u32 {
+    let requested = if low_latency {
+        scaled_frames(LOW_QUANTUM, rate)
     } else {
         buffer_frames.clamp(32, PREPARED_BLOCK) as u32
+    };
+    if dsp_active {
+        requested.max(dsp_safe_frames(rate))
+    } else {
+        requested
     }
+}
+
+/// The floor a chain with expensive stages needs to finish one block.
+pub(crate) fn dsp_safe_frames(rate: u32) -> u32 {
+    scaled_frames(128, rate)
+}
+
+/// A 48 kHz frame count, kept in proportion at other rates and rounded up to
+/// a power of two, which is what a graph quantum is normally.
+fn scaled_frames(base: u32, rate: u32) -> u32 {
+    let scaled = (base as u64 * rate.max(1) as u64 / 48_000) as u32;
+    scaled.next_power_of_two().max(base)
 }
 
 pub(crate) fn endpoint_kind(name: &str, class: &str, monitor: bool) -> Option<EndpointKind> {
@@ -271,7 +294,12 @@ pub(crate) fn run(
     let mut cpal_output = None;
     if output_native {
         output_channels = 2;
-        let frames = node_latency_frames(config.pipewire_low_latency, config.output_buffer);
+        let frames = node_latency_frames(
+            config.pipewire_low_latency,
+            config.output_buffer,
+            output_rate,
+            config.dsp_active,
+        );
         let note = fallback_note.as_deref().unwrap_or("");
         let mode = if config.pipewire_low_latency {
             format!("Low latency · PipeWire node · {frames} frames{note}")
@@ -348,7 +376,12 @@ fn run_graph(
         let target = node_name(config.input_id.as_deref().unwrap_or(""))
             .ok_or_else(|| "Choose a PipeWire input".to_owned())?;
         let latency = latency_text(
-            node_latency_frames(config.pipewire_low_latency, config.buffer_size),
+            node_latency_frames(
+                config.pipewire_low_latency,
+                config.buffer_size,
+                input_rate,
+                config.dsp_active,
+            ),
             input_rate,
         );
         let stream = pw::stream::StreamBox::new(
@@ -363,11 +396,21 @@ fn run_graph(
         capture_format = Vec::new();
         None
     };
+    // Before the first step arrives, the request bounds the block.
+    let node_frames = if output_native {
+        node_latency_frames(
+            config.pipewire_low_latency,
+            config.output_buffer,
+            output_rate,
+            config.dsp_active,
+        )
+    } else {
+        0
+    };
     let playback = if output_native {
         let target =
             node_name(&config.output_id).ok_or_else(|| "Choose a PipeWire output".to_owned())?;
-        let frames = node_latency_frames(config.pipewire_low_latency, config.output_buffer);
-        let latency = latency_text(frames, output_rate);
+        let latency = latency_text(node_frames, output_rate);
         let stream = pw::stream::StreamBox::new(
             &core,
             PLAYBACK_NODE,
@@ -516,7 +559,7 @@ fn run_graph(
                         data.shared.note_callback_failure(CallbackFailure::Panic);
                     }
                 })
-                .process(|stream, data| {
+                .process(move |stream, data| {
                     // Dequeue and the delay sample stay inside the guard: a
                     // binding panic must not leave this process callback.
                     let mut buffer = None;
@@ -535,35 +578,48 @@ fn run_graph(
                             fill_silence(block);
                             return;
                         }
-                        let filled = fill_stereo(block, |bytes, frames| {
-                            data.shared.note_output_step(frames as u32);
-                            let mut clock = |offset: usize, index: usize, mapped: &DeviceFrame| {
-                                if write_stereo(bytes, offset + index, mapped) {
-                                    // Clock node only: two channels.
-                                    push_device_frame(
-                                        &data.shared.recorder,
-                                        RecordSource::Clock,
-                                        mapped,
-                                        2,
+                        let filled = fill_stereo(
+                            block,
+                            // A missing hint must not drain the mapped max
+                            // quantum; the last step, or the node's request
+                            // before the first one, is the bound.  The first
+                            // cycles may fill less than a larger desktop graph.
+                            data.shared
+                                .output_step_frames
+                                .load(Ordering::Relaxed)
+                                .max(node_frames),
+                            |bytes, frames| {
+                                data.shared.note_output_step(frames as u32);
+                                let mut clock =
+                                    |offset: usize, index: usize, mapped: &DeviceFrame| {
+                                        if write_stereo(bytes, offset + index, mapped) {
+                                            // Clock node only: two channels.
+                                            push_device_frame(
+                                                &data.shared.recorder,
+                                                RecordSource::Clock,
+                                                mapped,
+                                                2,
+                                            );
+                                        }
+                                    };
+                                if frames <= PREPARED_BLOCK {
+                                    data.mixer.render(&data.shared, frames, |index, mapped| {
+                                        clock(0, index, mapped)
+                                    });
+                                    return;
+                                }
+                                // The floor follows the whole quantum, not the
+                                // prepared-size pieces rendered below.
+                                data.mixer.note_host_block(&data.shared, frames);
+                                for (offset, count) in block_chunks(frames, PREPARED_BLOCK) {
+                                    data.mixer.render_chunk(
+                                        &data.shared,
+                                        count,
+                                        |index, mapped| clock(offset, index, mapped),
                                     );
                                 }
-                            };
-                            if frames <= PREPARED_BLOCK {
-                                data.mixer.render(&data.shared, frames, |index, mapped| {
-                                    clock(0, index, mapped)
-                                });
-                                return;
-                            }
-                            // The floor follows the whole quantum, not the
-                            // prepared-size pieces rendered below.
-                            data.mixer.note_host_block(&data.shared, frames);
-                            for (offset, count) in block_chunks(frames, PREPARED_BLOCK) {
-                                data.mixer
-                                    .render_chunk(&data.shared, count, |index, mapped| {
-                                        clock(offset, index, mapped)
-                                    });
-                            }
-                        });
+                            },
+                        );
                         if filled == 0 {
                             return;
                         }
@@ -633,9 +689,13 @@ fn run_graph(
             let shared = Arc::clone(&shared);
             let core = core.clone();
             let buffer_frames = config.output_buffer;
-            let latency = latency_text(
-                node_latency_frames(config.pipewire_low_latency, buffer_frames),
+            // The extra outputs' request is the clock node's: Low latency and
+            // the DSP floor move it away from the bridge buffer.
+            let node_frames = node_latency_frames(
+                config.pipewire_low_latency,
+                buffer_frames,
                 output_rate,
+                config.dsp_active,
             );
             Box::new(move |closing| {
                 if closing {
@@ -652,7 +712,7 @@ fn run_graph(
                         node,
                         output_rate,
                         buffer_frames,
-                        &latency,
+                        node_frames,
                     )
                 });
             })
@@ -738,6 +798,7 @@ struct PlaybackData {
 /// shot and stutters.
 fn fill_stereo(
     buffer: &mut pw::buffer::Buffer<'_>,
+    fallback_frames: u32,
     render: impl FnOnce(&mut [u8], usize),
 ) -> usize {
     let requested = buffer.requested();
@@ -747,7 +808,7 @@ fn fill_stereo(
     let Some(bytes) = data_buf.data() else {
         return 0;
     };
-    let frames = playback_frames(bytes.len(), 8, requested);
+    let frames = playback_frames(bytes.len(), 8, requested, u64::from(fallback_frames));
     if frames == 0 {
         return 0;
     }
@@ -761,7 +822,9 @@ fn fill_stereo(
 
 /// The panic path: the graph plays silence, not the interrupted render.
 fn fill_silence(buffer: &mut pw::buffer::Buffer<'_>) {
-    fill_stereo(buffer, |bytes, frames| bytes[..frames * 8].fill(0));
+    fill_stereo(buffer, 0, |bytes, frames| {
+        bytes[..frames * 8].fill(0);
+    });
 }
 
 fn write_stereo(bytes: &mut [u8], index: usize, mapped: &DeviceFrame) -> bool {
@@ -818,11 +881,12 @@ fn open_node_extra_output(
     node: &str,
     rate: u32,
     buffer_frames: usize,
-    latency: &str,
+    node_frames: u32,
 ) -> Result<NodeExtraOutput, String> {
     lay_out_ring(shared, slot, 2, rate, buffer_frames);
     let name = extra_output_node_name(slot);
-    let mut props = stream_properties("Playback", &name, Some(node), latency);
+    let latency = latency_text(node_frames, rate);
+    let mut props = stream_properties("Playback", &name, Some(node), &latency);
     // A missing node must not play the default sink (often the clock's):
     // the stream errors, the slot shows missing, and a later open finds it.
     // WirePlumber 0.4 needs `dont-reconnect`; 0.5 reads `dont-fallback`.
@@ -856,7 +920,7 @@ fn open_node_extra_output(
                 state_shared.note_callback_failure(CallbackFailure::Panic);
             }
         })
-        .process(|stream, data| {
+        .process(move |stream, data| {
             // Dequeue and render stay inside the guard: a binding panic
             // must not leave this process callback.
             let mut buffer = None;
@@ -875,18 +939,24 @@ fn open_node_extra_output(
                     return;
                 }
                 let slot = data.slot;
-                fill_stereo(block, |bytes, frames| {
-                    data.mixer.render(&data.shared, frames, |index, mapped| {
-                        if write_stereo(bytes, index, mapped) {
-                            push_device_frame(
-                                &data.shared.recorder,
-                                RecordSource::ExtraOutput(slot),
-                                mapped,
-                                2,
-                            );
-                        }
-                    });
-                });
+                fill_stereo(
+                    block,
+                    // Its own node request, not the bridge buffer or the
+                    // clock stream's step.
+                    node_frames,
+                    |bytes, frames| {
+                        data.mixer.render(&data.shared, frames, |index, mapped| {
+                            if write_stereo(bytes, index, mapped) {
+                                push_device_frame(
+                                    &data.shared.recorder,
+                                    RecordSource::ExtraOutput(slot),
+                                    mapped,
+                                    2,
+                                );
+                            }
+                        });
+                    },
+                );
             });
             if panicked {
                 // A panic ends the run, not just this extra output.  Silence
@@ -1025,18 +1095,27 @@ fn latency_text(frames: u32, rate: u32) -> String {
     format!("{frames}/{}", rate.max(1))
 }
 
-/// `requested` 0 means no hint, so the mapped capacity is used (often the
-/// session max quantum).  Matching PipeWire's audio-src tutorial keeps the
-/// ring and the graph on the same step.
-pub(crate) fn playback_frames(max_bytes: usize, stride: usize, requested: u64) -> usize {
+/// `requested` 0 means no hint.  The last graph step is the fallback then, so
+/// one missing hint cannot drain the mapped max quantum in one shot.
+pub(crate) fn playback_frames(
+    max_bytes: usize,
+    stride: usize,
+    requested: u64,
+    fallback_frames: u64,
+) -> usize {
     if stride == 0 {
         return 0;
     }
     let capacity = max_bytes / stride;
-    if requested == 0 {
+    let wanted = if requested == 0 {
+        fallback_frames
+    } else {
+        requested
+    };
+    if wanted == 0 {
         capacity
     } else {
-        capacity.min(requested as usize)
+        capacity.min(wanted as usize)
     }
 }
 

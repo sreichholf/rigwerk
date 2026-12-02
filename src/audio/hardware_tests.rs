@@ -143,6 +143,8 @@ fn hardware_bridge() {
         exclusive_output: false,
         #[cfg(target_os = "linux")]
         pipewire_low_latency: false,
+        #[cfg(target_os = "linux")]
+        dsp_active: false,
     });
     let mut ring_seen = 0.0f32;
     for _ in 0..30 {
@@ -224,7 +226,7 @@ fn real_style_stream_renders_on_the_default_output() {
 fn sink_monitor_reads_the_default_sink() {
     use std::time::{Duration, Instant};
 
-    let mut monitor = super::linux::sink_monitor::SinkMonitor::open("alsa:pipewire", 48_000)
+    let mut monitor = super::linux::sink_monitor::SinkMonitor::open("alsa:pipewire", 48_000, 64)
         .expect("the monitor thread starts");
     let mut reading = None;
     for _ in 0..30 {

@@ -1306,3 +1306,108 @@ fn a_device_against_the_ceiling_warns_until_the_signal_drops() {
         "a stop clears a stale reduction"
     );
 }
+
+/// A native low-latency clock with one saved, not yet opened effect.
+#[cfg(target_os = "linux")]
+fn native_low_latency_app() -> RigWerkApp {
+    let mut app = blank_app();
+    app.devices.inventory.outputs.push(DeviceItem {
+        id: "pipewire:test_sink".to_owned(),
+        name: "Test Sink".to_owned(),
+        backend: "PIPEWIRE".to_owned(),
+        channels: 2,
+        demo: false,
+        preferred: false,
+        asio_clsid: None,
+    });
+    app.devices.output_idx = 0;
+    app.low_latency_output = true;
+    app.engine.state = EngineState::Running;
+    app.engine.restore_plugins(
+        0,
+        vec![crate::audio::PluginPref {
+            path: "missing.vst3".to_owned(),
+            ..crate::audio::PluginPref::default()
+        }],
+    );
+    app
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_dsp_error_offers_the_restart_once_and_a_decline_holds_it() {
+    let mut app = native_low_latency_app();
+    app.issue_state.dsp = DspAlarm {
+        warning: true,
+        error: true,
+    };
+    app.offer_dsp_restart();
+    let prompt = app.dsp_restart.clone().expect("the error opens the window");
+    assert_eq!(
+        prompt.target_frames,
+        crate::audio::dsp_safe_frames(app.sample_rate)
+    );
+    assert_eq!(prompt.current_frames, 1, "no step has been reported yet");
+
+    // A second tick does not stack another prompt.
+    app.offer_dsp_restart();
+    assert!(app.dsp_restart.is_some());
+
+    // Keep holds it for as long as the alarm stays raised.
+    app.dsp_restart = None;
+    app.issue_state.dsp_restart_declined = true;
+    app.offer_dsp_restart();
+    assert!(app.dsp_restart.is_none());
+
+    // Clearing the alarm resets the latch; a later error offers again.
+    app.issue_state.dsp = DspAlarm::default();
+    app.offer_dsp_restart();
+    assert!(!app.issue_state.dsp_restart_declined);
+    assert!(app.dsp_restart.is_none());
+    app.issue_state.dsp = DspAlarm {
+        warning: true,
+        error: true,
+    };
+    app.offer_dsp_restart();
+    assert!(app.dsp_restart.is_some());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_standard_graph_has_no_dsp_restart_to_offer() {
+    let mut app = native_low_latency_app();
+    app.low_latency_output = false;
+    app.issue_state.dsp = DspAlarm {
+        warning: true,
+        error: true,
+    };
+    app.offer_dsp_restart();
+    assert!(
+        app.dsp_restart.is_none(),
+        "the node already asked the DSP floor"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_native_overload_offers_the_restart_it_can_deliver() {
+    let mut app = native_low_latency_app();
+    app.snapshot.output_step_frames = 64;
+    app.issue_state.dsp = DspAlarm {
+        warning: true,
+        error: true,
+    };
+    let issues = app.live_issues();
+    let dsp = issues
+        .iter()
+        .find(|issue| issue.key == IssueKey::Dsp)
+        .expect("the overload row");
+    assert_eq!(dsp.action, IssueAction::RestartForDsp(128));
+    app.apply_issue_action(dsp.action);
+    let prompt = app
+        .dsp_restart
+        .clone()
+        .expect("the action opens the window");
+    assert_eq!(prompt.target_frames, 128);
+    assert_eq!(prompt.current_frames, 64);
+}
