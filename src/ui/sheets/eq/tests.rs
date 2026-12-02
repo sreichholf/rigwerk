@@ -6,8 +6,8 @@ use super::{
     dragged_band, hz_label, parse_value, q_hint, sample, scrolled_q, slot_hint, Plot, CURVE_MIN_HZ,
 };
 use crate::app::{blank_app, RigWerkApp};
-use crate::audio::{BandKind, EqSettings, EqSlot, EQ_BANDS};
 use crate::ui::widgets::{accesskit_frame, format_db, node_named, run_frame, test_input};
+use rigwerk_audio::{BandKind, EqSettings, EqSlot, EQ_BANDS};
 
 fn pre_eq(app: &RigWerkApp) -> EqSettings {
     app.paths[0].as_ref().expect("path 0").mix.eqs[0]

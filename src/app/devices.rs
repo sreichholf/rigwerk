@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use crate::app::settings::ExtraOutputPref;
 use crate::app::RigWerkApp;
-use crate::audio::{self, DeviceItem, Inventory};
+use rigwerk_audio::{DeviceItem, Inventory};
 
 const UNPLUG_SCANS: u8 = 2;
 
@@ -87,8 +87,8 @@ fn hotplug_pending() -> bool {
         }
         static UEVENTS: Watch = OnceLock::new();
         static REGISTRY: Watch = OnceLock::new();
-        let uevent = drain(&UEVENTS, audio::hotplug::spawn);
-        let registry = drain(&REGISTRY, audio::pipewire_registry::spawn);
+        let uevent = drain(&UEVENTS, rigwerk_audio::hotplug::spawn);
+        let registry = drain(&REGISTRY, rigwerk_audio::pipewire_registry::spawn);
         uevent || registry
     }
     #[cfg(not(target_os = "linux"))]
@@ -650,18 +650,18 @@ impl RigWerkApp {
         // host still enumerates and leave configuration to the next idle scan.
         let probe = !matches!(
             self.engine.state,
-            crate::audio::EngineState::Starting
-                | crate::audio::EngineState::Running
-                | crate::audio::EngineState::Stopping
+            rigwerk_audio::EngineState::Starting
+                | rigwerk_audio::EngineState::Running
+                | rigwerk_audio::EngineState::Stopping
         );
         let cold_start = self.startup.is_some();
         let scan = thread::Builder::new()
             .name("rigwerk-scan".to_owned())
             .spawn(move || {
                 let fresh = if cold_start {
-                    audio::scan_devices()
+                    rigwerk_audio::scan_devices()
                 } else {
-                    audio::scan_devices_from(&previous, probe)
+                    rigwerk_audio::scan_devices_from(&previous, probe)
                 };
                 let _ = sender.send(fresh);
             });
@@ -670,9 +670,9 @@ impl RigWerkApp {
             Err(_) => {
                 // No spare thread: fall back to scanning here, once.
                 let fresh = if cold_start {
-                    audio::scan_devices()
+                    rigwerk_audio::scan_devices()
                 } else {
-                    audio::scan_devices_from(&self.devices.inventory, probe)
+                    rigwerk_audio::scan_devices_from(&self.devices.inventory, probe)
                 };
                 if self.startup.is_some() {
                     self.finish_startup_scan(fresh);
@@ -998,7 +998,7 @@ impl RigWerkApp {
 
     /// ASIO outputs on Windows, JACK or direct ALSA hardware on Linux.
     pub(crate) fn is_low_latency_output(&self, device: &DeviceItem) -> bool {
-        audio::is_low_latency_device(device, &self.devices.inventory.low_latency_label)
+        rigwerk_audio::is_low_latency_device(device, &self.devices.inventory.low_latency_label)
     }
 
     /// Positions in the output list that belong to one tab.

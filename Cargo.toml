@@ -7,6 +7,11 @@ description = "Independent audio bridge: any input clock to any output clock (Pi
 license = "GPL-3.0-or-later"
 readme = "README.md"
 
+[workspace]
+members = ["crates/rigwerk-core", "crates/rigwerk-audio", "crates/rigwerk-plugins"]
+default-members = [".", "crates/rigwerk-core", "crates/rigwerk-audio", "crates/rigwerk-plugins"]
+resolver = "2"
+
 [dependencies]
 # accesskit exposes the widget tree to screen readers (AT-SPI, UI Automation).
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "glow", "persistence"] }
@@ -18,51 +23,29 @@ ron = "0.12"
 cpal = "0.18"
 # PNG for screenshots, ICO for the embedded window and About icon.
 image = { version = "0.25", default-features = false, features = ["png", "ico"] }
-# Preset-guided per-string spectra for the tuner.
-rustfft = "6"
-# The raw VST3 bindings (COM pointers, interfaces, `Class`) that RigWerk's own
-# VST3 host in `audio/vst3` is built on.  The crate ships its own bindings, so
-# no Steinberg SDK or extra native toolchain is needed.
-vst3 = "0.3"
-# A VST3 bundle's `moduleinfo.json`, read by the library scan once its
-# comments and trailing commas are stripped (`audio/vst3/scan.rs`).
-serde_json = "1"
-# CLAP discovery and hosting.  The bindings are plain C, and libloading opens
-# the .clap bundles at runtime without a build-time SDK.
-clap-sys = "0.5"
-# The raw LV2 C types (descriptors, features, atom/worker/state interfaces)
-# that RigWerk's own LV2 host in `audio/lv2` is built on.  Pre-generated
-# bindings, so no LV2 SDK or extra native toolchain is needed.
-lv2-sys = "2.0.0"
-# Reads a bundle's Turtle (`.ttl`) files for the scan, with no system
-# `lilv`.  Only the sync parser is used.
-oxttl = { version = "0.2.5", default-features = false }
-libloading = "0.8"
-# The C heap that LV2 `state:mapPath` strings come from (a plugin may free
-# them with `free()`).  On Linux also the netlink uevent socket for
-# sound-card add/remove and poll() for the fds a CLAP plugin registers; no
-# libudev.
+# The C heap that LV2 `state:mapPath` strings come from; also the local time
+# a take's file name uses on Linux.
 libc = "0.2"
-nam-rs = "0.5"
-# WAV reader for cabinet impulse responses.  The UI thread is the only
-# caller; the audio callback never opens a file.
-hound = "3.5.1"
 # Native folder window for the amp captures.
 rfd = "0.18"
 # Clipboard text, and a folder copied from Explorer (not plain text).
 arboard = "3.7"
 # Parent that folder window on this process's viewport.
 raw-window-handle = "0.6"
+# The audio engine, DSP, device backends and plugin hosts.
+rigwerk-audio = { path = "crates/rigwerk-audio" }
+
+[dev-dependencies]
+# The root crate's tests call the audio test helpers (fake CLAP plugin,
+# main-thread claim, VST3/LV2 fixtures).  Cargo unifies dev features for test
+# targets only, so a normal build does not compile them.
+rigwerk-audio = { path = "crates/rigwerk-audio", features = ["test-support"] }
 
 [target.'cfg(windows)'.dependencies]
 # `realtime` registers cpal's own WASAPI stream threads with MMCSS "Audio"
 # (falling back to THREAD_PRIORITY_TIME_CRITICAL), so a busy UI cannot make a
-# small buffer late.  A
-# refusal is reported as `RealtimeDenied`, which the stream error callbacks do
-# not treat as device loss.  On Linux this feature does nothing without
-# rtkit/D-Bus, so RigWerk promotes its cpal threads itself (`thread_priority`).
+# small buffer late.
 cpal = { version = "0.18", features = ["realtime"] }
-azo = "0.5"
 # Direct WASAPI access for REAL-style (IAudioClient3 shared minimum step) and
 # exclusive clock output.  Also the Win32 window a CLAP editor embeds in and
 # the paste hotkey.  Same version cpal already uses.
@@ -75,6 +58,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",
     "Win32_System_LibraryLoader",
     "Win32_System_Threading",
+    "Win32_System_Variant",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
@@ -86,19 +70,33 @@ windows = { version = "0.62", features = [
 eframe = { version = "0.37", default-features = false, features = ["x11", "wayland"] }
 # The X11 window a plugin editor embeds in.
 xcb = "1.7"
-# Native PipeWire client. The ALSA `pipewire` plugin is not the Linux path.
-# v0_3_50 exposes pw_buffer.requested so playback fills one quantum, not maxsize.
-pipewire = { version = "0.10", features = ["v0_3_50"] }
 
 [profile.release]
 opt-level = 3
-# One codegen unit, so the hot non-`#[inline]` calls between `audio/mixer`,
-# `audio/path` and the plugin chain can inline: the default 16 units put them
-# in separate modules, where they cannot.  It gives up parallel codegen, and
-# what the inlining is worth here is not measured.  No LTO: the DSP kernels
-# sit inside nam-rs and never cross the crate boundary, so LTO would only
-# remove one call per block.
+# LLVM codegen runs once per codegen unit.  One unit is whole-crate and
+# serialises it (and every dependency, because this table is workspace-wide);
+# the inlining it was meant to buy is a per-block call, not per sample.
+codegen-units = 16
+
+# Dependencies do not need the final optimisation level; `nam-rs`, `rustfft`
+# and the audio crate below override this where the sample path runs.
+[profile.release.package."*"]
+opt-level = 2
+
+[profile.release.package.rigwerk]
+opt-level = 3
+
+# The hot DSP keeps one unit, so the mixer/path/plugin calls inline across
+# modules.  It is small enough that its codegen is not the build's long pole.
+[profile.release.package.rigwerk-audio]
+opt-level = 3
 codegen-units = 1
+
+# Build scripts and proc macros do not need the release opt level; at 3 and
+# one unit they were most of a cold build.
+[profile.release.build-override]
+opt-level = 0
+codegen-units = 16
 
 # nam-rs runs at opt-level 3 in every profile, whatever the rest of the
 # build uses.  Unoptimised it is far slower than real time, and its conv
@@ -111,9 +109,24 @@ opt-level = 3
 opt-level = 3
 
 # rustfft runs at opt-level 3 in the dev profile too: the pitch shifter's
-# tests score their output with FFTs (`audio/pitch/tests/score.rs`), and
+# tests score their output with FFTs (`pitch/tests/score.rs`), and
 # unoptimised ones would make the always-on suite slow.
 [profile.dev.package.rustfft]
+opt-level = 3
+
+[profile.release.package.rustfft]
+opt-level = 3
+
+# The delay lines and the audio crate run at opt-level 3 in the dev profile:
+# the DSP is far slower than real time unoptimised, and the UI then builds
+# without it.
+[profile.dev.package.rigwerk-core]
+opt-level = 3
+
+[profile.release.package.rigwerk-core]
+opt-level = 3
+
+[profile.dev.package.rigwerk-audio]
 opt-level = 3
 
 # Denied on every build, including tests.  `forbid` is unconditional in

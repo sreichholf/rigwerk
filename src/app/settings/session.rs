@@ -4,7 +4,7 @@ use super::preferences::{
     DEFAULT_OUTPUT_GAIN, DEFAULT_SAMPLE_RATE,
 };
 use super::serde_util::{placeholder_unreadable, skip_unreadable};
-use crate::audio::{EqSettings, GateSettings, OutputDeviceSettings, PluginPref, WasapiOutputMode};
+use rigwerk_audio::{EqSettings, GateSettings, OutputDeviceSettings, PluginPref, WasapiOutputMode};
 
 /// Every field defaults, so a session from another version still loads.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -147,7 +147,7 @@ impl Session {
             pan: 0.0,
             mute: false,
             solo: false,
-            feed: crate::audio::PathFeed::Input,
+            feed: rigwerk_audio::PathFeed::Input,
             sends: Vec::new(),
         }];
         sanitize_paths(&mut paths);

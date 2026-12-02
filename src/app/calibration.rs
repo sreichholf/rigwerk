@@ -1,5 +1,5 @@
 //! Decides when a measurement may run.  The click, capture and correlator
-//! live in `audio::calibration`.  A preview opens no hardware, and a
+//! live in `rigwerk_audio::calibration`.  A preview opens no hardware, and a
 //! stopped bridge has no callback to duck or hear the click.
 //!
 //! Nothing here changes a setting.  `poll_calibration` clears measurement
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::app::latency::{LatencyConditions, LoopbackKind, MeasuredLatency};
 use crate::app::RigWerkApp;
-use crate::audio::{self, analyze_channels, CalibrationFailure, CalibrationState, EngineState};
+use rigwerk_audio::{analyze_channels, CalibrationFailure, CalibrationState, EngineState};
 /// Longer than the capture window: the input starting, and a callback stall.
 pub(crate) const CALIBRATION_TIMEOUT: Duration = Duration::from_secs(4);
 
@@ -109,7 +109,7 @@ impl RigWerkApp {
         }
         let conditions = self.latency_conditions();
         let loopback = self.calibration.loopback;
-        let click = audio::click_waveform(conditions.output_rate);
+        let click = rigwerk_audio::click_waveform(conditions.output_rate);
         match self.engine.arm_calibration(
             &click,
             conditions.input_rate,
@@ -212,7 +212,7 @@ impl RigWerkApp {
             self.fail_calibration(CalibrationFailure::Timing);
             return;
         }
-        let template = audio::click_waveform(conditions.input_rate);
+        let template = rigwerk_audio::click_waveform(conditions.input_rate);
         let analysis = analyze_channels(
             &self.calibration.capture_l[..captured],
             &self.calibration.capture_r[..captured],
@@ -223,7 +223,7 @@ impl RigWerkApp {
         self.engine.cancel_calibration();
         match analysis {
             Ok(analysis) => {
-                let Some((latency_ms, samples)) = audio::round_trip_ms(
+                let Some((latency_ms, samples)) = rigwerk_audio::round_trip_ms(
                     analysis.peak,
                     capture_start_ns,
                     emitted_ns,

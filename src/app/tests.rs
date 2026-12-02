@@ -17,7 +17,7 @@ use super::settings::{
 };
 use super::startup::{restore_saved_devices, StartupGate};
 use super::{blank_app, repaint_interval, ACTIVE_REPAINT, IDLE_REPAINT};
-use crate::audio::{
+use rigwerk_audio::{
     self, ChannelMap, DeviceItem, EngineState, Inventory, OutputDeviceSettings, UnusedChannels,
 };
 
@@ -101,7 +101,7 @@ fn device_and_clock_setters_are_what_the_preferences_store() {
     app.set_output_buffer(256);
     app.set_drift(false);
     app.toggle_mute();
-    app.set_bridge_buffer_mode(crate::audio::BufferMode::Fixed);
+    app.set_bridge_buffer_mode(rigwerk_audio::BufferMode::Fixed);
     app.set_bridge_buffer_ms(12.5);
 
     let (_, preferences) = save_text(&mut app);
@@ -199,7 +199,7 @@ fn absent_studio() -> super::RigWerkApp {
 #[test]
 fn finish_startup_scan_restores_saved_devices_and_clears_the_gate() {
     let mut app = blank_app();
-    app.devices.inventory = audio::placeholder_inventory();
+    app.devices.inventory = rigwerk_audio::placeholder_inventory();
     app.startup = Some(StartupGate {
         preferences: Preferences {
             asio_name: Some("Focusrite USB".to_owned()),
@@ -258,7 +258,7 @@ fn save_writes_the_output_devices() {
     app.clock_output = OutputDeviceSettings {
         level_db: -9.0,
         mute: true,
-        path_map: crate::audio::PathMapSettings::first(ChannelMap {
+        path_map: rigwerk_audio::PathMapSettings::first(ChannelMap {
             left: 0b0101,
             right: 0b0110,
         }),
@@ -284,13 +284,13 @@ fn a_relaunch_loads_the_metronome_stopped() {
     let mut app = blank_app();
     app.metronome_running = true;
     app.metronome_bpm = 90.0;
-    app.metronome_rhythm = crate::audio::ClickRhythm::SixEight;
+    app.metronome_rhythm = rigwerk_audio::ClickRhythm::SixEight;
     app.metronome_level_db = -3.0;
     // `save_text` reloads through `load_preferences`, as a launch does.
     let (_, saved) = save_text(&mut app);
     assert!(!saved.metronome_running);
     assert_eq!(saved.metronome_bpm, 90.0);
-    assert_eq!(saved.metronome_rhythm, crate::audio::ClickRhythm::SixEight);
+    assert_eq!(saved.metronome_rhythm, rigwerk_audio::ClickRhythm::SixEight);
     assert_eq!(saved.metronome_level_db, -3.0);
 }
 

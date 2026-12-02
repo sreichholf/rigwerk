@@ -1,0 +1,63 @@
+[package]
+name = "rigwerk-audio"
+version = "0.9.0"
+edition = "2021"
+rust-version = "1.95"
+description = "RigWerk's audio engine, DSP and device backends"
+license = "GPL-3.0-or-later"
+
+[features]
+# Test-only helpers the root crate's tests use: the fake CLAP plugin, the
+# main-thread claim, and the VST3/LV2 fixtures, all in `rigwerk-plugins`.
+# The root crate enables it from `[dev-dependencies]`, so a normal build
+# never compiles them.
+test-support = ["rigwerk-core/test-support", "rigwerk-plugins/test-support"]
+
+[dependencies]
+# Delay lines and the audio-thread allocation guard, shared with the chain.
+rigwerk-core = { path = "../rigwerk-core" }
+# The plugin chain, and the CLAP/LV2/VST3 hosts it loads.
+rigwerk-plugins = { path = "../rigwerk-plugins" }
+serde = { version = "1", features = ["derive"] }
+# The scan file between the isolated CLAP child and its parent.
+ron = "0.12"
+cpal = "0.18"
+# Preset-guided per-string spectra for the tuner.
+rustfft = "6"
+# The netlink uevent socket for sound-card add/remove; no libudev.
+libc = "0.2"
+nam-rs = "0.5"
+# WAV reader for cabinet impulse responses.  The UI thread is the only
+# caller; the audio callback never opens a file.
+hound = "3.5.1"
+
+[target.'cfg(windows)'.dependencies]
+# `realtime` registers cpal's own WASAPI stream threads with MMCSS "Audio"
+# (falling back to THREAD_PRIORITY_TIME_CRITICAL), so a busy UI cannot make a
+# small buffer late.  A refusal is reported as `RealtimeDenied`, which the
+# stream error callbacks do not treat as device loss.
+cpal = { version = "0.18", features = ["realtime"] }
+azo = "0.5"
+# Direct WASAPI access for REAL-style (IAudioClient3 shared minimum step) and
+# exclusive clock output.  Same version cpal already uses.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_System_Com",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Native PipeWire client. The ALSA `pipewire` plugin is not the Linux path.
+# v0_3_50 exposes pw_buffer.requested so playback fills one quantum, not maxsize.
+pipewire = { version = "0.10", features = ["v0_3_50"] }
+
+[dev-dependencies]
+# The path/chain integration tests drive a `PathControls`, so they live here
+# rather than in the plugin crate.  These features compile the fake plugins
+# and fixtures for those tests.
+rigwerk-core = { path = "../rigwerk-core", features = ["test-support"] }
+rigwerk-plugins = { path = "../rigwerk-plugins", features = ["test-support"] }
+# The moved host integration tests name the raw binding types directly.
+clap-sys = "0.5"
+vst3 = "0.3"

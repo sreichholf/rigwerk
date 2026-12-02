@@ -2,9 +2,9 @@ use super::{
     add_effect_row, bypass_all, chain_event, chain_row, curve_db, effects_header, ChainEvent,
     ChainMark, ChainRow, RowMenu,
 };
-use crate::audio::EqSettings;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
 use eframe::egui::{self, accesskit::Toggled};
+use rigwerk_audio::EqSettings;
 
 /// A built-in row: an EQ, the gate, or a NAM block's row without its menu.
 fn row<'a>(name: &'a str, mark: ChainMark<'a>) -> ChainRow<'a> {

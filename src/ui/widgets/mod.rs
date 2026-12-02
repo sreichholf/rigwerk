@@ -39,10 +39,10 @@ use egui::{
     Align, Color32, CornerRadius, FontFamily, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2,
 };
 
-use crate::audio::EngineState;
 use crate::ui::fonts::Face;
 use crate::ui::theme::ts;
 use crate::ui::theme::{font, palette, with_alpha, Palette, TypeRole};
+use rigwerk_audio::EngineState;
 
 /// One setting row's height and its readout width: the path and output
 /// sheets and the level rows share them so they read the same.

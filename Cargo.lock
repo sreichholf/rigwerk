@@ -2909,28 +2909,59 @@ name = "rigwerk"
 version = "0.9.0"
 dependencies = [
  "arboard",
- "azo",
- "clap-sys",
  "cpal",
  "eframe",
  "egui",
- "hound",
  "image",
+ "libc",
+ "raw-window-handle",
+ "rfd",
+ "rigwerk-audio",
+ "ron",
+ "serde",
+ "windows",
+ "xcb",
+]
+
+[[package]]
+name = "rigwerk-audio"
+version = "0.9.0"
+dependencies = [
+ "azo",
+ "clap-sys",
+ "cpal",
+ "hound",
+ "libc",
+ "nam-rs",
+ "pipewire",
+ "rigwerk-core",
+ "rigwerk-plugins",
+ "ron",
+ "rustfft",
+ "serde",
+ "vst3",
+ "windows",
+]
+
+[[package]]
+name = "rigwerk-core"
+version = "0.9.0"
+
+[[package]]
+name = "rigwerk-plugins"
+version = "0.9.0"
+dependencies = [
+ "clap-sys",
  "libc",
  "libloading",
  "lv2-sys",
- "nam-rs",
  "oxttl",
- "pipewire",
- "raw-window-handle",
- "rfd",
+ "rigwerk-core",
  "ron",
- "rustfft",
  "serde",
  "serde_json",
  "vst3",
  "windows",
- "xcb",
 ]
 
 [[package]]

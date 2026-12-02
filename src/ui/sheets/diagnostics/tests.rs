@@ -1,7 +1,7 @@
 use crate::app::LogTone;
 
 use crate::app::blank_app;
-use crate::audio::claim_main_thread;
+use rigwerk_audio::claim_main_thread;
 
 #[test]
 fn the_report_names_the_chain_and_effect_counts() {
@@ -38,19 +38,19 @@ fn a_chunk_count_is_pluralised() {
 
 #[test]
 fn a_skip_that_rounds_to_zero_reads_below_one_percent() {
-    let stats = |attempts, skips| crate::audio::LockStats { attempts, skips };
+    let stats = |attempts, skips| rigwerk_audio::LockStats { attempts, skips };
     assert_eq!(super::percent_text(&stats(1_000, 0)), "0%");
     assert_eq!(super::percent_text(&stats(1_000, 1)), "<1%");
     assert_eq!(super::percent_text(&stats(2, 1)), "50%");
     assert_eq!(
-        super::percent_text(&crate::audio::LockStats::default()),
+        super::percent_text(&rigwerk_audio::LockStats::default()),
         "0%"
     );
 }
 
 #[test]
 fn a_chain_that_skipped_every_chunk_says_no_effect_ran() {
-    use crate::audio::{LockStats, PluginLockReport};
+    use rigwerk_audio::{LockStats, PluginLockReport};
     let skipped = PluginLockReport {
         chain: LockStats {
             attempts: 4,
@@ -165,7 +165,7 @@ fn the_report_includes_status_notes_and_the_log() {
     assert!(text.contains("Plugin blocks"), "{text}");
     assert!(text.contains("No plugin blocks yet."), "{text}");
     assert_eq!(
-        super::dsp_text(Some(crate::audio::DspTime {
+        super::dsp_text(Some(rigwerk_audio::DspTime {
             avg_ns: 210_000,
             peak_ns: 428_000,
             block_ns: 10_700_000,

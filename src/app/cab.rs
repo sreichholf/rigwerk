@@ -6,7 +6,7 @@ use crate::app::nam::{
     browse_start, clipboard_models_folder, looks_pasted, normalize_models_folder, pasted_folder,
 };
 use crate::app::{LogTone, RigWerkApp};
-use crate::audio::cab::{
+use rigwerk_audio::cab::{
     load_cab_channels, prepare_cab_samples, scan_cab_folder, CabCatalogEntry, CabFile,
 };
 
@@ -191,11 +191,11 @@ impl RigWerkApp {
             wanted.polarity,
         ) {
             CabFile::Ready(kernel) => {
-                debug_assert!(kernel.left.len() <= crate::audio::CAB_MAX_TAPS);
-                debug_assert!(kernel.right.len() <= crate::audio::CAB_MAX_TAPS);
+                debug_assert!(kernel.left.len() <= rigwerk_audio::CAB_MAX_TAPS);
+                debug_assert!(kernel.right.len() <= rigwerk_audio::CAB_MAX_TAPS);
                 debug_assert!(
                     kernel.left.len() as f32
-                        <= (rate as f32) * crate::audio::CAB_MAX_MS / 1000.0 + 1.0
+                        <= (rate as f32) * rigwerk_audio::CAB_MAX_MS / 1000.0 + 1.0
                 );
                 self.engine.queue_cab(slot, kernel);
                 if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {

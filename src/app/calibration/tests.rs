@@ -5,7 +5,7 @@ use super::{CalibrationPhase, CALIBRATION_TIMEOUT};
 use crate::app::blank_app;
 use crate::app::latency::MeasuredLatency;
 use crate::app::RigWerkApp;
-use crate::audio::{self, CalibrationState, DeviceItem, EngineState};
+use rigwerk_audio::{CalibrationState, DeviceItem, EngineState};
 
 fn device(id: &str, name: &str) -> DeviceItem {
     DeviceItem {
@@ -185,7 +185,7 @@ fn a_measurement_that_never_hears_the_click_times_out() {
     let mut app = live_app();
     // Let the engine arm, so the state machine really is waiting for audio.
     app.engine.shared.running.store(true, Ordering::Relaxed);
-    let click = audio::click_waveform(48_000);
+    let click = rigwerk_audio::click_waveform(48_000);
     app.engine
         .arm_calibration(&click, 48_000, 128, 128)
         .expect("armed on a running engine");
@@ -223,7 +223,7 @@ fn armed_measurement(app: &mut RigWerkApp, peak_offset: usize) -> (usize, u64) {
     let (_, limit) = app.engine.calibration_progress();
     let input_block = app.snapshot.input_block_frames as usize;
     let rate = app.snapshot.input_rate;
-    let template = audio::click_waveform(rate);
+    let template = rigwerk_audio::click_waveform(rate);
     {
         let calibration = &app.engine.shared.calibration;
         calibration.note_ducked();
@@ -345,7 +345,7 @@ fn a_capture_that_lost_time_is_rejected() {
 fn a_stray_audio_state_is_cleared_when_nothing_is_measuring() {
     let mut app = live_app();
     app.engine.shared.running.store(true, Ordering::Relaxed);
-    let click = audio::click_waveform(48_000);
+    let click = rigwerk_audio::click_waveform(48_000);
     app.engine
         .arm_calibration(&click, 48_000, 128, 128)
         .expect("armed");

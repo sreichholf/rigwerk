@@ -5,16 +5,16 @@ use eframe::egui;
 use egui::{Align, CornerRadius, Layout, Rect, RichText, Sense, Vec2};
 
 use crate::app::{LogTone, RigWerkApp};
-use crate::audio::{
-    GateKey, GateSettings, GateSlot, GATE_MAX_ATTACK_MS, GATE_MAX_HOLD_MS, GATE_MAX_HYSTERESIS_DB,
-    GATE_MAX_RANGE_DB, GATE_MAX_RELEASE_MS, GATE_MAX_THRESHOLD_DB, GATE_MIN_ATTACK_MS,
-    GATE_MIN_HOLD_MS, GATE_MIN_HYSTERESIS_DB, GATE_MIN_RANGE_DB, GATE_MIN_RELEASE_MS,
-    GATE_MIN_THRESHOLD_DB,
-};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
 use crate::ui::widgets::{
     format_db, quiet_heading, row_info, segmented, styled_slider, SliderStyle, CONTROL_H,
+};
+use rigwerk_audio::{
+    GateKey, GateSettings, GateSlot, GATE_MAX_ATTACK_MS, GATE_MAX_HOLD_MS, GATE_MAX_HYSTERESIS_DB,
+    GATE_MAX_RANGE_DB, GATE_MAX_RELEASE_MS, GATE_MAX_THRESHOLD_DB, GATE_MIN_ATTACK_MS,
+    GATE_MIN_HOLD_MS, GATE_MIN_HYSTERESIS_DB, GATE_MIN_RANGE_DB, GATE_MIN_RELEASE_MS,
+    GATE_MIN_THRESHOLD_DB,
 };
 
 use crate::ui::widgets::OutlineButton;

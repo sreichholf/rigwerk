@@ -4,10 +4,10 @@
 use eframe::egui;
 use egui::{CornerRadius, Rect, Sense, Stroke, Vec2};
 
-use crate::audio::EqSettings;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{palette_focus, row_info};
+use rigwerk_audio::EqSettings;
 
 /// Row height, fixed so a chain can scroll by rows.
 pub(crate) const CHAIN_ROW_H: f32 = 28.0;

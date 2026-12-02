@@ -1,5 +1,5 @@
 //! The tuner.  It only draws the frame and edits this screen's settings;
-//! the analysis lives in `audio::tuner`.
+//! the analysis lives in `rigwerk_audio::tuner`.
 
 mod gauge;
 
@@ -10,13 +10,13 @@ use crate::app::tuner::{
     StringFace, TunerDisplay, TunerListen, REFERENCE_MAX_HZ, REFERENCE_MIN_HZ,
 };
 use crate::app::RigWerkApp;
-use crate::audio::{
-    cents_to_ratio, note_name, octave, EngineState, TuneState, TunerChannel, TunerFrame,
-    TunerTolerance, Tuning, TuningGroup, TUNINGS,
-};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
 use crate::ui::widgets::{chip, engine_state_label, row_info, segmented, OutlineButton};
+use rigwerk_audio::{
+    cents_to_ratio, note_name, octave, EngineState, TuneState, TunerChannel, TunerFrame,
+    TunerTolerance, Tuning, TuningGroup, TUNINGS,
+};
 
 /// The strobe row uses it too, so a face sits on its cell.
 const STRING_COLUMN_GAP: f32 = 6.0;

@@ -1,7 +1,7 @@
 use super::{
     civil_from_days, output_mode_key, utc_stamp, LatencyConditions, LoopbackKind, MeasuredLatency,
 };
-use crate::audio::{EngineState, OutputMode};
+use rigwerk_audio::{EngineState, OutputMode};
 
 fn measurement() -> MeasuredLatency {
     MeasuredLatency {
@@ -203,7 +203,7 @@ fn every_output_mode_keeps_its_stored_key() {
 fn the_opened_mode_is_the_comparison_key() {
     let mut app = crate::app::blank_app();
     app.low_latency_output = true;
-    app.wasapi_output_mode = crate::audio::WasapiOutputMode::Exclusive;
+    app.wasapi_output_mode = rigwerk_audio::WasapiOutputMode::Exclusive;
     let requested = if cfg!(target_os = "windows") {
         "exclusive"
     } else {

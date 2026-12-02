@@ -10,8 +10,8 @@ use crate::app::nam::NamInstall;
 use crate::app::settings::{default_path_name, ExtraOutputPref, PathPref};
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
-use crate::audio::nam::{NamKind, NamLoad};
-use crate::audio::{
+use rigwerk_audio::nam::{NamKind, NamLoad};
+use rigwerk_audio::{
     low_bits, path_level_gain, sanitize_path_level, sanitize_send, EngineState, EqSettings,
     GateSettings, MapPreset, NamBlockControls, NamBlockSettings, NamPosition, NamStack,
     OutputDeviceSettings, PathFeed, PathMapSettings, PathMix, PathState, UnusedChannels,
@@ -131,9 +131,9 @@ impl NamBlock {
     /// The share of one block the block is expected to take, measured when
     /// there is a measurement, estimated from its architecture otherwise.
     pub(crate) fn load_share(&self, rate: u32) -> f32 {
-        self.load
-            .map(NamLoad::share)
-            .unwrap_or_else(|| crate::audio::nam::estimate_load(self.kind, f64::from(rate)).share())
+        self.load.map(NamLoad::share).unwrap_or_else(|| {
+            rigwerk_audio::nam::estimate_load(self.kind, f64::from(rate)).share()
+        })
     }
 }
 
@@ -195,7 +195,7 @@ impl SignalPath {
     }
 
     /// The path as saved, its sends in the saved order `order`.
-    fn to_pref(&self, plugins: Vec<crate::audio::PluginPref>, order: &[usize]) -> PathPref {
+    fn to_pref(&self, plugins: Vec<rigwerk_audio::PluginPref>, order: &[usize]) -> PathPref {
         PathPref {
             sends: PathPref::sends_in_order(&self.mix.sends, order),
             ..PathPref::from_mix(
@@ -771,9 +771,9 @@ impl RigWerkApp {
             self.set_path_solo(slot, true);
         }
         if let Some(copy) = self.paths[slot].as_mut() {
-            copy.mix.double = crate::audio::DoubleSettings {
+            copy.mix.double = rigwerk_audio::DoubleSettings {
                 enabled: true,
-                ..crate::audio::DoubleSettings::default()
+                ..rigwerk_audio::DoubleSettings::default()
             };
         }
         self.push_paths_to_engine();
@@ -896,14 +896,14 @@ impl RigWerkApp {
     /// Sets path `slot`'s loudness-match trim; the mixer ramps it in.
     pub(crate) fn set_path_match(&mut self, slot: usize, match_db: f32) {
         if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
-            path.mix.match_db = crate::audio::sanitize_path_match(match_db);
+            path.mix.match_db = rigwerk_audio::sanitize_path_match(match_db);
         }
     }
 
     /// Path `slot`'s pan; the mixer ramps it in.
     pub(crate) fn set_path_pan(&mut self, slot: usize, pan: f32) {
         if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
-            path.mix.pan = crate::audio::sanitize_path_pan(pan);
+            path.mix.pan = rigwerk_audio::sanitize_path_pan(pan);
         }
     }
 
@@ -926,13 +926,13 @@ impl RigWerkApp {
 
     /// The edited path's pitch shifter, clamped.  It never runs on a
     /// return, whatever is stored here.
-    pub(crate) fn set_path_pitch(&mut self, pitch: crate::audio::PitchSettings) {
+    pub(crate) fn set_path_pitch(&mut self, pitch: rigwerk_audio::PitchSettings) {
         self.path_mut().mix.pitch = pitch.sanitized();
     }
 
     /// The edited path's double, clamped.  It never runs on a return, and
     /// its delay is not path latency.
-    pub(crate) fn set_path_double(&mut self, double: crate::audio::DoubleSettings) {
+    pub(crate) fn set_path_double(&mut self, double: rigwerk_audio::DoubleSettings) {
         self.path_mut().mix.double = double.sanitized();
     }
 
@@ -941,8 +941,8 @@ impl RigWerkApp {
     /// commit here.
     pub(crate) fn apply_double(
         &mut self,
-        current: crate::audio::DoubleSettings,
-        double: crate::audio::DoubleSettings,
+        current: rigwerk_audio::DoubleSettings,
+        double: rigwerk_audio::DoubleSettings,
         reset: bool,
     ) {
         let double = double.sanitized();
@@ -968,9 +968,9 @@ impl RigWerkApp {
     /// What the pitch shifter with `pitch` delays a path by while on, ms,
     /// at the rate the output opened (the configured one before it opens).
     /// The DSP's own figure, so it can be shown while the stage is off.
-    pub(crate) fn pitch_latency_ms(&self, pitch: crate::audio::PitchSettings) -> f32 {
+    pub(crate) fn pitch_latency_ms(&self, pitch: rigwerk_audio::PitchSettings) -> f32 {
         let rate = self.display_rate();
-        crate::audio::pitch_latency_samples(pitch, rate) as f32 * 1000.0 / rate as f32
+        rigwerk_audio::pitch_latency_samples(pitch, rate) as f32 * 1000.0 / rate as f32
     }
 
     /// The rate latencies are shown at: the one the output opened, else
@@ -984,7 +984,7 @@ impl RigWerkApp {
 
     /// The edited path's cabinet controls.  Does not read an impulse.
     /// The cuts and the level are clamped here, not in the sheet.
-    pub(crate) fn set_path_cab(&mut self, cab: crate::audio::CabControls) {
+    pub(crate) fn set_path_cab(&mut self, cab: rigwerk_audio::CabControls) {
         self.path_mut().mix.cab = cab.sanitized();
         self.push_paths_to_engine();
     }

@@ -9,8 +9,8 @@ use super::{
 use crate::app::screen::format_ms;
 use crate::app::screen::Sheet;
 use crate::app::{blank_app, RigWerkApp};
-use crate::audio::PitchSettings;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
+use rigwerk_audio::PitchSettings;
 
 fn pitch(app: &RigWerkApp) -> PitchSettings {
     app.paths[0].as_ref().expect("path 0").mix.pitch
@@ -140,8 +140,8 @@ fn reset_restores_the_settings_and_keeps_the_state() {
         cents: 20.0,
         wet: 0.5,
         delay_ms: 20.0,
-        engine: crate::audio::PitchEngine::Spectral,
-        mode: crate::audio::PitchMode::Sustain,
+        engine: rigwerk_audio::PitchEngine::Spectral,
+        mode: rigwerk_audio::PitchMode::Sustain,
     };
     assert_eq!(
         reset_pitch(edited),
@@ -284,7 +284,7 @@ fn drawn(tree: &egui::accesskit::TreeUpdate, text: &str) -> bool {
 
 #[test]
 fn spectral_swaps_the_delay_for_the_mode_and_back() {
-    use crate::audio::{PitchEngine, PitchMode};
+    use rigwerk_audio::{PitchEngine, PitchMode};
     let mut app = blank_app();
     app.open_sheet(Sheet::Pitch { path: 0 });
     let ctx = sheet_context();

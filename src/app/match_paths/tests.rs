@@ -1,6 +1,6 @@
 use super::{MatchPathReason, MatchPathsSettings, MATCH_PATHS_TARGET_DEFAULT_LUFS};
 use crate::app::blank_app;
-use crate::audio::{LOUDNESS_TARGET_MAX_LUFS, LOUDNESS_TARGET_MIN_LUFS, SILENCE_LUFS};
+use rigwerk_audio::{LOUDNESS_TARGET_MAX_LUFS, LOUDNESS_TARGET_MIN_LUFS, SILENCE_LUFS};
 
 /// Two input paths with their readings filled in, as if a measurement just
 /// finished.
@@ -24,7 +24,7 @@ fn measured_app(readings: &[(usize, f32)]) -> crate::app::RigWerkApp {
 fn the_match_reference_sanitizes_its_target_and_path() {
     let settings = MatchPathsSettings {
         target_lufs: f32::NAN,
-        reference_path: Some(crate::audio::MAX_PATHS),
+        reference_path: Some(rigwerk_audio::MAX_PATHS),
     }
     .sanitized();
     assert_eq!(settings.target_lufs, MATCH_PATHS_TARGET_DEFAULT_LUFS);
@@ -159,7 +159,7 @@ fn a_path_silenced_by_another_paths_solo_is_still_ticked() {
 #[test]
 fn a_return_is_unticked_by_default() {
     let mut app = measured_app(&[(0, -18.0), (1, -18.0)]);
-    app.paths[1].as_mut().unwrap().mix.feed = crate::audio::PathFeed::Sends;
+    app.paths[1].as_mut().unwrap().mix.feed = rigwerk_audio::PathFeed::Sends;
     app.engine.publish_path_match_for_test(0, -18.0, 40);
     app.engine.publish_path_match_for_test(1, -18.0, 40);
     app.finish_match_paths();

@@ -63,7 +63,7 @@ unconditional `forbid` rejects.  Delete an unused item, or gate it with
 
 The hardware tests read the devices from the environment: `RIGWERK_IN`,
 `RIGWERK_OUT`, optionally `RIGWERK_OUT_BACKEND` and `RIGWERK_BRIDGE_BUFFER`
-(see `src/audio/hardware_tests.rs`).
+(see `crates/rigwerk-audio/src/hardware_tests.rs`).
 
 CI (`.github/workflows/ci.yml`) also compiles the ignored hardware tests
 (`cargo test --locked --no-run -- --ignored`) and runs
@@ -214,20 +214,29 @@ needs a decision in `can_oversample` and `double_dilations`, and a new
   intentional.
 - Do not delete a test to make the suite pass, and do not weaken it.
 - `#[ignore]` is only for a test that opens a real device or a live
-  PipeWire graph. Those are `src/audio/hardware_tests.rs` and the ignored
-  test in `src/audio/linux/duplex/tests.rs`.
+  PipeWire graph. Those are `crates/rigwerk-audio/src/hardware_tests.rs` and the ignored
+  test in `crates/rigwerk-audio/src/linux/duplex/tests.rs`.
 - Unit tests live in a `tests.rs` beside the code they test, declared
   as `#[cfg(test)] mod tests;`. `src/a/b.rs` uses `src/a/b/tests.rs`;
   `src/a/mod.rs` uses `src/a/tests.rs`. Do not write inline
   `mod tests { ... }` blocks. New DSP behavior gets tests there.
-- There is no `tests/` directory. The crate is a binary, so integration
-  tests could not reach its `pub(crate)` items.
+- There is no `tests/` directory. The root crate is a binary, so
+  integration tests could not reach its `pub(crate)` items.
 
 ## Layout
 
-- `src/audio`: the bridge, DSP, device backends, and the plugin hosts
-  (`audio/vst3`, `audio/clap`, `audio/lv2`). `audio.rs` is the
-  map of that crate.
+- `crates/rigwerk-core`: delay lines and the audio-thread allocation guard,
+  the two leaf modules both the audio crate and the plugin chain run on the
+  sample path. It depends on neither.
+- `crates/rigwerk-audio`: the bridge, DSP and device backends, as a
+  workspace member. `lib.rs` is the map of that crate. Its items are `pub`
+  because `app` and `ui` use them across the crate boundary; `test-support`
+  enables the helpers that the root crate's tests need. Tests that drive a
+  `PathControls` through the chain live in `src/integration`.
+- `crates/rigwerk-plugins`: the per-path plugin chain and the CLAP, LV2 and
+  VST3 hosts (`plugins`, `clap`, `lv2`, `vst3`). The audio crate depends on
+  it; `path` imports `plugins`, never the other way. Its `test-support`
+  feature carries the fake plugins and fixtures.
 - `src/app`: window state, startup, preferences, device selection, and
   bridge control. It does not draw. The frame shell lives in
   `ui/frame.rs`.
@@ -239,13 +248,13 @@ needs a decision in `can_oversample` and `double_dilations`, and a new
   of its own (`ui/pages/tuner.rs`). There are no classic pages left.
   Shared controls live in `ui/widgets`. Colours and type scale live in
   `ui/theme.rs`.
-- Platform code stays in `audio/linux` and `audio/win`, behind `cfg`.
-  The `linux` module is also compiled for tests on other targets
-  (`alsa`, `pipewire`). `duplex`, `hotplug`, and `native` stay
+- Platform code stays in `crates/rigwerk-audio/src/linux` and `.../win`,
+  behind `cfg`. The `linux` module is also compiled for tests on other
+  targets (`alsa`, `pipewire`). `duplex`, `hotplug`, and `native` stay
   Linux-only. The `win` module is Windows-only.
-- New items are `pub(crate)` unless `audio.rs` already re-exports that
-  kind of type. The UI holds plugin descriptors and published views,
-  never the plugin instances.
+- In the audio crate, items that `app` or `ui` use are `pub`; the rest
+  stay private or `pub(crate)`. The UI holds plugin descriptors and
+  published views, never the plugin instances.
 
 ## Comments
 
@@ -326,8 +335,9 @@ pub fn sanitized(&self) -> Self {
 
 ## Separation
 
-Dependencies point one way: `ui` → `app` → `audio`.  `audio` does not
-import `app` or `ui`, and it does not import egui.
+Dependencies point one way: `ui` → `app` → `audio` → `plugins`.  `audio`
+does not import `app` or `ui`, and it does not import egui.  `core` is a
+leaf both `audio` and `plugins` use.  `plugins` does not import `audio`.
 
 - `audio` is DSP, the bridge thread, device backends, and plugin
   instances.  A page holds `PluginView`, never an instance.
@@ -384,9 +394,9 @@ them in a new type:
   `sanitize_preferences` (or that type's `sanitized`), the `RigWerkApp`
   field, an engine setter, and the widget.  That is the path.  Clamp in
   `sanitize_preferences`, not in the widget.
-- `audio.rs` is the in-crate map for `app` and `ui`.  There is no
-  library API.  New items are `pub(crate)` unless that file already
-  re-exports the same kind of type.
+- `crates/rigwerk-audio/src/lib.rs` is the map for `app` and `ui`.  The
+  crate is internal to the workspace.  An item that crosses the boundary is
+  `pub`; the rest stay private or `pub(crate)`.
 
 ## Audio thread
 

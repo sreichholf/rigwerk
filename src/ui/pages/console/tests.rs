@@ -3,9 +3,9 @@ use crate::app::blank_app;
 use crate::app::chain::ChainStage;
 use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
-use crate::audio::{PluginFormat, PluginPref};
 use crate::ui::theme::configure_style;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame};
+use rigwerk_audio::{PluginFormat, PluginPref};
 
 #[test]
 fn strips_sit_one_point_apart() {
@@ -176,7 +176,7 @@ fn the_double_row_comes_first_and_not_on_a_return() {
     assert!(top_of(&tree, "Pitch") < top_of(&tree, "Pre EQ"));
     assert_eq!(node_named(&tree, "Double").value(), Some("Off"));
 
-    app.path_mut().mix.feed = crate::audio::PathFeed::Sends;
+    app.path_mut().mix.feed = rigwerk_audio::PathFeed::Sends;
     let tree = accesskit_frame(|ui| app.console_page(ui));
     assert!(
         !tree

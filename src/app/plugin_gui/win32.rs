@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::{EditorFrame, FrameEvents};
-use crate::audio::clap::{ParentWindow, ResizeHints};
+use rigwerk_audio::clap::{ParentWindow, ResizeHints};
 
 struct WindowState {
     closed: AtomicBool,

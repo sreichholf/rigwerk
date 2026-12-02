@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use crate::audio::{MAX_EXTRA_OUTPUTS, MAX_OUTPUT_CHANNELS, MAX_PATHS, SCOPE_LEN};
+use rigwerk_audio::{MAX_EXTRA_OUTPUTS, MAX_OUTPUT_CHANNELS, MAX_PATHS, SCOPE_LEN};
 
 /// [`Self::tick`] is the only source of the smoothing interval.
 pub(crate) struct Meters {

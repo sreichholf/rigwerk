@@ -7,12 +7,12 @@ use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{Align, Align2, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::app::{LogTone, RigWerkApp};
-use crate::audio::{
-    BandKind, EngineState, EqBand, EqSettings, EqSlot, EQ_BANDS, EQ_MAX_GAIN_DB, EQ_MAX_Q, EQ_MIN_Q,
-};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, with_alpha, Palette, TypeRole};
 use crate::ui::widgets::{chip, format_db, row_info, CONTROL_H};
+use rigwerk_audio::{
+    BandKind, EngineState, EqBand, EqSettings, EqSlot, EQ_BANDS, EQ_MAX_GAIN_DB, EQ_MAX_Q, EQ_MIN_Q,
+};
 
 use crate::ui::widgets::OutlineButton;
 

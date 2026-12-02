@@ -2,7 +2,7 @@ use super::PathLayout;
 use crate::app::alignment::RoutingWarningKind;
 use crate::app::blank_app;
 use crate::app::settings::ExtraOutputPref;
-use crate::audio::ChannelMap;
+use rigwerk_audio::ChannelMap;
 
 #[test]
 fn layouts_set_routing_add_paths_and_read_back() {

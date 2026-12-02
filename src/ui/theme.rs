@@ -79,10 +79,10 @@ pub(crate) struct Palette {
     /// Always `warn`.
     pub(crate) meter_hot: Color32,
     /// Same order as [`PATH_COLOUR_NAMES`].
-    pub(crate) path: [Color32; crate::audio::MAX_PATHS],
+    pub(crate) path: [Color32; rigwerk_audio::MAX_PATHS],
 }
 
-pub(crate) const PATH_COLOUR_NAMES: [&str; crate::audio::MAX_PATHS] =
+pub(crate) const PATH_COLOUR_NAMES: [&str; rigwerk_audio::MAX_PATHS] =
     ["Blue", "Violet", "Green", "Rose"];
 
 /// `0xRRGGBB`, so the tokens read like the table in the spec.

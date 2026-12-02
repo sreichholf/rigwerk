@@ -7,13 +7,13 @@ use egui::{Align, CornerRadius, Layout, RichText, Sense, Stroke, Vec2};
 use crate::app::layouts::{custom_label, PathLayout};
 use crate::app::screen::format_ms;
 use crate::app::{LogTone, RigWerkApp};
-use crate::audio::{PathFeed, PATH_LEVEL_MAX_DB, PATH_LEVEL_MIN_DB, SEND_OFF_DB};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole, PATH_COLOUR_NAMES};
 use crate::ui::widgets::{
     chip, format_db, format_pan, heading, level_row, pan_slider, row_info, segmented,
     styled_slider, SliderStyle, TextField, ROW_H, VALUE_W,
 };
+use rigwerk_audio::{PathFeed, PATH_LEVEL_MAX_DB, PATH_LEVEL_MIN_DB, SEND_OFF_DB};
 
 use crate::ui::widgets::OutlineButton;
 
@@ -251,8 +251,8 @@ impl RigWerkApp {
                             egui::DragValue::new(&mut match_db)
                                 .speed(0.1)
                                 .range(
-                                    -crate::audio::PATH_MATCH_MAX_DB
-                                        ..=crate::audio::PATH_MATCH_MAX_DB,
+                                    -rigwerk_audio::PATH_MATCH_MAX_DB
+                                        ..=rigwerk_audio::PATH_MATCH_MAX_DB,
                                 )
                                 .custom_formatter(|value, _| format_db(value as f32, 1)),
                         );

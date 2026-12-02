@@ -21,8 +21,8 @@ impl RigWerkApp {
                     .map_or(0.0, |path| path.mix.match_db);
                 let measured_lufs = readings[index.min(readings.len() - 1)];
                 let new_db = (target - measured_lufs).clamp(
-                    -crate::audio::PATH_MATCH_MAX_DB,
-                    crate::audio::PATH_MATCH_MAX_DB,
+                    -rigwerk_audio::PATH_MATCH_MAX_DB,
+                    rigwerk_audio::PATH_MATCH_MAX_DB,
                 );
                 MatchPathRow {
                     slot,
@@ -73,7 +73,7 @@ impl RigWerkApp {
                     let first = self.path_slots()[0];
                     if let Some(copy) = self.duplicate_path(first) {
                         self.set_path_mute(copy, false);
-                        self.clock_output.path_map[copy].map = crate::audio::ChannelMap::default();
+                        self.clock_output.path_map[copy].map = rigwerk_audio::ChannelMap::default();
                         self.select_path(first);
                     }
                 }
@@ -89,7 +89,7 @@ impl RigWerkApp {
                 self.rename_path(slots[1], "Drive");
                 if let Some(fx) = self.add_return() {
                     self.set_path_mute(fx, false);
-                    self.clock_output.path_map[fx] = crate::audio::PathMapSettings::default();
+                    self.clock_output.path_map[fx] = rigwerk_audio::PathMapSettings::default();
                     self.set_path_send(slots[0], fx, -12.0);
                     self.set_path_send(slots[1], fx, -18.0);
                     self.push_paths_to_engine();
@@ -150,13 +150,13 @@ impl RigWerkApp {
                 self.engine
                     .plugin_views(room)
                     .first()
-                    .map(|view| crate::audio::PluginPref {
+                    .map(|view| rigwerk_audio::PluginPref {
                         path: view.path.clone(),
                         format: view.format,
                         class_id: view.class_id.clone(),
                         name: view.name.clone(),
                         bypass: true,
-                        ..crate::audio::PluginPref::default()
+                        ..rigwerk_audio::PluginPref::default()
                     });
             for _ in 0..10 {
                 match &template {
@@ -211,9 +211,9 @@ impl RigWerkApp {
             self.set_click_channel(1, 1, true);
         }
         self.set_metronome_bpm(96.0);
-        self.set_metronome_rhythm(crate::audio::ClickRhythm::FourFour);
+        self.set_metronome_rhythm(rigwerk_audio::ClickRhythm::FourFour);
         self.set_metronome_running(true);
-        self.add_extra_output_device(crate::audio::VIRTUAL_OUTPUT_ID);
+        self.add_extra_output_device(rigwerk_audio::VIRTUAL_OUTPUT_ID);
         if !self.apply_layout(crate::app::layouts::PathLayout::Blend) {
             return;
         }

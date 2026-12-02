@@ -10,10 +10,10 @@ use std::thread;
 use crate::app::paths::EffectKey;
 use crate::app::screen::Drawer;
 use crate::app::RigWerkApp;
-use crate::audio::clap::{self, ClapCandidate};
-use crate::audio::lv2::{self, Lv2Candidate};
-use crate::audio::vst3;
-use crate::audio::{PluginFormat, PluginPref};
+use rigwerk_audio::clap::{self, ClapCandidate};
+use rigwerk_audio::lv2::{self, Lv2Candidate};
+use rigwerk_audio::vst3;
+use rigwerk_audio::{PluginFormat, PluginPref};
 
 const RECENT_LIMIT: usize = 10;
 
@@ -326,10 +326,10 @@ impl Default for PluginBrowser {
 /// The VST3, CLAP and LV2 folders a scan reads, for Setup.
 pub(crate) fn plugin_scan_folders() -> Vec<String> {
     let mut folders = Vec::new();
-    for path in crate::audio::vst3::search_roots() {
+    for path in rigwerk_audio::vst3::search_roots() {
         push_folder(&mut folders, &path);
     }
-    for path in crate::audio::clap::scan_roots() {
+    for path in rigwerk_audio::clap::scan_roots() {
         push_folder(&mut folders, &path);
     }
     for path in lv2::scan_roots() {

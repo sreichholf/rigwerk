@@ -5,8 +5,8 @@ use super::{
 use crate::app::chain::ChainSelection;
 use crate::app::screen::Sheet;
 use crate::app::{blank_app, RigWerkApp};
-use crate::audio::nam::{prepare_nam_json, NamFile, NamLoad};
-use crate::audio::{EngineState, NamPosition};
+use rigwerk_audio::nam::{prepare_nam_json, NamFile, NamLoad};
+use rigwerk_audio::{EngineState, NamPosition};
 
 /// The tiny WaveNet from the nam-rs crate docs.
 const TINY: &str = r#"{

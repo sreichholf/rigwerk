@@ -1,6 +1,6 @@
 use crate::app::blank_app;
 use crate::app::nam::normalize_models_folder;
-use crate::audio::CabControls;
+use rigwerk_audio::CabControls;
 
 #[test]
 fn a_wav_file_uses_its_folder() {

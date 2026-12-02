@@ -3,7 +3,7 @@
 //! own buffer still differ.
 
 use crate::app::RigWerkApp;
-use crate::audio::{AlignmentReport, MAX_PATHS};
+use rigwerk_audio::{AlignmentReport, MAX_PATHS};
 
 /// "Out 1, Out 2" for 0-based channels.
 pub(crate) fn channel_list(channels: &[usize]) -> String {

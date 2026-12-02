@@ -3,7 +3,7 @@ use super::{
     InputGroup,
 };
 use crate::app::settings::{load_preferences, ExtraOutputPref, PREFERENCES_BACKUP_KEY};
-use crate::audio::{DeviceItem, VIRTUAL_OUTPUT_NAME};
+use rigwerk_audio::{DeviceItem, VIRTUAL_OUTPUT_NAME};
 
 fn item(id: &str, name: &str, backend: &str) -> DeviceItem {
     DeviceItem {
@@ -234,7 +234,7 @@ fn restore_leaves_a_virtual_extra_output_untouched() {
 /// not adopt `demo:output`, and the preview row is not its device.
 #[test]
 fn a_placeholder_output_never_adopts_a_saved_extra_output() {
-    let outputs = crate::audio::placeholder_inventory().outputs;
+    let outputs = rigwerk_audio::placeholder_inventory().outputs;
     let mut saved = extra("alsa:hw:Quad", "ALSA", "System speakers");
     let restore = restore_extra_output(&outputs, &mut saved);
     assert!(restore.matched_by_name(), "{restore:?}");

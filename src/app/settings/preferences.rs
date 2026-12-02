@@ -11,7 +11,7 @@ use crate::app::latency::MeasuredLatency;
 use crate::app::plugins::{sanitize_effect_ids, EffectId};
 use crate::app::screen::{SHEET_MAX, SHEET_MIN};
 use crate::app::Page;
-use crate::audio::{
+use rigwerk_audio::{
     sanitize_send, BufferMode, DeviceItem, EqSettings, GateSettings, LegacyNamSettings,
     OutputDeviceSettings, PathFeed, PluginPref, WasapiOutputMode, MAX_EXTRA_OUTPUTS, MAX_PATHS,
     SEND_OFF_DB, VIRTUAL_OUTPUT_ID, VIRTUAL_OUTPUT_NAME,
@@ -142,7 +142,7 @@ pub(crate) struct Preferences {
     #[serde(skip)]
     pub(crate) metronome_running: bool,
     pub(crate) metronome_bpm: f32,
-    pub(crate) metronome_rhythm: crate::audio::ClickRhythm,
+    pub(crate) metronome_rhythm: rigwerk_audio::ClickRhythm,
     pub(crate) metronome_level_db: f32,
     #[serde(default)]
     pub(crate) theme: ThemeChoice,
@@ -238,7 +238,7 @@ impl Default for Preferences {
             clock_output: OutputDeviceSettings::default(),
             extra_outputs: Vec::new(),
             measured_latency: None,
-            tuner_tuning: crate::audio::DEFAULT_PRESET_ID.to_owned(),
+            tuner_tuning: rigwerk_audio::DEFAULT_PRESET_ID.to_owned(),
             tuner_reference_hz: 440.0,
             tuner_channel: 0,
             tuner_display: 0,
@@ -250,9 +250,9 @@ impl Default for Preferences {
             cab_folder: String::new(),
             record_click: false,
             metronome_running: false,
-            metronome_bpm: crate::audio::METRONOME_BPM_DEFAULT,
-            metronome_rhythm: crate::audio::ClickRhythm::FourFour,
-            metronome_level_db: crate::audio::CLICK_LEVEL_DEFAULT_DB,
+            metronome_bpm: rigwerk_audio::METRONOME_BPM_DEFAULT,
+            metronome_rhythm: rigwerk_audio::ClickRhythm::FourFour,
+            metronome_level_db: rigwerk_audio::CLICK_LEVEL_DEFAULT_DB,
             theme: ThemeChoice::System,
             ui_size: UI_SIZE_DEFAULT,
             effect_favourites: Vec::new(),
@@ -279,11 +279,11 @@ impl Preferences {
             eq: self.eq,
             eq_post: self.eq_post,
             gate: self.gate,
-            double: crate::audio::DoubleSettings::default(),
-            pitch: crate::audio::PitchSettings::default(),
+            double: rigwerk_audio::DoubleSettings::default(),
+            pitch: rigwerk_audio::PitchSettings::default(),
             nam_blocks: Vec::new(),
             amp: LegacyNamSettings::default(),
-            cab: crate::audio::CabSettings::default(),
+            cab: rigwerk_audio::CabSettings::default(),
             plugins: self.plugins.clone(),
             chain_bypass: false,
             level_db: 0.0,
@@ -291,7 +291,7 @@ impl Preferences {
             pan: 0.0,
             mute: false,
             solo: false,
-            feed: crate::audio::PathFeed::Input,
+            feed: rigwerk_audio::PathFeed::Input,
             sends: Vec::new(),
         }]
     }
@@ -447,14 +447,14 @@ pub(crate) fn rematch_windows_virtual_output(
             let present = outputs.iter().any(|device| device.id == extra_output.id);
             let stale = extra_output.id.is_empty()
                 || extra_output.id == VIRTUAL_OUTPUT_ID
-                || !crate::audio::is_generic_extra_output(&extra_output.id)
+                || !rigwerk_audio::is_generic_extra_output(&extra_output.id)
                 || !present;
             if !stale {
                 continue;
             }
             let Some(cable) = outputs
                 .iter()
-                .find(|device| crate::audio::is_vb_cable_render(&device.name))
+                .find(|device| rigwerk_audio::is_vb_cable_render(&device.name))
             else {
                 continue;
             };
@@ -642,9 +642,9 @@ pub(crate) fn sanitize_preferences(preferences: &mut Preferences) {
     preferences.cab_folder = crate::app::nam::normalize_models_folder(&preferences.cab_folder);
     // The engine stores these as they are.  A loaded rhythm is already a
     // real bar (`ClickRhythm`'s serde other is 4/4).
-    preferences.metronome_bpm = crate::audio::clamp_metronome_bpm(preferences.metronome_bpm);
+    preferences.metronome_bpm = rigwerk_audio::clamp_metronome_bpm(preferences.metronome_bpm);
     preferences.metronome_level_db =
-        crate::audio::clamp_click_level_db(preferences.metronome_level_db);
+        rigwerk_audio::clamp_click_level_db(preferences.metronome_level_db);
     preferences.ui_size = sanitize_ui_size(preferences.ui_size);
     sanitize_effect_ids(&mut preferences.effect_favourites, false);
     sanitize_effect_ids(&mut preferences.effect_recent, true);

@@ -14,13 +14,13 @@ use eframe::egui;
 use egui::{Align, CornerRadius, Layout, Rect, RichText, Sense, Stroke, UiBuilder, Vec2};
 
 use crate::app::RigWerkApp;
-use crate::audio::MAX_PATHS;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{
     fader, fader_height, fit_text, format_pan, pan_slider, path_dot, popover, row_info,
     vertical_meter, FaderRange, MeterChannel,
 };
+use rigwerk_audio::MAX_PATHS;
 
 use density::{density, DensityStep};
 

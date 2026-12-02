@@ -57,5 +57,5 @@ where
     D: Deserializer<'de>,
     T: Deserialize<'de> + Placeholder,
 {
-    crate::audio::serde_util::read_or_placeholder(deserializer, T::placeholder, T::default)
+    rigwerk_audio::serde_util::read_or_placeholder(deserializer, T::placeholder, T::default)
 }

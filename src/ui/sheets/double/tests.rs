@@ -5,8 +5,8 @@ use egui::{pos2, Event, Modifiers, Pos2};
 use super::{reset_double, row_mark, USE_HINT};
 use crate::app::screen::Sheet;
 use crate::app::{blank_app, RigWerkApp};
-use crate::audio::{DoubleSettings, DOUBLE_MAX_DELAY_MS};
 use crate::ui::widgets::{node_named, run_frame, test_input};
+use rigwerk_audio::{DoubleSettings, DOUBLE_MAX_DELAY_MS};
 
 fn double(app: &RigWerkApp) -> DoubleSettings {
     app.paths[0].as_ref().expect("path 0").mix.double

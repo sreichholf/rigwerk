@@ -8,10 +8,10 @@ use crate::app::plugins::{
     category_tags, position_phrase, visible_effects, EffectFilter, PluginCandidate,
 };
 use crate::app::RigWerkApp;
-use crate::audio::PluginFormat;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{chip, palette_focus, row_info, OutlineButton, TextField};
+use rigwerk_audio::PluginFormat;
 
 const ROW_H: f32 = 52.0;
 const NOTICE_SECS: u64 = 8;

@@ -2,11 +2,11 @@ use super::{
     device_list_scroll_height, device_matches_filter, device_row, filter_group, DEVICE_ROW_H,
     DEVICE_SCROLL_AFTER,
 };
-use crate::audio::rt_guard::RtGuard;
-use crate::audio::DeviceItem;
 use crate::ui::theme::DARK;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
 use eframe::egui::{self, accesskit::Toggled};
+use rigwerk_audio::rt_guard::RtGuard;
+use rigwerk_audio::DeviceItem;
 
 fn item(name: &str) -> DeviceItem {
     DeviceItem {

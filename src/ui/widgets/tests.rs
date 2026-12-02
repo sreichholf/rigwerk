@@ -2,9 +2,9 @@ use super::{
     engine_state_label, fit_text, node_named, nudge_slider, run_frame, styled_slider, test_input,
     text_width, SliderStyle, LAYOUTS,
 };
-use crate::audio::EngineState;
 use crate::ui::theme::DARK;
 use eframe::egui;
+use rigwerk_audio::EngineState;
 
 fn near(actual: f32, expected: f32) {
     assert!((actual - expected).abs() < 1.0e-4, "{actual} != {expected}");

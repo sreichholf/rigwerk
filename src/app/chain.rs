@@ -3,7 +3,7 @@
 //! The gate and each NAM block sit before or after the effects as their
 //! slot says.  The cabinet always sits after the effects and the NAM blocks.
 
-use crate::audio::{EqSlot, GateSlot, NamPosition, NamStack};
+use rigwerk_audio::{EqSlot, GateSlot, NamPosition, NamStack};
 
 /// One stage of a path's chain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

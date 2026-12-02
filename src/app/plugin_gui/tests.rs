@@ -9,17 +9,17 @@ fn opens_and_closes_a_clap_window() {
         return;
     };
     let path = PathBuf::from(path);
-    let candidates = crate::audio::clap::scan_bundle(&path).expect("scan the fixture");
+    let candidates = rigwerk_audio::clap::scan_bundle(&path).expect("scan the fixture");
     let Some(candidate) = candidates.first() else {
         return;
     };
     let app = crate::app::blank_app();
-    let pref = crate::audio::PluginPref {
+    let pref = rigwerk_audio::PluginPref {
         path: path.display().to_string(),
-        format: crate::audio::PluginFormat::Clap,
+        format: rigwerk_audio::PluginFormat::Clap,
         class_id: Some(candidate.plugin_id.clone()),
         name: candidate.name.clone(),
-        ..crate::audio::PluginPref::default()
+        ..rigwerk_audio::PluginPref::default()
     };
     app.engine
         .add_plugin(app.selected_path, pref)
@@ -46,7 +46,7 @@ fn opens_and_closes_a_clap_window() {
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 #[test]
 fn vst3_fixture_opens_and_closes_a_vst3_window() {
-    let Some(bundle) = crate::audio::vst3_fixture("again") else {
+    let Some(bundle) = rigwerk_audio::vst3_fixture("again") else {
         return;
     };
     #[cfg(target_os = "linux")]
@@ -54,7 +54,7 @@ fn vst3_fixture_opens_and_closes_a_vst3_window() {
         std::env::var_os("DISPLAY").is_some(),
         "RIGWERK_VST3_FIXTURES is set but there is no X server; run under xvfb-run"
     );
-    let _main = crate::audio::claim_main_thread();
+    let _main = rigwerk_audio::claim_main_thread();
     // Xvfb resets itself when its last client disconnects, and refuses
     // connections while it does: between the old editor window closing and
     // the reopened one connecting there would be none.  A desktop X server
@@ -79,7 +79,7 @@ fn vst3_fixture_opens_and_closes_a_vst3_window() {
     }
     assert!(app.plugin_gui.is_some(), "the editor closed on its own");
     #[cfg(target_os = "linux")]
-    let (fds, timers) = crate::audio::vst3::run_loop_counts();
+    let (fds, timers) = rigwerk_audio::vst3::run_loop_counts();
     #[cfg(target_os = "linux")]
     assert!(
         fds + timers > 0,
@@ -91,7 +91,7 @@ fn vst3_fixture_opens_and_closes_a_vst3_window() {
         .engine
         .plugin_handle(key.path, key.effect)
         .expect("loaded");
-    old.request_restart_for_test(crate::audio::vst3::RELOAD_COMPONENT);
+    old.request_restart_for_test(rigwerk_audio::vst3::RELOAD_COMPONENT);
     let old_id = old.instance_id();
     drop(old);
     for _ in 0..5 {
@@ -119,7 +119,7 @@ fn vst3_fixture_opens_and_closes_a_vst3_window() {
     app.engine.remove_plugin(key.path, key.effect);
     app.engine.service_plugins();
     #[cfg(target_os = "linux")]
-    assert_eq!(crate::audio::vst3::run_loop_counts(), (0, 0));
+    assert_eq!(rigwerk_audio::vst3::run_loop_counts(), (0, 0));
 }
 
 /// A saved effect that was never opened (the bridge has not started) opens
@@ -128,7 +128,7 @@ fn vst3_fixture_opens_and_closes_a_vst3_window() {
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 #[test]
 fn opening_a_saved_effect_editor_loads_it_first() {
-    let Some(bundle) = crate::audio::vst3_fixture("again") else {
+    let Some(bundle) = rigwerk_audio::vst3_fixture("again") else {
         return;
     };
     #[cfg(target_os = "linux")]
@@ -136,7 +136,7 @@ fn opening_a_saved_effect_editor_loads_it_first() {
         std::env::var_os("DISPLAY").is_some(),
         "RIGWERK_VST3_FIXTURES is set but there is no X server; run under xvfb-run"
     );
-    let _main = crate::audio::claim_main_thread();
+    let _main = rigwerk_audio::claim_main_thread();
     #[cfg(target_os = "linux")]
     let _x_client = xcb::Connection::connect(None).expect("reach the X server");
     let mut app = crate::app::blank_app();

@@ -1,7 +1,7 @@
 //! Strip widths for the window and the counts.  Pure, so the spec's table
 //! is the test.
 
-use crate::audio::{MAX_EXTRA_OUTPUTS, MAX_PATHS};
+use rigwerk_audio::{MAX_EXTRA_OUTPUTS, MAX_PATHS};
 
 /// Window padding (24), the gaps between the groups (36), and the two add
 /// columns with their gaps (80).

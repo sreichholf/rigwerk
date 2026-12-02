@@ -8,10 +8,10 @@ use egui::{Align, CornerRadius, Layout, RichText, Sense, Stroke, Vec2};
 use crate::app::paths::EffectKey;
 use crate::app::screen::format_ms;
 use crate::app::RigWerkApp;
-use crate::audio::{PluginParamView, PluginView};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
 use crate::ui::widgets::{row_info, styled_slider, SliderStyle, TextField, CONTROL_H};
+use rigwerk_audio::{PluginParamView, PluginView};
 
 use crate::ui::widgets::OutlineButton;
 

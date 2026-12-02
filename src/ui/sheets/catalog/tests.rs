@@ -3,10 +3,10 @@ use egui::{pos2, Event, Modifiers, Pos2};
 
 use crate::app::screen::Sheet;
 use crate::app::{blank_app, RigWerkApp};
-use crate::audio::cab::CabCatalogEntry;
-use crate::audio::nam::{NamCatalogEntry, NamKind, NamLoad};
 use crate::ui::theme;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
+use rigwerk_audio::cab::CabCatalogEntry;
+use rigwerk_audio::nam::{NamCatalogEntry, NamKind, NamLoad};
 
 fn styled() -> egui::Context {
     let ctx = egui::Context::default();

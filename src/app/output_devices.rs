@@ -11,8 +11,8 @@ use crate::app::settings::ExtraOutputPref;
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
 #[cfg(target_os = "windows")]
-use crate::audio::VIRTUAL_OUTPUT_NAME;
-use crate::audio::{
+use rigwerk_audio::VIRTUAL_OUTPUT_NAME;
+use rigwerk_audio::{
     low_bits, ChannelMap, EngineState, LoudnessReading, MapPreset, MixSide, OutputDeviceSettings,
     PathMapSettings, UnusedChannels, DEVICE_LEVEL_MAX_DB, DEVICE_LEVEL_MIN_DB,
     LOUDNESS_TARGET_MAX_LUFS, LOUDNESS_TARGET_MIN_LUFS, LOUDNESS_TRIM_MAX_DB, MAX_EXTRA_OUTPUTS,
@@ -123,7 +123,7 @@ pub(crate) fn learned_trim_after(
     blocks: u32,
 ) -> Option<f32> {
     (blocks >= LEARN_MIN_BLOCKS
-        && integrated_lufs > crate::audio::SILENCE_LUFS
+        && integrated_lufs > rigwerk_audio::SILENCE_LUFS
         && usable_loudness(target_lufs, integrated_lufs))
     .then(|| learned_trim_db(current, target_lufs, integrated_lufs))
 }
@@ -218,7 +218,7 @@ pub(crate) fn device_channel_count(reported: u32, inventory: usize) -> usize {
 /// measured count, so this limits only the chips, never `channels`.
 pub(crate) fn click_channels(device_id: &str, channels: usize) -> usize {
     #[cfg(target_os = "linux")]
-    if crate::audio::is_native_id(device_id) {
+    if rigwerk_audio::is_native_id(device_id) {
         return channels.min(2);
     }
     #[cfg(not(target_os = "linux"))]
@@ -383,7 +383,7 @@ impl RigWerkApp {
     pub(crate) fn extra_outputs_in_graph(&self) -> bool {
         #[cfg(target_os = "linux")]
         {
-            crate::audio::is_native_id(&self.selected_output().id)
+            rigwerk_audio::is_native_id(&self.selected_output().id)
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -429,9 +429,9 @@ impl RigWerkApp {
             return "In graph".to_owned();
         }
         let mode = match self.bridge_buffer_mode {
-            crate::audio::BufferMode::Auto => "auto",
-            crate::audio::BufferMode::Minimum => "minimum",
-            crate::audio::BufferMode::Fixed => "fixed",
+            rigwerk_audio::BufferMode::Auto => "auto",
+            rigwerk_audio::BufferMode::Minimum => "minimum",
+            rigwerk_audio::BufferMode::Fixed => "fixed",
         };
         match self.extra_output_reading(index) {
             Some(reading) => format!("{mode} {}", format_ms(reading.bridge_buffer_ms)),
@@ -468,7 +468,7 @@ impl RigWerkApp {
     pub(crate) fn set_output_loudness_target(&mut self, device: usize, target_lufs: f32) {
         if let Some(settings) = self.device_settings_mut().nth(device) {
             let target_lufs = if target_lufs.is_nan() {
-                crate::audio::LOUDNESS_TARGET_DEFAULT_LUFS
+                rigwerk_audio::LOUDNESS_TARGET_DEFAULT_LUFS
             } else {
                 target_lufs.clamp(LOUDNESS_TARGET_MIN_LUFS, LOUDNESS_TARGET_MAX_LUFS)
             };
@@ -1044,7 +1044,7 @@ impl RigWerkApp {
     pub(crate) fn pipewire_extra_outputs_enabled(&self) -> bool {
         #[cfg(target_os = "linux")]
         {
-            crate::audio::is_native_id(&self.selected_output().id)
+            rigwerk_audio::is_native_id(&self.selected_output().id)
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -1118,7 +1118,7 @@ impl RigWerkApp {
                     .inventory
                     .outputs
                     .iter()
-                    .find(|device| crate::audio::is_vb_cable_render(&device.name))
+                    .find(|device| rigwerk_audio::is_vb_cable_render(&device.name))
                     .cloned()
                 else {
                     return;
@@ -1130,7 +1130,7 @@ impl RigWerkApp {
                     virtual_output: true,
                     virtual_output_on: true,
                     // Plays what the clock output plays, path by path.
-                    settings: crate::audio::OutputDeviceSettings {
+                    settings: rigwerk_audio::OutputDeviceSettings {
                         path_map: self.clock_output.path_map,
                         ..Default::default()
                     },
@@ -1161,7 +1161,7 @@ impl RigWerkApp {
             #[cfg(target_os = "linux")]
             {
                 let pw_clock = self.pipewire_extra_outputs_enabled();
-                let is_pw = crate::audio::linux_node_name(&device.id).is_some();
+                let is_pw = rigwerk_audio::linux_node_name(&device.id).is_some();
                 // PipeWire clock: only PW sinks (in-graph).  ALSA/cpal clock:
                 // only generic (non-native) devices on their own streams.
                 if pw_clock != is_pw {
@@ -1175,7 +1175,7 @@ impl RigWerkApp {
                     return;
                 }
             }
-            let settings = crate::audio::OutputDeviceSettings {
+            let settings = rigwerk_audio::OutputDeviceSettings {
                 path_map: self.clock_output.path_map,
                 ..Default::default()
             };

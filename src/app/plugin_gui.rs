@@ -9,11 +9,11 @@ use std::time::Instant;
 
 use crate::app::paths::EffectKey;
 use crate::app::RigWerkApp;
-use crate::audio::clap::{
+use rigwerk_audio::clap::{
     ClapInstance, GuiVisibility, HostState, ParentWindow, ResizeHints, WindowApi,
 };
-use crate::audio::vst3::Vst3Editor;
-use crate::audio::{PluginHandle, PluginView};
+use rigwerk_audio::vst3::Vst3Editor;
+use rigwerk_audio::{PluginHandle, PluginView};
 
 pub(crate) struct PluginGuiWindow {
     /// The effect this editor belongs to: its path and its position there.
@@ -520,6 +520,7 @@ fn create_frame(
         WindowApi::Win32 => Ok(Box::new(win32::Win32Frame::create(title, size)?)),
         #[cfg(target_os = "linux")]
         WindowApi::X11 => Ok(Box::new(x11::X11Frame::create(title, size)?)),
+        #[cfg(not(target_os = "windows"))]
         _ => Err("This window system cannot hold the plugin's interface.".to_owned()),
     }
 }

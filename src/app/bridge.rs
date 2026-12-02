@@ -8,14 +8,14 @@ use crate::app::devices::is_wrapper_driver;
 use crate::app::issues::StopReason;
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
-use crate::audio::{
+use rigwerk_audio::{
     self, AsioPanelSide, DspTime, EngineState, PluginLockReport, PluginView, StartConfig,
 };
 
 impl RigWerkApp {
     #[cfg(debug_assertions)]
     pub(crate) fn audio_thread_allocations(&self) -> u64 {
-        audio::rt_guard::audio_thread_allocations()
+        rigwerk_audio::rt_guard::audio_thread_allocations()
     }
 
     #[cfg(debug_assertions)]
@@ -156,7 +156,8 @@ impl RigWerkApp {
         let input = self.active_input().clone();
         let output = self.selected_output().clone();
         #[cfg(target_os = "linux")]
-        let pipewire_low_latency = self.low_latency_output && audio::is_pipewire_device(&output);
+        let pipewire_low_latency =
+            self.low_latency_output && rigwerk_audio::is_pipewire_device(&output);
         let (low_latency_request, exclusive_output) = self.output_start_flags();
         let config = StartConfig {
             asio_clsid: input.asio_clsid,
@@ -400,7 +401,7 @@ impl RigWerkApp {
             self.paths
                 .get(slot)
                 .and_then(Option::as_ref)
-                .map_or([1.0; 2], |path| audio::pan_gains(path.mix.pan))
+                .map_or([1.0; 2], |path| rigwerk_audio::pan_gains(path.mix.pan))
         });
         let channel_targets = match self.engine.state {
             EngineState::Running => self.snapshot.out_channels,
@@ -412,7 +413,7 @@ impl RigWerkApp {
                 out_l * mute_scale,
                 out_r * mute_scale,
             ),
-            _ => [0.0; audio::MAX_OUTPUT_CHANNELS],
+            _ => [0.0; rigwerk_audio::MAX_OUTPUT_CHANNELS],
         };
         for (channel, meter) in self.meters.out_channels.iter_mut().enumerate() {
             let target = channel_targets[channel].abs();
@@ -435,9 +436,9 @@ impl RigWerkApp {
                             out_r * mute_scale,
                         )
                     })
-                    .unwrap_or([0.0; audio::MAX_OUTPUT_CHANNELS])
+                    .unwrap_or([0.0; rigwerk_audio::MAX_OUTPUT_CHANNELS])
             }),
-            _ => [[0.0; audio::MAX_OUTPUT_CHANNELS]; audio::MAX_EXTRA_OUTPUTS],
+            _ => [[0.0; rigwerk_audio::MAX_OUTPUT_CHANNELS]; rigwerk_audio::MAX_EXTRA_OUTPUTS],
         };
         for (index, channel_meters) in self.meters.extra_output_channels.iter_mut().enumerate() {
             for (channel, meter) in channel_meters.iter_mut().enumerate() {
@@ -481,9 +482,9 @@ impl RigWerkApp {
         self.meters.peak_out_l *= decay;
         self.meters.peak_out_r *= decay;
 
-        if self.meters.scope_in.len() != crate::audio::SCOPE_LEN {
-            self.meters.scope_in.resize(crate::audio::SCOPE_LEN, 0.0);
-            self.meters.scope_out.resize(crate::audio::SCOPE_LEN, 0.0);
+        if self.meters.scope_in.len() != rigwerk_audio::SCOPE_LEN {
+            self.meters.scope_in.resize(rigwerk_audio::SCOPE_LEN, 0.0);
+            self.meters.scope_out.resize(rigwerk_audio::SCOPE_LEN, 0.0);
         }
         if self.engine.state == EngineState::Running {
             self.engine
@@ -553,7 +554,7 @@ impl RigWerkApp {
     /// Live: not part of the bridge signature.
     pub(crate) fn push_extra_outputs_to_engine(&mut self) {
         use crate::app::settings::{bridge_buffer_from_pref, rematch_windows_virtual_output};
-        use crate::audio::{ExtraOutputLink, ExtraOutputPlan, MAX_EXTRA_OUTPUTS};
+        use rigwerk_audio::{ExtraOutputLink, ExtraOutputPlan, MAX_EXTRA_OUTPUTS};
 
         rematch_windows_virtual_output(&mut self.extra_outputs, &self.devices.inventory.outputs);
 
@@ -575,7 +576,7 @@ impl RigWerkApp {
             } else {
                 #[cfg(target_os = "linux")]
                 {
-                    audio::linux_node_name(&extra_output.id)
+                    rigwerk_audio::linux_node_name(&extra_output.id)
                         .unwrap_or("")
                         .to_owned()
                 }
@@ -630,9 +631,9 @@ impl RigWerkApp {
 
     /// `low_latency_output` stays true only for REAL-style, so an old
     /// save still round-trips.
-    pub(crate) fn set_wasapi_output_mode(&mut self, mode: audio::WasapiOutputMode) {
+    pub(crate) fn set_wasapi_output_mode(&mut self, mode: rigwerk_audio::WasapiOutputMode) {
         self.wasapi_output_mode = mode;
-        self.low_latency_output = matches!(mode, audio::WasapiOutputMode::RealStyle);
+        self.low_latency_output = matches!(mode, rigwerk_audio::WasapiOutputMode::RealStyle);
     }
 
     pub(crate) fn set_sample_rate(&mut self, rate: u32) {
@@ -724,17 +725,17 @@ impl RigWerkApp {
     }
 
     pub(crate) fn set_metronome_bpm(&mut self, bpm: f32) {
-        self.metronome_bpm = audio::clamp_metronome_bpm(bpm);
+        self.metronome_bpm = rigwerk_audio::clamp_metronome_bpm(bpm);
         self.apply_metronome();
     }
 
-    pub(crate) fn set_metronome_rhythm(&mut self, rhythm: audio::ClickRhythm) {
+    pub(crate) fn set_metronome_rhythm(&mut self, rhythm: rigwerk_audio::ClickRhythm) {
         self.metronome_rhythm = rhythm;
         self.apply_metronome();
     }
 
     pub(crate) fn set_metronome_level_db(&mut self, level_db: f32) {
-        self.metronome_level_db = audio::clamp_click_level_db(level_db);
+        self.metronome_level_db = rigwerk_audio::clamp_click_level_db(level_db);
         self.apply_metronome();
     }
 
@@ -743,7 +744,7 @@ impl RigWerkApp {
             .set_bridge_buffer(self.bridge_buffer_mode, self.bridge_buffer_ms);
     }
 
-    pub(crate) fn set_bridge_buffer_mode(&mut self, mode: audio::BufferMode) {
+    pub(crate) fn set_bridge_buffer_mode(&mut self, mode: rigwerk_audio::BufferMode) {
         self.bridge_buffer_mode = mode;
         self.apply_bridge_buffer();
     }
@@ -763,9 +764,9 @@ impl RigWerkApp {
         #[cfg(target_os = "windows")]
         {
             match self.wasapi_output_mode {
-                audio::WasapiOutputMode::Shared => (false, false),
-                audio::WasapiOutputMode::RealStyle => (true, false),
-                audio::WasapiOutputMode::Exclusive => (false, true),
+                rigwerk_audio::WasapiOutputMode::Shared => (false, false),
+                rigwerk_audio::WasapiOutputMode::RealStyle => (true, false),
+                rigwerk_audio::WasapiOutputMode::Exclusive => (false, true),
             }
         }
         #[cfg(not(target_os = "windows"))]

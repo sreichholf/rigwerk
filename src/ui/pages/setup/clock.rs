@@ -4,11 +4,11 @@ use egui::{Align, Layout, Rect, RichText};
 use crate::app::screen::SetupSection;
 use crate::app::settings::{BRIDGE_BUFFER_MS_MAX, BRIDGE_BUFFER_MS_MIN};
 use crate::app::{LogTone, RigWerkApp};
-use crate::audio::{BufferMode, EngineState};
 use crate::ui::pages::setup::{hint, panel};
 use crate::ui::theme::palette;
 use crate::ui::theme::{font, Face, TypeRole};
 use crate::ui::widgets::{segmented, styled_slider};
+use rigwerk_audio::{BufferMode, EngineState};
 
 impl RigWerkApp {
     pub(super) fn setup_clock(&mut self, ui: &mut egui::Ui, section: Option<SetupSection>) {

@@ -30,7 +30,10 @@ const BANNED: &[&str] = &[
 
 /// The platform's own term (`quantum` in PipeWire, `endpoint` in WASAPI).
 /// A literal here may use any banned word.
-const PLATFORM: &[&str] = &["src/audio/linux/", "src/audio/win/"];
+const PLATFORM: &[&str] = &[
+    "crates/rigwerk-audio/src/linux/",
+    "crates/rigwerk-audio/src/win/",
+];
 
 /// Stored preference values, not text a person reads.  Those literals stay.
 const STORED_KEYS: &[&str] = &["src/app/latency.rs"];
@@ -74,6 +77,13 @@ fn sources(dir: &Path, root: &Path, out: &mut Vec<(String, PathBuf)>) {
             .replace('\\', "/");
         out.push((relative, path));
     }
+}
+
+fn all_sources(root: &Path, out: &mut Vec<(String, PathBuf)>) {
+    sources(&root.join("src"), root, out);
+    sources(&root.join("crates/rigwerk-core/src"), root, out);
+    sources(&root.join("crates/rigwerk-audio/src"), root, out);
+    sources(&root.join("crates/rigwerk-plugins/src"), root, out);
 }
 
 /// String literals, with the line each starts on.  Comments, char literals
@@ -285,7 +295,7 @@ fn has_word(text: &str, word: &str) -> bool {
 fn hits() -> Vec<Hit> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
-    sources(&root.join("src"), root, &mut files);
+    all_sources(root, &mut files);
     assert!(files.len() > 100, "found {} source files", files.len());
     let mut hits = Vec::new();
     for (file, path) in files {
@@ -384,9 +394,12 @@ fn whole_words_only_and_placeholders_are_not_words() {
 /// Names a production file must not use.  `app` does name `egui` for the
 /// theme and the zoom, so only `audio` lists it.
 const LAYERING: &[(&str, &[&str])] = &[
-    ("src/audio/", &["crate::app", "crate::ui", "egui", "eframe"]),
     (
-        "src/audio.rs",
+        "crates/rigwerk-audio/src/",
+        &["crate::app", "crate::ui", "egui", "eframe"],
+    ),
+    (
+        "crates/rigwerk-audio/src/lib.rs",
         &["crate::app", "crate::ui", "egui", "eframe"],
     ),
     ("src/app/", &["crate::ui"]),
@@ -414,7 +427,7 @@ fn boundary_lines<'a>(source: &str, names: &'a [&'a str]) -> Vec<(usize, &'a str
 fn boundary_hits() -> Vec<String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
-    sources(&root.join("src"), root, &mut files);
+    all_sources(root, &mut files);
     assert!(files.len() > 100, "found {} source files", files.len());
     let mut hits = Vec::new();
     for (file, path) in files {
@@ -443,7 +456,7 @@ fn a_comment_is_not_a_layer_reference() {
     );
 }
 
-/// `super::super::app` from `src/audio/*.rs` holds none of these names, so
+/// `super::super::app` from `crates/rigwerk-audio/src/*.rs` holds none of these names, so
 /// this check cannot see it.
 #[test]
 fn a_layer_does_not_name_the_one_above_it() {
@@ -543,14 +556,14 @@ fn a_recorded_screenshot_ending_is_the_process_status() {
 /// Callback files that must enter `RtGuard`.  ASIO's one file covers the
 /// silence and panic paths too.
 const GUARDED_CALLBACKS: &[&str] = &[
-    "src/audio/win/asio/callback.rs",
-    "src/audio/input.rs",
-    "src/audio/linux/duplex/filter.rs",
-    "src/audio/linux/native.rs",
-    "src/audio/linux/duplex/virtual_source.rs",
-    "src/audio/linux/sink_monitor.rs",
-    "src/audio/mixer/mod.rs",
-    "src/audio/extra_output/mixer.rs",
+    "crates/rigwerk-audio/src/win/asio/callback.rs",
+    "crates/rigwerk-audio/src/input.rs",
+    "crates/rigwerk-audio/src/linux/duplex/filter.rs",
+    "crates/rigwerk-audio/src/linux/native.rs",
+    "crates/rigwerk-audio/src/linux/duplex/virtual_source.rs",
+    "crates/rigwerk-audio/src/linux/sink_monitor.rs",
+    "crates/rigwerk-audio/src/mixer/mod.rs",
+    "crates/rigwerk-audio/src/extra_output/mixer.rs",
 ];
 
 /// A tripwire for entry points a normal test cannot enter on every platform.
@@ -567,7 +580,7 @@ fn every_audio_callback_holds_the_allocation_guard() {
     );
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
-    sources(&root.join("src"), root, &mut files);
+    all_sources(root, &mut files);
     let mut missing = Vec::new();
     for &callback in GUARDED_CALLBACKS {
         let Some((_, path)) = files.iter().find(|(file, _)| file.as_str() == callback) else {
@@ -590,19 +603,34 @@ fn every_audio_callback_holds_the_allocation_guard() {
 /// Callback files and the call that keeps a panic inside RigWerk.
 /// File-level, as [`GUARDED_CALLBACKS`] is.
 const CONTAINED_CALLBACKS: &[(&str, &str)] = &[
-    ("src/audio/input.rs", "contain("),
+    ("crates/rigwerk-audio/src/input.rs", "contain("),
     // The clock output's callback goes through `render_or_silence`, which is
     // defined in the same file: matching `contain(` here would also hit the
     // wrapper's own body.
-    ("src/audio/output.rs", "render_or_silence("),
-    ("src/audio/extra_output/stream.rs", "render_or_silence("),
-    ("src/audio/linux/native.rs", "contain("),
-    ("src/audio/linux/sink_monitor.rs", "contain("),
-    ("src/audio/linux/duplex/filter.rs", "contain("),
-    ("src/audio/linux/duplex/virtual_source.rs", "contain("),
-    ("src/audio/win/wasapi/real.rs", "contain("),
-    ("src/audio/win/wasapi/exclusive.rs", "contain("),
-    ("src/audio/win/asio/callback.rs", "catch_unwind"),
+    ("crates/rigwerk-audio/src/output.rs", "render_or_silence("),
+    (
+        "crates/rigwerk-audio/src/extra_output/stream.rs",
+        "render_or_silence(",
+    ),
+    ("crates/rigwerk-audio/src/linux/native.rs", "contain("),
+    ("crates/rigwerk-audio/src/linux/sink_monitor.rs", "contain("),
+    (
+        "crates/rigwerk-audio/src/linux/duplex/filter.rs",
+        "contain(",
+    ),
+    (
+        "crates/rigwerk-audio/src/linux/duplex/virtual_source.rs",
+        "contain(",
+    ),
+    ("crates/rigwerk-audio/src/win/wasapi/real.rs", "contain("),
+    (
+        "crates/rigwerk-audio/src/win/wasapi/exclusive.rs",
+        "contain(",
+    ),
+    (
+        "crates/rigwerk-audio/src/win/asio/callback.rs",
+        "catch_unwind",
+    ),
 ];
 
 /// An unwind across the host's C callback is undefined behaviour or an
@@ -616,7 +644,7 @@ fn every_audio_callback_contains_its_body() {
     );
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
-    sources(&root.join("src"), root, &mut files);
+    all_sources(root, &mut files);
     let mut missing = Vec::new();
     for &(callback, marker) in CONTAINED_CALLBACKS {
         let Some((_, path)) = files.iter().find(|(file, _)| file.as_str() == callback) else {
@@ -730,7 +758,7 @@ fn dark_only_lines<'a>(source: &str, names: &[&'a str]) -> Vec<(usize, &'a str)>
 fn the_light_theme_surfaces_read_the_palette() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
-    sources(&root.join("src"), root, &mut files);
+    all_sources(root, &mut files);
     let mut seen = 0;
     let mut hits = Vec::new();
     for (file, path) in files {
@@ -823,7 +851,8 @@ fn every_dark_only_token_matches_a_sample() {
 /// host types for its editor and CLAP accessors, so only the enum is scanned.
 #[test]
 fn the_plugin_handle_has_no_plugin_instance_enum() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/audio/plugins/handle.rs");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/rigwerk-plugins/src/plugins/handle.rs");
     let source = std::fs::read_to_string(&path).expect("read the plugin handle");
     assert!(
         !source.contains("PluginInstance"),
@@ -835,17 +864,17 @@ fn the_plugin_handle_has_no_plugin_instance_enum() {
 /// device.  `audio/clap/host.rs` is here because a plugin may log from its
 /// `process` thread.
 const CALLBACK_FILES: &[&str] = &[
-    "src/audio/input.rs",
-    "src/audio/output.rs",
-    "src/audio/linux/native.rs",
-    "src/audio/linux/duplex/filter.rs",
-    "src/audio/linux/duplex/virtual_source.rs",
-    "src/audio/linux/sink_monitor.rs",
-    "src/audio/extra_output/stream.rs",
-    "src/audio/win/asio/callback.rs",
-    "src/audio/win/wasapi/real.rs",
-    "src/audio/win/wasapi/exclusive.rs",
-    "src/audio/clap/host.rs",
+    "crates/rigwerk-audio/src/input.rs",
+    "crates/rigwerk-audio/src/output.rs",
+    "crates/rigwerk-audio/src/linux/native.rs",
+    "crates/rigwerk-audio/src/linux/duplex/filter.rs",
+    "crates/rigwerk-audio/src/linux/duplex/virtual_source.rs",
+    "crates/rigwerk-audio/src/linux/sink_monitor.rs",
+    "crates/rigwerk-audio/src/extra_output/stream.rs",
+    "crates/rigwerk-audio/src/win/asio/callback.rs",
+    "crates/rigwerk-audio/src/win/wasapi/real.rs",
+    "crates/rigwerk-audio/src/win/wasapi/exclusive.rs",
+    "crates/rigwerk-plugins/src/clap/host.rs",
 ];
 
 /// Allocating constructors.  `host_log` must not use one: a plugin may call
@@ -959,7 +988,7 @@ fn block_body(source: &str, opener: &str) -> Option<String> {
 fn audio_callbacks_take_no_blocking_lock() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
-    sources(&root.join("src"), root, &mut files);
+    all_sources(root, &mut files);
     let path_of = |want: &str| {
         files
             .iter()
@@ -996,7 +1025,7 @@ fn audio_callbacks_take_no_blocking_lock() {
         hits.join("\n")
     );
 
-    let host = "src/audio/clap/host.rs";
+    let host = "crates/rigwerk-plugins/src/clap/host.rs";
     let source = std::fs::read_to_string(path_of(host)).expect("read source");
     let mut hits = Vec::new();
     for (name, opener, tail) in [
@@ -1262,6 +1291,9 @@ fn source_does_not_allow_dead_code() {
     let mut hits = Vec::new();
     let mut files = Vec::new();
     rust_files(&root.join("src"), &mut files);
+    rust_files(&root.join("crates/rigwerk-core/src"), &mut files);
+    rust_files(&root.join("crates/rigwerk-audio/src"), &mut files);
+    rust_files(&root.join("crates/rigwerk-plugins/src"), &mut files);
     for path in files {
         let name = path
             .strip_prefix(root)

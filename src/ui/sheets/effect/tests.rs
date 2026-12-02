@@ -2,7 +2,7 @@ use super::{
     body_note, control_value, editor_button, state_word, FAILED_CONTROLS, NOT_LOADED, NO_CONTROLS,
     OWN_CONTROLS, STATE_ACTIVE, STATE_BYPASSED, STATE_NOT_LOADED,
 };
-use crate::audio::{PluginFormat, PluginParamView, PluginView};
+use rigwerk_audio::{PluginFormat, PluginParamView, PluginView};
 
 fn parameter(display: &str, unit: &str, value: f64) -> PluginParamView {
     PluginParamView {
