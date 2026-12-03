@@ -1,9 +1,18 @@
 use eframe::egui;
-use egui::{Color32, CornerRadius, Pos2, Rect, Stroke};
+use egui::{pos2, Color32, CornerRadius, Pos2, Rect, Stroke, Vec2};
 
 use super::geom::Stroke as Cable;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, Palette, TypeRole};
+use crate::ui::theme::{font, palette, with_alpha, Palette, TypeRole};
+
+/// The rails on the board's floor.
+const RAIL_FIRST: f32 = 22.0;
+const RAIL_STEP: f32 = 23.0;
+
+/// One point, snapped so a hairline does not straddle two rows.
+fn hairline(painter: &egui::Painter, rect: Rect, y: f32, colour: Color32) {
+    painter.hline(rect.x_range(), y.round() + 0.5, Stroke::new(1.0, colour));
+}
 
 pub(super) fn card(ui: &egui::Ui, rect: Rect, fill: Color32, line: Color32, radius: u8) {
     let radius = CornerRadius::same(radius);
@@ -42,6 +51,80 @@ pub(super) fn terminal(ui: &egui::Ui, at: Pos2, height: f32, ring: Color32, fill
     );
 }
 
+/// The recessed floor under a row's header, with the mock's rails.
+pub(super) fn tier(ui: &egui::Ui, rect: Rect, colours: &Palette, radius: CornerRadius) {
+    if !rect.is_positive() {
+        return;
+    }
+    let painter = ui.painter();
+    painter.rect_filled(rect, radius, colours.well);
+    hairline(painter, rect, rect.top(), colours.line);
+    let mut y = rect.top() + RAIL_FIRST;
+    while y < rect.bottom() - 0.5 {
+        hairline(painter, rect, y, with_alpha(colours.text3, 18));
+        y += RAIL_STEP;
+    }
+}
+
+/// The band the middle of a two-tier row drops into: one step darker than
+/// the floor, with a shadow under its top edge so the floor reads above it.
+pub(super) fn lower_tier(ui: &egui::Ui, rect: Rect, colours: &Palette, radius: CornerRadius) {
+    if !rect.is_positive() {
+        return;
+    }
+    let painter = ui.painter();
+    painter.rect_filled(rect, radius, colours.floor_low);
+    let shade = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 8.0));
+    let dark = Color32::from_black_alpha(110);
+    let clear = colours.floor_low.gamma_multiply(0.0);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(shade.left_top(), dark);
+    mesh.colored_vertex(shade.right_top(), dark);
+    mesh.colored_vertex(shade.left_bottom(), clear);
+    mesh.colored_vertex(shade.right_bottom(), clear);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 3, 2);
+    painter.add(egui::Shape::mesh(mesh));
+    hairline(painter, rect, rect.top(), colours.line);
+}
+
+/// The middle well's band.  Its sides are the row's own border, because the
+/// well spans the whole row and the cables enter at its edge.
+pub(super) fn well_band(ui: &egui::Ui, rect: Rect, colours: &Palette) {
+    if !rect.is_positive() {
+        return;
+    }
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::ZERO, with_alpha(colours.slot, 45));
+    hairline(painter, rect, rect.top(), colours.line2);
+    hairline(painter, rect, rect.bottom() + 2.0, colours.line2);
+}
+
+/// The mock's hard bottom edge and soft drop shadow, so a pedal sits on the
+/// floor instead of being printed on it.
+pub(super) fn pedal_shadow(
+    painter: &egui::Painter,
+    rect: Rect,
+    colours: &Palette,
+    radius: CornerRadius,
+) {
+    let shadow = egui::epaint::Shadow {
+        offset: [0, 5],
+        blur: 12,
+        spread: 0,
+        color: Color32::from_black_alpha(70),
+    };
+    painter.add(shadow.as_shape(rect, radius));
+    painter.rect_filled(
+        Rect::from_min_max(
+            pos2(rect.left(), rect.top() + 2.0),
+            rect.max + Vec2::new(0.0, 2.0),
+        ),
+        radius,
+        colours.shadow,
+    );
+}
+
 pub(super) fn group_tag(ui: &egui::Ui, at: Pos2, text: &str) {
     let colours = palette(ui.ctx());
     ui.painter().text(
@@ -49,7 +132,8 @@ pub(super) fn group_tag(ui: &egui::Ui, at: Pos2, text: &str) {
         egui::Align2::LEFT_BOTTOM,
         text,
         font(Face::Sans, TypeRole::GridHeader),
-        colours.text3,
+        // The tags sit on the well floor, where text3 does not reach 4.5:1.
+        colours.text2,
     );
 }
 

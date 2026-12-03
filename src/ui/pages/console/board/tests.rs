@@ -486,6 +486,7 @@ fn alt_arrows_move_a_focused_pedal() {
 fn effect_snap() -> super::pedal::StageSnap {
     super::pedal::StageSnap {
         stage: ChainStage::Effect(0),
+        colour: 0,
         name: "Room".to_owned(),
         title: "Room".to_owned(),
         readout: "0.0 ms".to_owned(),

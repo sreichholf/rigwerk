@@ -378,6 +378,12 @@ is not saved.
 
 - A card with 4 pt corners, a 3 pt cap in the path colour along its top
   edge, and a 40 pt header.  Rows are 16 pt apart.
+- The content under the header is the floor: `well`, a `line` hairline
+  under the header, and a rail every 23 pt (`text3` at 7 %).  On a row whose
+  middle drops into a well, the lower tier is `floor_low`, starts 8 pt above
+  the well with a `line` top edge and an 8 pt inset shadow.  The well's band
+  is `slot` at 18 %, with a `line2` hairline at the pedals' top and another
+  2 pt below their bottom.
 - Header, left to right: the collapse chevron, the name and its menu (the
   mixer strip's actions), *Source*, *Bypass all*, the chain latency
   (`1.3 ms`, hover *The chain's latency*), the DSP load, a meter, the level
@@ -401,13 +407,17 @@ is not saved.
 - A collapsed row is the header alone, in the `slot` fill, with the chevron
   pointing right.
 - The group names *Amp* and *Effects* sit above their runs, in the padding
-  over the cable, on a one-tier row only.
+  over the cable, in `text2`, on a one-tier row only.
 
 **Pedals**
 
-- 96 × 148 pt, 8 pt corners, `slot` fill and a 1 pt `line2` border.  Off: a
-  dashed border and `bg` fill.  A jack on each side at the vertical centre;
-  every cable ends on that point.
+- 96 × 148 pt, `slot` fill and a 1 pt `line2` border over a soft drop
+  shadow with a 2 pt `shadow` bottom edge, on 8 pt corners.  Off: square
+  corners, `bg` fill, and a dashed border 2 pt inside the edge.  A jack on
+  each side at the vertical centre; every cable ends on that point.
+- A 4 pt tab in the path colour, inset 8 pt, with its bottom corners
+  rounded, sits at the top edge: full while the stage is on, 35 % while it
+  is bypassed or paused, `line2` while it is off.
 - The top line: the LED on the left, a word on the right — *On*, *Bypass*,
   *Off* or *!*.  The LED is filled with the accent when on, an amber ring
   when bypassed, a `led_off` ring when off, and a red ring with the nameplate
@@ -417,9 +427,12 @@ is not saved.
   *Double*'s delay, *Pitch*'s mark (`−2 st`, *Bypass*, *Off*), `EQ` for the
   two EQs, *Gate*'s threshold, a NAM stage's load or *Off*, an effect's
   latency, *Cab*'s name or *Off*.  No knob.
-- The footswitch, a 26 pt circle at the bottom centre, switches the stage on
-  or off; on an effect that is its bypass.  *Pitch* has the three-way *On* /
-  *Bypass* / *Off* instead.
+- The footswitch, a 38 pt circle at the bottom centre, switches the stage on
+  or off; on an effect that is its bypass.  It has a 2 pt `line2` border, a
+  4 pt `slot` ring, and a radial face (`line2` → `strip` in dark, `sheet` →
+  `line2` in light) lit from 40 % / 35 % over a soft `shadow` drop.
+  Hovering adds an accent halo; pressing sinks it 1.5 pt.  *Pitch* has the
+  three-way *On* / *Bypass* / *Off* instead.
 - Selected: the accent outline, as on a selected chain row.
 - *+ Add effect* is the dashed pedal at the end of the middle.  A click opens
   the browser at the end of the chain; at 32 effects it is disabled with *32
@@ -955,10 +968,12 @@ values; widgets read the active one, never a literal colour.
 | `bar` | `#0d0d0c` | `#f4f2ed` | title bar, status bar |
 | `strip` | `#1a1918` | `#fbfaf7` | strips, setup panels |
 | `slot` | `#222120` | `#efede8` | chain rows, buttons |
-| `well` | `#0f0f0e` | `#e4e1da` | meter tracks, scope; never text |
+| `well` | `#0f0f0e` | `#e4e1da` | meter tracks, scope; the floor's group labels use `text2` |
+| `floor_low` | `#0b0b0a` | `#dedad2` | the board's lower tier; never text |
 | `sheet` | `#1c1b19` | `#fdfcfa` | sheets, drawers |
 | `line` | `#2a2825` | `#dcd8cf` | separators |
 | `line2` | `#3a3733` | `#c9c4b9` | control borders |
+| `shadow` | `#0d0d0c` | `#c9c4b9` | hard edge and drop under a raised control |
 | `text` | `#ebe7df` | `#1d1c1a` | primary text |
 | `text2` | `#b0aa9f` | `#55514a` | secondary text |
 | `text3` | `#948e83` | `#6b665d` | labels, hints |
