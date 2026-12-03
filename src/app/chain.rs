@@ -1,7 +1,8 @@
 //! The double and then the pitch shifter come first, except on a return,
 //! which runs neither.
-//! The gate and each NAM block sit before or after the effects as their
-//! slot says.  The cabinet always sits after the effects and the NAM blocks.
+//! The compressor, the gate and each NAM block sit where their slot says;
+//! at the output the compressor comes before the gate.  The cabinet always
+//! sits after the effects and the NAM blocks.
 
 use rigwerk_audio::{EqSlot, NamPosition, NamStack, StagePlacement};
 
@@ -10,6 +11,7 @@ use rigwerk_audio::{EqSlot, NamPosition, NamStack, StagePlacement};
 pub(crate) enum ChainStage {
     Double,
     Pitch,
+    Comp,
     PreEq,
     Gate,
     Nam(usize),
@@ -21,13 +23,18 @@ pub(crate) enum ChainStage {
 pub(crate) fn chain_stages(
     effects: usize,
     gate: StagePlacement,
+    compressor: StagePlacement,
     nam: &NamStack,
     is_return: bool,
 ) -> Vec<ChainStage> {
-    let mut stages = Vec::with_capacity(effects + nam.count() + 7);
+    let mut stages = Vec::with_capacity(effects + nam.count() + 8);
     if !is_return {
         stages.push(ChainStage::Double);
         stages.push(ChainStage::Pitch);
+    }
+    // A return's input is its send sum, so it still gets the compressor.
+    if compressor == StagePlacement::Input {
+        stages.push(ChainStage::Comp);
     }
     stages.push(ChainStage::PreEq);
     if gate == StagePlacement::BeforeEffects {
@@ -45,8 +52,14 @@ pub(crate) fn chain_stages(
     let pre = if nam.is_empty() { vec![0] } else { pre };
     stages.extend(pre.into_iter().map(ChainStage::Nam));
     stages.extend((0..effects).map(ChainStage::Effect));
+    if compressor == StagePlacement::AfterEffects {
+        stages.push(ChainStage::Comp);
+    }
     stages.extend(post.into_iter().map(ChainStage::Nam));
     stages.push(ChainStage::Cab);
+    if compressor == StagePlacement::Output {
+        stages.push(ChainStage::Comp);
+    }
     if gate == StagePlacement::Output {
         stages.push(ChainStage::Gate);
     }
@@ -58,11 +71,12 @@ pub(crate) fn neighbour_stage(
     current: ChainStage,
     effects: usize,
     gate: StagePlacement,
+    compressor: StagePlacement,
     nam: &NamStack,
     is_return: bool,
     forward: bool,
 ) -> Option<ChainStage> {
-    let stages = chain_stages(effects, gate, nam, is_return);
+    let stages = chain_stages(effects, gate, compressor, nam, is_return);
     let at = stages.iter().position(|stage| *stage == current)?;
     if forward {
         stages.get(at + 1).copied()
@@ -76,6 +90,7 @@ pub(crate) fn neighbour_stage(
 pub(crate) enum ChainSelection {
     Double,
     Pitch,
+    Comp,
     PreEq,
     /// The effect group header, not one plugin.
     Plugins,
@@ -142,6 +157,7 @@ impl ChainSelection {
         match stage {
             ChainStage::Double => Self::Double,
             ChainStage::Pitch => Self::Pitch,
+            ChainStage::Comp => Self::Comp,
             ChainStage::PreEq => Self::PreEq,
             ChainStage::Gate => Self::Gate,
             ChainStage::Nam(index) => Self::Nam(index),
@@ -167,6 +183,7 @@ impl crate::app::RigWerkApp {
         match stage {
             ChainStage::Double => path.mix.double.enabled,
             ChainStage::Pitch => path.mix.pitch.enabled,
+            ChainStage::Comp => path.mix.compressor.enabled,
             ChainStage::PreEq => path.mix.eqs[0].enabled,
             ChainStage::PostEq => path.mix.eqs[1].enabled,
             ChainStage::Gate => path.mix.gate.enabled,
@@ -222,6 +239,7 @@ impl crate::app::RigWerkApp {
         match stage {
             ChainStage::Double => path.mix.double.enabled = on,
             ChainStage::Pitch => path.mix.pitch.enabled = on,
+            ChainStage::Comp => path.mix.compressor.enabled = on,
             ChainStage::PreEq => path.mix.eqs[0].enabled = on,
             ChainStage::PostEq => path.mix.eqs[1].enabled = on,
             ChainStage::Gate => path.mix.gate.enabled = on,

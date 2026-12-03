@@ -8,6 +8,7 @@ fn loud_compressor() -> Compressor {
     compressor.update(
         CompressorSettings {
             enabled: true,
+            slot: crate::placement::StagePlacement::Input,
             threshold_db: -20.0,
             ratio: 4.0,
             attack_ms: 10.0,
@@ -369,6 +370,28 @@ pub fn a_rate_change_keeps_the_reduction() {
         RATE * 2,
     );
     assert_eq!(compressor.reduction_db(), held);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_placement_outside_the_set_clamps_to_the_input() {
+    use crate::placement::StagePlacement;
+    let defaults = CompressorSettings::default();
+    assert_eq!(defaults.slot, StagePlacement::Input);
+    for (slot, expected) in [
+        (StagePlacement::Input, StagePlacement::Input),
+        (StagePlacement::AfterEffects, StagePlacement::AfterEffects),
+        (StagePlacement::Output, StagePlacement::Output),
+        (StagePlacement::BeforeEffects, StagePlacement::Input),
+    ] {
+        let settings = CompressorSettings {
+            enabled: true,
+            slot,
+            ..defaults
+        }
+        .sanitized();
+        assert_eq!(settings.slot, expected, "{slot:?}");
+        assert!(settings.enabled, "on/off is kept");
+    }
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]

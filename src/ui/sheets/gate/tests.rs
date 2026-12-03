@@ -2,10 +2,10 @@ use eframe::egui;
 use egui::accesskit::Toggled;
 use egui::{pos2, Event, Modifiers, Pos2};
 
-use super::{reduction_fraction, slot_hint, GateUnit, GATE_CONTROLS};
+use super::{gate_position_hint, GATE_CONTROLS};
 use crate::app::chain::{chain_stages, ChainStage};
 use crate::app::{blank_app, RigWerkApp};
-use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
+use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input, StageUnit};
 use rigwerk_audio::{EngineState, GateKey, GateSettings, StagePlacement};
 
 fn gate(app: &RigWerkApp) -> GateSettings {
@@ -66,9 +66,14 @@ fn every_control_has_a_name() {
     for control in &GATE_CONTROLS {
         let _ = node_named(&tree, control.name);
     }
-    for name in ["Reset", "Before effects", "After effects", "Reduction"] {
+    for name in ["Reset", "Stage position", "Reduction"] {
         let _ = node_named(&tree, name);
     }
+    assert_eq!(
+        node_named(&tree, "Stage position").value(),
+        Some("After effects"),
+        "the current position is the value"
+    );
     assert_eq!(
         node_named(&tree, "Threshold").value(),
         Some("−48.0 dB"),
@@ -96,7 +101,7 @@ fn clicking_a_track_sets_its_value_through_the_path() {
     let tree = frame(&ctx, &mut app, Vec::new());
     assert_eq!(
         node_named(&tree, "Threshold").value(),
-        Some(GateUnit::Db.format(after.threshold_db).as_str())
+        Some(StageUnit::Db.format(after.threshold_db).as_str())
     );
 }
 
@@ -107,25 +112,31 @@ fn the_position_moves_the_gate_and_its_chain_row() {
     let ctx = sheet_context();
     let tree = frame(&ctx, &mut app, Vec::new());
     assert_eq!(
-        node_named(&tree, "After effects").toggled(),
-        Some(Toggled::True)
+        node_named(&tree, "Stage position").value(),
+        Some("After effects")
     );
+    click(&ctx, &mut app, centre(&tree, "Stage position"));
+    let tree = frame(&ctx, &mut app, Vec::new());
     click(&ctx, &mut app, centre(&tree, "Before effects"));
 
     assert_eq!(gate(&app).slot, StagePlacement::BeforeEffects);
+    let path = app.paths[0].as_ref().unwrap();
+    let stages = chain_stages(
+        1,
+        gate(&app).slot,
+        path.mix.compressor.slot,
+        &path.nam_stack(),
+        false,
+    );
     assert_eq!(
-        chain_stages(
-            1,
-            gate(&app).slot,
-            &app.paths[0].as_ref().unwrap().nam_stack(),
-            false
-        )[3],
-        ChainStage::Gate
+        stages.iter().position(|stage| *stage == ChainStage::Gate),
+        Some(4),
+        "the gate follows Pre EQ"
     );
     let tree = frame(&ctx, &mut app, Vec::new());
     assert_eq!(
-        node_named(&tree, "Before effects").toggled(),
-        Some(Toggled::True)
+        node_named(&tree, "Stage position").value(),
+        Some("Before effects")
     );
 }
 
@@ -226,32 +237,9 @@ fn a_missing_path_draws_nothing() {
 }
 
 #[test]
-fn the_meter_fills_against_the_range() {
-    assert_eq!(reduction_fraction(0.0, -60.0), 0.0);
-    assert_eq!(reduction_fraction(30.0, -60.0), 0.5);
-    assert_eq!(reduction_fraction(90.0, -60.0), 1.0);
-    assert_eq!(reduction_fraction(f32::NAN, -60.0), 0.0);
-    assert_eq!(
-        reduction_fraction(0.5, 0.0),
-        0.5,
-        "a 0 dB range cannot divide by zero"
-    );
-}
-
-#[test]
-fn values_read_like_the_rest_of_the_ui() {
-    assert_eq!(GateUnit::Db.format(-48.0), "−48.0 dB");
-    assert_eq!(GateUnit::Db.format(-6.0), "−6.0 dB");
-    assert_eq!(GateUnit::Db.format(6.0), "+6.0 dB");
-    assert_eq!(GateUnit::Db.format(-0.01), "0.0 dB");
-    assert_eq!(GateUnit::Ms.format(1.2), "1.2 ms");
-    assert_eq!(GateUnit::Ms.format(120.0), "120 ms");
-}
-
-#[test]
 fn hover_texts_keep_the_cards_explanations() {
-    assert!(slot_hint(StagePlacement::BeforeEffects).starts_with("Before effects"));
-    assert!(slot_hint(StagePlacement::Output).starts_with("After effects"));
+    assert!(gate_position_hint(StagePlacement::BeforeEffects).contains("single-coil"));
+    assert!(gate_position_hint(StagePlacement::Output).contains("idle roar"));
     let hints: Vec<&str> = GATE_CONTROLS.iter().map(|control| control.hint).collect();
     assert!(hints[0].starts_with("Open threshold"));
     assert!(hints[2].contains("Stops chatter"));

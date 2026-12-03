@@ -278,6 +278,9 @@ fn two_nam_blocks_at_the_design_size_leave_the_latency_slot() {
     add_effect(&mut app);
     app.add_nam_block(0).expect("first block");
     app.add_nam_block(0).expect("second block");
+    // The compressor's off row is one more; hide the off stages as a player
+    // with this many blocks would.
+    app.toggle_hide_disabled();
     let tree = console_at(&mut app, eframe::egui::vec2(1440.0, 900.0));
     let (_, post_bottom) = y_of(&tree, "Post EQ");
     let (fader_top, _) = y_of(&tree, "Main level");

@@ -28,6 +28,9 @@ pub(crate) enum Sheet {
     Gate {
         path: usize,
     },
+    Compressor {
+        path: usize,
+    },
     /// The NAM block at `index` of the path's stack; the add view when the
     /// stack has no such block.
     Nam {
@@ -61,6 +64,7 @@ impl Sheet {
         match stage {
             ChainStage::Double => Self::Double { path },
             ChainStage::Pitch => Self::Pitch { path },
+            ChainStage::Comp => Self::Compressor { path },
             ChainStage::PreEq => Self::Eq { path, post: false },
             ChainStage::Gate => Self::Gate { path },
             ChainStage::Nam(index) => Self::Nam { path, index },
@@ -78,6 +82,7 @@ impl Sheet {
             Self::Eq { path, post: false } => Some((path, ChainStage::PreEq)),
             Self::Eq { path, post: true } => Some((path, ChainStage::PostEq)),
             Self::Gate { path } => Some((path, ChainStage::Gate)),
+            Self::Compressor { path } => Some((path, ChainStage::Comp)),
             Self::Nam { path, index } => Some((path, ChainStage::Nam(index))),
             Self::Cab { path } => Some((path, ChainStage::Cab)),
             Self::Effect { path, index } => Some((path, ChainStage::Effect(index))),
@@ -102,6 +107,7 @@ impl Sheet {
             "pitch" => Self::Pitch { path },
             "eq" => Self::Eq { path, post: false },
             "gate" => Self::Gate { path },
+            "comp" => Self::Compressor { path },
             "nam" | "amp" => Self::Nam { path, index: 0 },
             "cab" => Self::Cab { path },
             "effect" => Self::Effect { path, index: 0 },
@@ -341,6 +347,7 @@ impl RigWerkApp {
             stage,
             effects,
             path.mix.gate.slot,
+            path.mix.compressor.slot,
             &path.nam_stack(),
             path.mix.is_return(),
             forward,

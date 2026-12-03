@@ -42,12 +42,7 @@ The input is fixed at two channels (`input_channels: [bool; 2]`).
 - A second input device on its own clock, drift-corrected into the
   mixer, the mirror of what extra outputs do.
 
-A mic path then wants a compressor and a de-esser.
-
-## A built-in compressor
-
-Bass, clean paths and a compressor pedal before the amp.  It is the stage
-the plugin-free rig (EQ, gate, NAM, cab) is still missing.
+A mic path then wants a de-esser.
 
 ## Practice tools
 

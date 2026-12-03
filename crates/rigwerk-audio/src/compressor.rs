@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::dynamics::{db_to_amp, finite_or, pole_coeff};
 use crate::mixer::ramp::{Ramp, CONTROL_RAMP_SECONDS};
+use crate::placement::StagePlacement;
 
 /// Clamps for the UI and [`CompressorSettings::sanitized`].
 pub const MIN_THRESHOLD_DB: f32 = -60.0;
@@ -28,6 +29,9 @@ pub const MAX_MAKEUP_DB: f32 = 24.0;
 #[serde(default)]
 pub struct CompressorSettings {
     pub enabled: bool,
+    /// Allowed placements: [`StagePlacement::Input`],
+    /// [`StagePlacement::AfterEffects`] and [`StagePlacement::Output`].
+    pub slot: StagePlacement,
     pub threshold_db: f32,
     /// Input-to-output slope above the threshold.
     pub ratio: f32,
@@ -42,6 +46,7 @@ impl Default for CompressorSettings {
     fn default() -> Self {
         Self {
             enabled: false,
+            slot: StagePlacement::Input,
             threshold_db: -20.0,
             ratio: 4.0,
             attack_ms: 10.0,
@@ -57,6 +62,12 @@ impl CompressorSettings {
         let defaults = Self::default();
         Self {
             enabled: self.enabled,
+            slot: match self.slot {
+                StagePlacement::Input | StagePlacement::AfterEffects | StagePlacement::Output => {
+                    self.slot
+                }
+                StagePlacement::BeforeEffects => StagePlacement::Input,
+            },
             threshold_db: finite_or(self.threshold_db, defaults.threshold_db)
                 .clamp(MIN_THRESHOLD_DB, MAX_THRESHOLD_DB),
             ratio: finite_or(self.ratio, defaults.ratio).clamp(MIN_RATIO, MAX_RATIO),

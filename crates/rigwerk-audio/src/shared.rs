@@ -1392,6 +1392,9 @@ impl Shared {
             out_l: f32::from_bits(self.out_l.load(Ordering::Relaxed)),
             out_r: f32::from_bits(self.out_r.load(Ordering::Relaxed)),
             gate_reduction_db: std::array::from_fn(|slot| self.paths[slot].gate_reduction_db()),
+            compressor_reduction_db: std::array::from_fn(|slot| {
+                self.paths[slot].compressor_reduction_db()
+            }),
             out_channels: self.clock_output.meters(),
             out_reduction_db: self.clock_output.reduction_db(),
             out_loudness: self.clock_output.loudness(),

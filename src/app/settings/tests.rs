@@ -5,8 +5,8 @@ use crate::app::appearance::ThemeChoice;
 use crate::app::latency::{LoopbackKind, MeasuredLatency};
 use crate::app::Page;
 use rigwerk_audio::{
-    ChannelMap, EqSettings, GateKey, GateSettings, LegacyNamSettings, MixSide, NamPosition,
-    OutputDeviceSettings, PluginFormat, PluginPref, StagePlacement, UnusedChannels,
+    ChannelMap, CompressorSettings, EqSettings, GateKey, GateSettings, LegacyNamSettings, MixSide,
+    NamPosition, OutputDeviceSettings, PluginFormat, PluginPref, StagePlacement, UnusedChannels,
     WasapiOutputMode, MAX_EXTRA_OUTPUTS, MAX_NAM_BLOCKS, MAX_OUTPUT_CHANNELS, MAX_PATHS,
     VIRTUAL_OUTPUT_ID, VIRTUAL_OUTPUT_NAME,
 };
@@ -311,6 +311,54 @@ fn gate_round_trips_in_preferences_and_sessions() {
     assert_eq!(back.paths[0].gate, gate);
     assert_eq!(back.sessions[0].paths[0].gate, gate);
     assert_eq!(back.sessions[0].paths[0].eq_post, EqSettings::default());
+}
+
+#[test]
+fn compressor_round_trips_in_paths() {
+    let compressor = CompressorSettings {
+        enabled: true,
+        slot: StagePlacement::AfterEffects,
+        threshold_db: -28.5,
+        ratio: 6.0,
+        attack_ms: 4.0,
+        release_ms: 350.0,
+        knee_db: 9.0,
+        makeup_db: 3.5,
+    };
+    let pref = PathPref {
+        compressor,
+        ..PathPref::default()
+    };
+    let saved = ron::to_string(&pref).expect("saved");
+    assert!(saved.contains("compressor:"), "{saved}");
+    let back: PathPref = ron::from_str(&saved).expect("loaded");
+    assert_eq!(back.compressor, compressor);
+    assert_eq!(back.mix().compressor, compressor);
+    // A default compressor is not written.
+    let saved = ron::to_string(&PathPref::default()).expect("saved");
+    assert!(!saved.contains("compressor:"), "{saved}");
+}
+
+#[test]
+fn compressor_missing_from_old_saves_loads_off_at_the_input() {
+    let pref: PathPref = ron::from_str(r#"(name:"Main",level_db:-3.0)"#).expect("old path");
+    assert_eq!(pref.compressor, CompressorSettings::default());
+    assert_eq!(pref.compressor.slot, StagePlacement::Input);
+    assert!(!pref.compressor.enabled);
+    assert!(pref.compressor.is_unset());
+}
+
+#[test]
+fn an_illegal_compressor_placement_clamps_on_load() {
+    let raw = r#"(paths:[(compressor:(
+        enabled:true,slot:before_effects,ratio:99.0,release_ms:20.0
+    ))])"#;
+    let loaded = load_preferences(Some(raw), BACKUP);
+    let compressor = loaded.preferences.expect("readable").paths[0].compressor;
+    assert!(compressor.enabled);
+    assert_eq!(compressor.slot, StagePlacement::Input);
+    assert_eq!(compressor.ratio, rigwerk_audio::COMP_MAX_RATIO);
+    assert_eq!(compressor.release_ms, 50.0);
 }
 
 #[test]
@@ -2348,6 +2396,7 @@ fn golden_path(name: &str) -> PathPref {
             release_ms: 150.0,
             hold_ms: 20.0,
         },
+        compressor: rigwerk_audio::CompressorSettings::default(),
         plugins: vec![
             PluginPref {
                 path: "/usr/lib/vst3/Amp.vst3".to_owned(),

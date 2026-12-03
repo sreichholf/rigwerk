@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use super::super::cab::CabStage;
+use super::super::compressor::Compressor;
 use super::super::delay::{
     Declick, DelayLine, DelayTap, MonoDelayLine, DECLICK_SECONDS, TAP_FADE_SECONDS,
 };
@@ -35,6 +36,8 @@ pub struct PathProcessor {
     eq_version: [u64; 2],
     gate: NoiseGate,
     gate_version: u64,
+    compressor: Compressor,
+    compressor_version: u64,
     /// Input peak after routing and the double, before the shifter: the
     /// gate key.
     /// Fed whether the gate is on, so turning it on mid-note is not a
@@ -199,6 +202,8 @@ impl PathProcessor {
             eq_version: [0; 2],
             gate: NoiseGate::new(rate),
             gate_version: 0,
+            compressor: Compressor::new(rate),
+            compressor_version: 0,
             key_line: MonoDelayLine::new(0),
             pre_key_tap: DelayTap::default(),
             post_key_tap: DelayTap::default(),
@@ -234,6 +239,7 @@ impl PathProcessor {
     fn restart(&mut self, rate: u32, generation: u64) {
         self.eq = [Equalizer::new(rate), Equalizer::new(rate)];
         self.gate = NoiseGate::new(rate);
+        self.compressor = Compressor::new(rate);
         self.key_line.reset();
         self.key_taps_adopted = false;
         self.double.restart();
@@ -302,6 +308,7 @@ impl PathProcessor {
     pub(super) fn invalidate_settings(&mut self) {
         self.eq_version = [0; 2];
         self.gate_version = 0;
+        self.compressor_version = 0;
         self.double_version = 0;
         self.double_applied = None;
         self.pitch_version = 0;
@@ -366,6 +373,7 @@ impl PathProcessor {
         self.chain_step = 1.0 / (CHAIN_RESUME_SECONDS * rate as f32).max(1.0);
         self.follow_eq(controls, rate);
         self.follow_gate(controls, rate);
+        self.follow_compressor(controls, rate);
         let match_generation = controls.match_measure_generation();
         self.match_meter.configure(rate, 2);
         if match_generation != self.match_generation {
@@ -408,6 +416,12 @@ impl PathProcessor {
                 && self.gate.settings().slot == StagePlacement::BeforeEffects,
             gate_post: self.gate.active() && self.gate.settings().slot == StagePlacement::Output,
             gate_keyed: self.gate.settings().key == GateKey::Input,
+            comp_input: self.compressor.running()
+                && self.compressor.settings().slot == StagePlacement::Input,
+            comp_after_effects: self.compressor.running()
+                && self.compressor.settings().slot == StagePlacement::AfterEffects,
+            comp_output: self.compressor.running()
+                && self.compressor.settings().slot == StagePlacement::Output,
         };
         restarted
     }
@@ -474,6 +488,17 @@ impl PathProcessor {
         if let Some(settings) = controls.try_gate() {
             self.gate.update(settings, rate);
             self.gate_version = version;
+        }
+    }
+
+    fn follow_compressor(&mut self, controls: &PathControls, rate: u32) {
+        let version = controls.compressor_version();
+        if version == self.compressor_version {
+            return;
+        }
+        if let Some(settings) = controls.try_compressor() {
+            self.compressor.update(settings, rate);
+            self.compressor_version = version;
         }
     }
 
@@ -570,9 +595,12 @@ impl PathProcessor {
         } else {
             self.pre_key_tap.snap(self.pitch_latency);
         }
-        if self.plan.pre_eq || self.plan.gate_pre {
+        if self.plan.pre_eq || self.plan.gate_pre || self.plan.comp_input {
             for index in 0..frames {
                 let mut out = self.block[index];
+                if self.plan.comp_input {
+                    (out[0], out[1]) = self.compressor.process(out[0], out[1]);
+                }
                 if self.plan.pre_eq {
                     (out[0], out[1]) = self.eq[EqSlot::Pre.index()].process(out[0], out[1]);
                 }
@@ -699,6 +727,11 @@ impl PathProcessor {
     /// A keyed POST gate reads the key a chain latency back, including
     /// the shifter.  [`Self::run_front`] already filled the key line.
     pub(super) fn finish_block(&mut self, controls: &PathControls, frames: usize) {
+        if self.plan.comp_after_effects {
+            for out in &mut self.block[..frames] {
+                (out[0], out[1]) = self.compressor.process(out[0], out[1]);
+            }
+        }
         self.nam.process(&mut self.block, frames, NamPosition::Post);
         self.cab.process_block(&mut self.block, frames);
         if self.plan.gate_post && self.plan.gate_keyed {
@@ -709,6 +742,9 @@ impl PathProcessor {
         let mut peak_l = 0.0f32;
         let mut peak_r = 0.0f32;
         for (index, out) in self.block[..frames].iter_mut().enumerate() {
+            if self.plan.comp_output {
+                (out[0], out[1]) = self.compressor.process(out[0], out[1]);
+            }
             if self.plan.gate_post {
                 (out[0], out[1]) = if self.plan.gate_keyed {
                     let key = self
@@ -734,6 +770,7 @@ impl PathProcessor {
         }
         controls.store_meters(peak_l, peak_r);
         controls.store_gate_reduction(self.gate.take_reduction_db());
+        controls.store_compressor_reduction(self.compressor.take_reduction_db());
     }
 }
 
@@ -746,4 +783,7 @@ struct BlockPlan {
     gate_post: bool,
     /// The gate listens to the path's dry input.
     gate_keyed: bool,
+    comp_input: bool,
+    comp_after_effects: bool,
+    comp_output: bool,
 }

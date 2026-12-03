@@ -1,4 +1,4 @@
-use super::{chain_fit, offset_to_show, rows_below, ChainFit, ROW_PITCH};
+use super::{chain_fit, offset_to_show, rows_above, rows_below, rows_tail, ChainFit, ROW_PITCH};
 
 #[test]
 fn a_row_in_view_keeps_the_scroll_where_it_is() {
@@ -66,4 +66,24 @@ fn no_effects_pin_until_the_tail_itself_overflows() {
         ChainFit::Pinned { effects: 0.0 }
     );
     assert_eq!(chain_fit(100.0, 80.0, 6.0, 179.0, 0), ChainFit::Column);
+}
+
+#[test]
+fn the_compressor_row_is_counted_where_it_sits() {
+    // No compressor input row above the effects, and no output row in the
+    // tail.
+    assert_eq!(rows_above(true, true, false, true, false, 1, false), 4);
+    assert_eq!(rows_tail(1, false, true, true, true), 5);
+    // Input adds one above; Output adds one to the tail.
+    assert_eq!(rows_above(true, true, true, true, false, 1, false), 5);
+    assert_eq!(rows_tail(1, true, true, true, true), 6);
+    // After effects is a row of the effects group: one effect plus the
+    // compressor fills two rows of the scroll.
+    let height = 100.0 + 6.0 + 80.0 + 2.0 * ROW_PITCH;
+    assert_eq!(
+        chain_fit(100.0, 80.0, 6.0, height, 2),
+        ChainFit::Pinned {
+            effects: 2.0 * ROW_PITCH
+        }
+    );
 }

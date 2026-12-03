@@ -158,6 +158,8 @@ pub struct Snapshot {
     pub out_r: f32,
     /// 0 while the gate is open or off, and for a slot no mixer runs.
     pub gate_reduction_db: [f32; MAX_PATHS],
+    /// 0 while the compressor is off, and for a slot no mixer runs.
+    pub compressor_reduction_db: [f32; MAX_PATHS],
     pub out_channels: [f32; MAX_OUTPUT_CHANNELS],
     pub out_reduction_db: f32,
     /// No reading is silence at [`super::SILENCE_LUFS`].

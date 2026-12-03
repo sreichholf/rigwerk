@@ -135,6 +135,7 @@ impl Session {
             eq: self.eq.unwrap_or(current.eq),
             eq_post: self.eq_post.unwrap_or(current.eq_post),
             gate: self.gate.unwrap_or(current.gate),
+            compressor: current.compressor,
             double: current.double,
             pitch: current.pitch,
             nam_blocks: current.nam_blocks.clone(),

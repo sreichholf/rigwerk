@@ -9,7 +9,7 @@ use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
 use crate::ui::theme::{configure_style, palette};
 use crate::ui::widgets::{node_named, run_frame};
-use rigwerk_audio::PluginPref;
+use rigwerk_audio::{PluginPref, StagePlacement};
 
 fn board_frame(app: &mut RigWerkApp) -> eframe::egui::accesskit::TreeUpdate {
     app.chrome.board = true;
@@ -78,6 +78,7 @@ fn the_board_names_every_stage_and_its_toggles() {
         "NAM",
         "Add effect",
         "Cab",
+        "Comp",
         "Gate",
         "Post EQ",
         "Mute Main",
@@ -122,6 +123,8 @@ fn long_chain() -> Vec<ChainStage> {
 fn path(stages: Vec<ChainStage>, width: f32, scroll: f32) -> PathInput {
     PathInput {
         stages,
+        gate: StagePlacement::BeforeEffects,
+        compressor: StagePlacement::Input,
         width,
         collapsed: false,
         feeds: [true, false],

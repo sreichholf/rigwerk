@@ -105,6 +105,7 @@ fn previous_and_next_walk_the_chain_in_signal_order() {
         [
             Sheet::Double { path: 0 },
             Sheet::Pitch { path: 0 },
+            Sheet::Compressor { path: 0 },
             Sheet::Eq {
                 path: 0,
                 post: false
@@ -135,19 +136,13 @@ fn a_return_has_no_double_or_pitch_stage() {
     app.open_sheet(Sheet::Pitch { path: 0 });
     assert_eq!(app.chain_selected, ChainSelection::Pitch);
     assert!(app.step_sheet(true));
-    assert_eq!(
-        app.chrome.sheet,
-        Some(Sheet::Eq {
-            path: 0,
-            post: false
-        })
-    );
+    assert_eq!(app.chrome.sheet, Some(Sheet::Compressor { path: 0 }));
     assert_eq!(app.sheet_neighbour(false), Some(Sheet::Pitch { path: 0 }));
     app.path_mut().mix.feed = PathFeed::Sends;
     assert_eq!(
         app.sheet_neighbour(false),
         None,
-        "a return starts at Pre EQ"
+        "a return starts at the compressor"
     );
     app.open_sheet(Sheet::Pitch { path: 0 });
     app.tidy_sheet();
@@ -207,6 +202,10 @@ fn sheet_keys_name_every_sheet() {
         })
     );
     assert_eq!(Sheet::from_key("Gate", 1), Some(Sheet::Gate { path: 1 }));
+    assert_eq!(
+        Sheet::from_key("comp", 1),
+        Some(Sheet::Compressor { path: 1 })
+    );
     assert_eq!(Sheet::from_key("pitch", 1), Some(Sheet::Pitch { path: 1 }));
     assert_eq!(
         Sheet::from_key("double", 1),

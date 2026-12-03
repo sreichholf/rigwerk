@@ -3,9 +3,9 @@
 
 use super::serde_util::skip_unreadable;
 use rigwerk_audio::{
-    sanitize_send, CabSettings, DoubleSettings, EqSettings, GateSettings, LegacyNamSettings,
-    NamBlockSettings, PathFeed, PathMix, PitchSettings, PluginPref, MAX_NAM_BLOCKS, MAX_PATHS,
-    SEND_OFF_DB,
+    sanitize_send, CabSettings, CompressorSettings, DoubleSettings, EqSettings, GateSettings,
+    LegacyNamSettings, NamBlockSettings, PathFeed, PathMix, PitchSettings, PluginPref,
+    MAX_NAM_BLOCKS, MAX_PATHS, SEND_OFF_DB,
 };
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -20,6 +20,8 @@ pub(crate) struct PathPref {
     pub(crate) eq: EqSettings,
     pub(crate) eq_post: EqSettings,
     pub(crate) gate: GateSettings,
+    #[serde(default, skip_serializing_if = "CompressorSettings::is_unset")]
+    pub(crate) compressor: CompressorSettings,
     #[serde(default, skip_serializing_if = "DoubleSettings::is_unset")]
     pub(crate) double: DoubleSettings,
     #[serde(default, skip_serializing_if = "PitchSettings::is_unset")]
@@ -117,6 +119,7 @@ impl PathPref {
             eq: mix.eqs[0],
             eq_post: mix.eqs[1],
             gate: mix.gate,
+            compressor: mix.compressor,
             double: mix.double,
             pitch: mix.pitch,
             nam_blocks,
@@ -167,6 +170,7 @@ impl PathPref {
             output_enabled: self.output_channels,
             eqs: [self.eq, self.eq_post],
             gate: self.gate,
+            compressor: self.compressor,
             double: self.double,
             pitch: self.pitch,
             cab: self.cab.controls(),
@@ -197,6 +201,7 @@ impl PathPref {
         self.eq = mix.eqs[0];
         self.eq_post = mix.eqs[1];
         self.gate = mix.gate;
+        self.compressor = mix.compressor;
         self.double = mix.double;
         self.pitch = mix.pitch;
         self.cab = CabSettings::from_controls(mix.cab, self.cab.file.clone()).sanitized();

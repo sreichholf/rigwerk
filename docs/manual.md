@@ -25,9 +25,11 @@ the scope; and the input gain. A click on the device opens Setup › Input.
 
 - a source: which input channels feed it, in stereo or summed to mono,
   or *Sends* for an effects return (below);
-- a chain in signal order: Double and Pitch (neither on a return), Pre
-  EQ, the gate (when before), NAM blocks before the effects, the effects,
-  NAM blocks after them, the cab, the gate (when after), Post EQ.  The
+- a chain in signal order: Double and Pitch (neither on a return), the
+  compressor when it sits before the EQ, Pre EQ, the gate (when before),
+  NAM blocks before the effects, the effects, the compressor when it sits
+  after the effects, NAM blocks after them, the cab, the compressor when it
+  sits after the cab, the gate (when after), Post EQ.  The
   *Double* and *Pitch* rows are off by default; the LED, or *Turn on* /
   *Turn off* on a right-click, switches them.  The *Double* row shows its
   delay (`20 ms`) or *Off*; the *Pitch* row the shift, *Bypass* or *Off*;
@@ -202,6 +204,10 @@ and each strip shows a thin meter.
   lined up with the effects' latency.  Keyed on the dry input, a gate
   after a high-gain amp is not held open by the amp's own noise; set its
   threshold for the guitar's level.
+- **Compressor** has threshold, ratio, attack, release, knee and makeup, a
+  reduction meter, and *Before the EQ* / *After effects* / *After the cab*
+  (at the output it sits before the gate).  It is causal and adds no
+  latency, so the first transient can pass at the previous gain.
 - **NAM** edits one block: a Neural Amp Modeler `.nam` capture from the
   models folder, *Before effects* / *After effects*, input and output
   trims, *Auto level*, *Normalize*, and a width dial for slimmable

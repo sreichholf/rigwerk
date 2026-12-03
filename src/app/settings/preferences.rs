@@ -279,6 +279,7 @@ impl Preferences {
             eq: self.eq,
             eq_post: self.eq_post,
             gate: self.gate,
+            compressor: rigwerk_audio::CompressorSettings::default(),
             double: rigwerk_audio::DoubleSettings::default(),
             pitch: rigwerk_audio::PitchSettings::default(),
             nam_blocks: Vec::new(),
