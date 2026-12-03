@@ -199,15 +199,20 @@ and each strip shows a thin meter.
 - **EQ** has five bands (low shelf, three bells, high shelf) with a curve
   and a band table, and a *Flat* button.
 - **Gate** has threshold, range, hysteresis, attack, release and hold, a
-  reduction meter, *Before effects* / *After effects*, and what it
-  listens to: the *Gated signal*, or the *Dry input* before the chain,
+  reduction meter, a position before the effects or after the cab, and
+  what it listens to: the *Gated signal*, or the *Dry input* before the chain,
   lined up with the effects' latency.  Keyed on the dry input, a gate
   after a high-gain amp is not held open by the amp's own noise; set its
   threshold for the guitar's level.
 - **Compressor** has threshold, ratio, attack, release, knee and makeup, a
-  reduction meter, and *Before the EQ* / *After effects* / *After the cab*
-  (at the output it sits before the gate).  It is causal and adds no
+  reduction meter, and a position before the pre EQ, after the effects or
+  after the cab (there it sits before the gate).  It is causal and adds no
   latency, so the first transient can pass at the previous gain.
+- The gate's and the compressor's positions are named by the row next to
+  them on the effects' side: *Before the pre EQ*, *Before NAM*, *After
+  effects*, *After the cab*.  A stage you removed is never named; the
+  label names the next row the path still shows, or *At the input* / *At
+  the output*.
 - **NAM** edits one block: a Neural Amp Modeler `.nam` capture from the
   models folder, *Before effects* / *After effects*, input and output
   trims, *Auto level*, *Normalize*, and a width dial for slimmable

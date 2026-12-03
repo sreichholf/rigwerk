@@ -175,6 +175,20 @@ fn a_sheet_closes_when_what_it_edits_is_gone() {
 }
 
 #[test]
+fn a_hidden_stage_sheet_closes() {
+    use crate::app::chain::ChainStage;
+    let mut app = crate::app::blank_app();
+    app.open_sheet(Sheet::Gate { path: 0 });
+    app.path_mut().shown.gate = false;
+    app.tidy_sheet();
+    assert_eq!(app.chrome.sheet, None, "a hidden stage has no sheet");
+    app.set_path_presence(0, ChainStage::Gate, true);
+    app.open_sheet(Sheet::Gate { path: 0 });
+    app.tidy_sheet();
+    assert!(app.chrome.sheet.is_some(), "showing it opens again");
+}
+
+#[test]
 fn the_sheet_grows_into_the_console_and_stops_at_its_edges() {
     let mut app = crate::app::blank_app();
     assert_eq!(app.sheet_draw_height(1000.0), 400.0, "40 % until a drag");

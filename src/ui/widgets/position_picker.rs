@@ -5,6 +5,7 @@ use eframe::egui;
 use egui::{pos2, Align2, Color32, CornerRadius, Sense, Stroke, StrokeKind, Vec2};
 use rigwerk_audio::StagePlacement;
 
+use crate::app::chain::{ChainStage, PlacementSpot};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{palette_focus, popover, row_info};
@@ -16,10 +17,46 @@ const MENU_W: f32 = 360.0;
 /// One choice in the picker: a slot and what it is for on this stage.
 pub(crate) struct PositionOption {
     pub(crate) placement: StagePlacement,
-    /// The stage's own wording for the slot: the gate reads *After effects*,
-    /// the compressor *After the cab*, for the same gap.
-    pub(crate) label: &'static str,
+    /// From [`position_label`], so equal placements read alike in every
+    /// sheet.
+    pub(crate) label: String,
     pub(crate) hint: &'static str,
+}
+
+/// *Before the pre EQ*, *After the cab*, *At the output*.
+pub(crate) fn position_label(spot: PlacementSpot) -> String {
+    match spot {
+        PlacementSpot::Before(stage) => format!("Before {}", row_name(stage)),
+        PlacementSpot::After(stage) => format!("After {}", row_name(stage)),
+        PlacementSpot::AtInput => "At the input".to_owned(),
+        PlacementSpot::AtOutput => "At the output".to_owned(),
+    }
+}
+
+/// A move's log line, worded like the picker.
+pub(crate) fn moved_log(stage: &str, spot: PlacementSpot) -> String {
+    let label = position_label(spot);
+    let mut chars = label.chars();
+    let first = chars.next().map(|c| c.to_ascii_lowercase());
+    format!(
+        "{stage} now sits {}{}.",
+        first.unwrap_or_default(),
+        chars.as_str()
+    )
+}
+
+fn row_name(stage: ChainStage) -> &'static str {
+    match stage {
+        ChainStage::Double => "Double",
+        ChainStage::Pitch => "Pitch",
+        ChainStage::Comp => "the compressor",
+        ChainStage::PreEq => "the pre EQ",
+        ChainStage::Gate => "the gate",
+        ChainStage::Nam(_) => "NAM",
+        ChainStage::Effect(_) => "effects",
+        ChainStage::Cab => "the cab",
+        ChainStage::PostEq => "the post EQ",
+    }
 }
 
 /// Draws `current` as a full-width button and opens `options` on a click.
@@ -32,7 +69,7 @@ pub(crate) fn position_picker(
     let label = options
         .iter()
         .find(|option| option.placement == *current)
-        .map_or("Position", |option| option.label);
+        .map_or("Position", |option| option.label.as_str());
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), BUTTON_H), Sense::click());
     let fill = if response.hovered() {
@@ -106,7 +143,7 @@ fn option_row(ui: &mut egui::Ui, option: &PositionOption, selected: bool) -> boo
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let response = ui.interact(
         rect,
-        ui.scope_id().with(("position", option.label)),
+        ui.scope_id().with(("position", option.label.as_str())),
         Sense::click(),
     );
     let fill = if selected {
@@ -122,7 +159,7 @@ fn option_row(ui: &mut egui::Ui, option: &PositionOption, selected: bool) -> boo
     ui.painter().text(
         pos2(rect.left() + 10.0, rect.top() + 8.0),
         Align2::LEFT_TOP,
-        option.label,
+        &option.label,
         label_font,
         if selected {
             colours.accent_text
@@ -139,7 +176,7 @@ fn option_row(ui: &mut egui::Ui, option: &PositionOption, selected: bool) -> boo
         &response,
         egui::Role::RadioButton,
         true,
-        option.label,
+        &option.label,
         Some(selected),
         None,
     );

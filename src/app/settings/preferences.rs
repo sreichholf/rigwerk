@@ -284,6 +284,7 @@ impl Preferences {
             pitch: rigwerk_audio::PitchSettings::default(),
             nam_blocks: Vec::new(),
             amp: LegacyNamSettings::default(),
+            shown: Default::default(),
             cab: rigwerk_audio::CabSettings::default(),
             plugins: self.plugins.clone(),
             chain_bypass: false,

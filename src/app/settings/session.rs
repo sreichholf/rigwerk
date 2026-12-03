@@ -4,6 +4,7 @@ use super::preferences::{
     DEFAULT_OUTPUT_GAIN, DEFAULT_SAMPLE_RATE,
 };
 use super::serde_util::{placeholder_unreadable, skip_unreadable};
+use crate::app::presence::StagePresence;
 use rigwerk_audio::{EqSettings, GateSettings, OutputDeviceSettings, PluginPref, WasapiOutputMode};
 
 /// Every field defaults, so a session from another version still loads.
@@ -120,7 +121,8 @@ impl Default for Session {
 }
 
 impl Session {
-    /// An EQ or gate the session never stored comes from `current`.
+    /// An EQ or gate the session never stored comes from `current`.  Every
+    /// built-in stage is shown: nothing could be hidden when it was saved.
     pub(crate) fn migrate_paths(&mut self, current: &PathPref) {
         if !self.paths.is_empty() {
             return;
@@ -140,6 +142,7 @@ impl Session {
             pitch: current.pitch,
             nam_blocks: current.nam_blocks.clone(),
             amp: current.amp.clone(),
+            shown: StagePresence::default(),
             cab: current.cab.clone(),
             plugins: std::mem::take(&mut self.plugins),
             chain_bypass: false,

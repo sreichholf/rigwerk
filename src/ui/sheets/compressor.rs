@@ -3,15 +3,17 @@
 
 use eframe::egui;
 
+use crate::app::chain::placement_spot;
+use crate::app::presence::StagePresence;
 use crate::app::RigWerkApp;
 use crate::ui::widgets::{
-    ratio_label, reduction_meter, stage_body, stage_header, stage_position, PositionOption,
-    StageControl, StageUnit,
+    moved_log, position_label, ratio_label, reduction_meter, stage_body, stage_header,
+    stage_position, PositionOption, StageControl, StageUnit,
 };
 use rigwerk_audio::{
-    CompressorSettings, StagePlacement, COMP_MAX_ATTACK_MS, COMP_MAX_KNEE_DB, COMP_MAX_MAKEUP_DB,
-    COMP_MAX_RATIO, COMP_MAX_RELEASE_MS, COMP_MAX_THRESHOLD_DB, COMP_MIN_ATTACK_MS,
-    COMP_MIN_KNEE_DB, COMP_MIN_MAKEUP_DB, COMP_MIN_RATIO, COMP_MIN_RELEASE_MS,
+    CompressorSettings, NamStack, StagePlacement, COMP_MAX_ATTACK_MS, COMP_MAX_KNEE_DB,
+    COMP_MAX_MAKEUP_DB, COMP_MAX_RATIO, COMP_MAX_RELEASE_MS, COMP_MAX_THRESHOLD_DB,
+    COMP_MIN_ATTACK_MS, COMP_MIN_KNEE_DB, COMP_MIN_MAKEUP_DB, COMP_MIN_RATIO, COMP_MIN_RELEASE_MS,
     COMP_MIN_THRESHOLD_DB,
 };
 
@@ -92,49 +94,35 @@ pub(crate) const COMP_CONTROLS: [StageControl<CompressorSettings>; 6] = [
     },
 ];
 
-/// What each position is for.
+/// What each position is for.  True wherever the gate sits and whichever
+/// stages the path shows.
 pub(crate) fn compressor_position_hint(slot: StagePlacement) -> &'static str {
     match slot {
-        StagePlacement::Input => "Evens the level the EQ, the amp and the effects see.",
-        StagePlacement::AfterEffects => {
-            "Levels what the cab and the gate get, between the effects and the cab."
+        // Sanitized compressor settings never hold the second.
+        StagePlacement::Input | StagePlacement::BeforeEffects => {
+            "Evens the level the rest of the chain sees."
         }
-        // Sanitized compressor settings never hold this.
-        StagePlacement::Output | StagePlacement::BeforeEffects => {
-            "Tames the finished sound, before the gate."
-        }
+        StagePlacement::AfterEffects => "Levels what the effects put out.",
+        StagePlacement::Output => "Tames the finished sound.",
     }
 }
 
-/// *Before the EQ* / *After effects* / *After the cab*.
-pub(crate) fn compressor_positions() -> [PositionOption; 3] {
+/// The picker's options, named by the rows the path shows.
+pub(crate) fn compressor_positions(
+    nam: &NamStack,
+    is_return: bool,
+    shown: &StagePresence,
+) -> [PositionOption; 3] {
     [
-        PositionOption {
-            placement: StagePlacement::Input,
-            label: "Before the EQ",
-            hint: compressor_position_hint(StagePlacement::Input),
-        },
-        PositionOption {
-            placement: StagePlacement::AfterEffects,
-            label: "After effects",
-            hint: compressor_position_hint(StagePlacement::AfterEffects),
-        },
-        PositionOption {
-            placement: StagePlacement::Output,
-            label: "After the cab",
-            hint: compressor_position_hint(StagePlacement::Output),
-        },
+        StagePlacement::Input,
+        StagePlacement::AfterEffects,
+        StagePlacement::Output,
     ]
-}
-
-/// The log line for a move to `slot`.
-fn moved_line(slot: StagePlacement) -> &'static str {
-    match slot {
-        // The picker does not offer the second.
-        StagePlacement::Input | StagePlacement::BeforeEffects => "Compressor moved before the EQ.",
-        StagePlacement::AfterEffects => "Compressor moved after effects.",
-        StagePlacement::Output => "Compressor moved after the cab.",
-    }
+    .map(|placement| PositionOption {
+        placement,
+        label: position_label(placement_spot(placement, nam, is_return, shown)),
+        hint: compressor_position_hint(placement),
+    })
 }
 
 /// `compressor` back to the defaults, keeping on/off.
@@ -151,7 +139,8 @@ impl RigWerkApp {
             return;
         };
         let current = signal.mix.compressor;
-        let positions = compressor_positions();
+        let positions =
+            compressor_positions(&signal.nam_stack(), signal.mix.is_return(), &signal.shown);
         let reduction = if current.enabled {
             self.compressor_reduction_db(path)
         } else {
@@ -179,8 +168,10 @@ impl RigWerkApp {
         });
 
         if compressor != current {
-            let moved =
-                (compressor.slot != current.slot).then(|| moved_line(compressor.slot).to_owned());
+            let moved = (compressor.slot != current.slot)
+                .then(|| self.placement_spot(path, compressor.slot))
+                .flatten()
+                .map(|spot| moved_log("Compressor", spot));
             self.select_path(path);
             self.apply_compressor(current, compressor, reset, moved);
         }

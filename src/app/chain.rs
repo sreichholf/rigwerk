@@ -2,9 +2,12 @@
 //! which runs neither.
 //! The compressor, the gate and each NAM block sit where their slot says;
 //! at the output the compressor comes before the gate.  The cabinet always
-//! sits after the effects and the NAM blocks.
+//! sits after the effects and the NAM blocks.  A stage the path hides has
+//! no row.
 
-use rigwerk_audio::{EqSlot, NamPosition, NamStack, StagePlacement};
+use rigwerk_audio::{EqSlot, NamPosition, NamStack, PathMix, StagePlacement};
+
+use crate::app::presence::StagePresence;
 
 /// One stage of a path's chain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,24 +23,47 @@ pub(crate) enum ChainStage {
     PostEq,
 }
 
+impl ChainStage {
+    /// The built-in stage's name in the log.
+    pub(crate) fn label(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Double => "Double",
+            Self::Pitch => "Pitch",
+            Self::Comp => "Compressor",
+            Self::PreEq => "Pre EQ",
+            Self::Gate => "Gate",
+            Self::Cab => "Cab",
+            Self::PostEq => "Post EQ",
+            Self::Nam(_) | Self::Effect(_) => return None,
+        })
+    }
+}
+
 pub(crate) fn chain_stages(
     effects: usize,
     gate: StagePlacement,
     compressor: StagePlacement,
     nam: &NamStack,
     is_return: bool,
+    shown: &StagePresence,
 ) -> Vec<ChainStage> {
     let mut stages = Vec::with_capacity(effects + nam.count() + 8);
     if !is_return {
-        stages.push(ChainStage::Double);
-        stages.push(ChainStage::Pitch);
+        if shown.double {
+            stages.push(ChainStage::Double);
+        }
+        if shown.pitch {
+            stages.push(ChainStage::Pitch);
+        }
     }
     // A return's input is its send sum, so it still gets the compressor.
-    if compressor == StagePlacement::Input {
+    if compressor == StagePlacement::Input && shown.compressor {
         stages.push(ChainStage::Comp);
     }
-    stages.push(ChainStage::PreEq);
-    if gate == StagePlacement::BeforeEffects {
+    if shown.pre_eq {
+        stages.push(ChainStage::PreEq);
+    }
+    if gate == StagePlacement::BeforeEffects && shown.gate {
         stages.push(ChainStage::Gate);
     }
     // An empty stack still gets one row: the sheet's way in.
@@ -52,37 +78,131 @@ pub(crate) fn chain_stages(
     let pre = if nam.is_empty() { vec![0] } else { pre };
     stages.extend(pre.into_iter().map(ChainStage::Nam));
     stages.extend((0..effects).map(ChainStage::Effect));
-    if compressor == StagePlacement::AfterEffects {
+    if compressor == StagePlacement::AfterEffects && shown.compressor {
         stages.push(ChainStage::Comp);
     }
     stages.extend(post.into_iter().map(ChainStage::Nam));
-    stages.push(ChainStage::Cab);
-    if compressor == StagePlacement::Output {
+    if shown.cab {
+        stages.push(ChainStage::Cab);
+    }
+    if compressor == StagePlacement::Output && shown.compressor {
         stages.push(ChainStage::Comp);
     }
-    if gate == StagePlacement::Output {
+    if gate == StagePlacement::Output && shown.gate {
         stages.push(ChainStage::Gate);
     }
-    stages.push(ChainStage::PostEq);
+    if shown.post_eq {
+        stages.push(ChainStage::PostEq);
+    }
     stages
 }
 
 pub(crate) fn neighbour_stage(
     current: ChainStage,
     effects: usize,
-    gate: StagePlacement,
-    compressor: StagePlacement,
+    mix: &PathMix,
     nam: &NamStack,
-    is_return: bool,
+    shown: &StagePresence,
     forward: bool,
 ) -> Option<ChainStage> {
-    let stages = chain_stages(effects, gate, compressor, nam, is_return);
+    let stages = chain_stages(
+        effects,
+        mix.gate.slot,
+        mix.compressor.slot,
+        nam,
+        mix.is_return(),
+        shown,
+    );
     let at = stages.iter().position(|stage| *stage == current)?;
     if forward {
         stages.get(at + 1).copied()
     } else {
         at.checked_sub(1)
             .and_then(|before| stages.get(before).copied())
+    }
+}
+
+/// A placement, named by a row the path shows beside it.  The gate and the
+/// compressor are never that row: they move, and the same placement must
+/// read alike in both sheets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PlacementSpot {
+    Before(ChainStage),
+    After(ChainStage),
+    /// No row shows on the input side.
+    AtInput,
+    /// No row shows on the output side.
+    AtOutput,
+}
+
+const PLACEMENTS: [StagePlacement; 4] = [
+    StagePlacement::Input,
+    StagePlacement::BeforeEffects,
+    StagePlacement::AfterEffects,
+    StagePlacement::Output,
+];
+
+/// The row on the effects' side of `placement`, then the row on its other
+/// side.
+fn placement_sides(
+    placement: StagePlacement,
+    nam: &NamStack,
+    is_return: bool,
+    shown: &StagePresence,
+) -> (PlacementSpot, PlacementSpot) {
+    // The probe is the stage that allows `placement`; the other one is hidden.
+    let probe = if placement == StagePlacement::BeforeEffects {
+        ChainStage::Gate
+    } else {
+        ChainStage::Comp
+    };
+    let shown = StagePresence {
+        gate: probe == ChainStage::Gate,
+        compressor: probe == ChainStage::Comp,
+        ..*shown
+    };
+    // The effects group has a row even when it is empty: one effect is it.
+    let stages = chain_stages(1, placement, placement, nam, is_return, &shown);
+    let Some(at) = stages.iter().position(|stage| *stage == probe) else {
+        return (PlacementSpot::AtInput, PlacementSpot::AtOutput);
+    };
+    let input_side = at.checked_sub(1).map_or(PlacementSpot::AtInput, |before| {
+        PlacementSpot::After(stages[before])
+    });
+    let output_side = stages.get(at + 1).map_or(PlacementSpot::AtOutput, |after| {
+        PlacementSpot::Before(*after)
+    });
+    if stages[at..].contains(&ChainStage::Effect(0)) {
+        (output_side, input_side)
+    } else {
+        (input_side, output_side)
+    }
+}
+
+/// Names the row on the effects' side of `placement`.  When a placement
+/// nearer the effects names the same row (nothing shows between them), this
+/// one names its other side, so no two placements read alike.
+pub(crate) fn placement_spot(
+    placement: StagePlacement,
+    nam: &NamStack,
+    is_return: bool,
+    shown: &StagePresence,
+) -> PlacementSpot {
+    let (near, far) = placement_sides(placement, nam, is_return, shown);
+    let Some(index) = PLACEMENTS.iter().position(|other| *other == placement) else {
+        return near;
+    };
+    let nearer = match near {
+        PlacementSpot::Before(_) => &PLACEMENTS[index + 1..],
+        _ => &PLACEMENTS[..index],
+    };
+    if nearer
+        .iter()
+        .any(|other| placement_sides(*other, nam, is_return, shown).0 == near)
+    {
+        far
+    } else {
+        near
     }
 }
 
@@ -176,6 +296,21 @@ impl crate::app::RigWerkApp {
         }
     }
 
+    /// `None` without a path in `slot`.
+    pub(crate) fn placement_spot(
+        &self,
+        slot: usize,
+        placement: StagePlacement,
+    ) -> Option<PlacementSpot> {
+        let path = self.paths.get(slot)?.as_ref()?;
+        Some(placement_spot(
+            placement,
+            &path.nam_stack(),
+            path.mix.is_return(),
+            &path.shown,
+        ))
+    }
+
     pub(crate) fn stage_on(&self, slot: usize, stage: ChainStage) -> bool {
         let Some(path) = self.paths.get(slot).and_then(Option::as_ref) else {
             return false;
@@ -236,6 +371,9 @@ impl crate::app::RigWerkApp {
         let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) else {
             return;
         };
+        if on && !path.shown.shows(stage) {
+            return;
+        }
         match stage {
             ChainStage::Double => path.mix.double.enabled = on,
             ChainStage::Pitch => path.mix.pitch.enabled = on,

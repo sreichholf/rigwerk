@@ -201,6 +201,7 @@ impl RigWerkApp {
             path.mix.compressor.slot,
             &nam,
             path.mix.is_return(),
+            &path.shown,
         )
         .into_iter()
         .filter(|stage| self.stage_visible(slot, *stage))

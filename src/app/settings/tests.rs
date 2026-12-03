@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use super::*;
 use crate::app::appearance::ThemeChoice;
 use crate::app::latency::{LoopbackKind, MeasuredLatency};
+use crate::app::presence::StagePresence;
 use crate::app::Page;
 use rigwerk_audio::{
     ChannelMap, CompressorSettings, EqSettings, GateKey, GateSettings, LegacyNamSettings, MixSide,
@@ -346,6 +347,52 @@ fn compressor_missing_from_old_saves_loads_off_at_the_input() {
     assert_eq!(pref.compressor.slot, StagePlacement::Input);
     assert!(!pref.compressor.enabled);
     assert!(pref.compressor.is_unset());
+}
+
+#[test]
+fn an_old_path_save_shows_every_stage() {
+    let pref: PathPref = ron::from_str(r#"(name:"Main",level_db:-3.0)"#).expect("old path");
+    assert_eq!(pref.shown, StagePresence::default());
+    let saved = ron::to_string(&pref).expect("saved");
+    assert!(
+        !saved.contains("shown"),
+        "an untouched path writes none: {saved}"
+    );
+    let back: PathPref = ron::from_str(&saved).expect("loaded");
+    assert_eq!(back.shown, StagePresence::default());
+}
+
+#[test]
+fn a_hidden_stage_loads_off_and_stays_hidden() {
+    let raw = r#"(
+        name:"Main",
+        eq:(enabled:true),
+        eq_post:(enabled:true),
+        gate:(enabled:true),
+        compressor:(enabled:true,ratio:8.0),
+        double:(enabled:true),
+        pitch:(enabled:true),
+        cab:(enabled:true),
+        shown:(
+            double:false,pitch:false,compressor:false,gate:false,
+            cab:false,pre_eq:false,post_eq:false
+        )
+    )"#;
+    let mut pref: PathPref = ron::from_str(raw).expect("hidden path");
+    pref.sanitize(0);
+    assert!(!pref.eq.enabled && !pref.eq_post.enabled);
+    assert!(!pref.gate.enabled && !pref.compressor.enabled);
+    assert!(!pref.double.enabled && !pref.pitch.enabled && !pref.cab.enabled);
+    assert_eq!(pref.compressor.ratio, 8.0, "the settings stay");
+    let mix = pref.mix();
+    assert!(!mix.eqs[0].enabled && !mix.eqs[1].enabled);
+    assert!(!mix.gate.enabled && !mix.compressor.enabled && !mix.cab.enabled);
+
+    let saved = ron::to_string(&pref).expect("saved");
+    assert!(saved.contains("shown:("), "{saved}");
+    let back: PathPref = ron::from_str(&saved).expect("loaded");
+    assert_eq!(back.shown, pref.shown);
+    assert!(!back.shown.all_shown());
 }
 
 #[test]
@@ -2428,6 +2475,7 @@ fn golden_path(name: &str) -> PathPref {
         pitch: rigwerk_audio::PitchSettings::default(),
         nam_blocks: Vec::new(),
         amp: rigwerk_audio::LegacyNamSettings::default(),
+        shown: Default::default(),
         cab: rigwerk_audio::CabSettings::default(),
         level_db: -4.0,
         match_db: 0.0,
@@ -2679,6 +2727,16 @@ fn pitch_missing_from_old_saves_is_off_and_an_unset_one_is_not_written() {
 }
 
 #[test]
+fn a_hidden_stage_writes_its_shown_key() {
+    let mut pref = PathPref::default();
+    pref.shown.pre_eq = false;
+    let saved = ron::to_string(&pref).expect("save");
+    assert!(saved.contains("pre_eq:false"), "{saved}");
+    let read: PathPref = ron::from_str(&saved).expect("load");
+    assert!(!read.shown.pre_eq);
+}
+
+#[test]
 fn pitch_engine_and_mode_load_from_a_save() {
     let raw = r#"(
             paths:[
@@ -2756,6 +2814,37 @@ fn a_session_from_before_paths_keeps_the_current_pitch() {
     old.paths.clear();
     old.migrate_paths(&current);
     assert_eq!(old.paths[0].pitch, shifted());
+}
+
+#[test]
+fn a_session_from_before_paths_shows_every_stage_whatever_the_live_path_hides() {
+    let mut current = PathPref::default();
+    current.shown.pre_eq = false;
+    current.shown.gate = false;
+    let eq = EqSettings {
+        enabled: true,
+        ..EqSettings::default()
+    };
+    let gate = GateSettings {
+        enabled: true,
+        ..GateSettings::default()
+    };
+    let mut old = session("Old");
+    old.paths.clear();
+    old.eq = Some(eq);
+    old.gate = Some(gate);
+    let mut preferences = Preferences {
+        paths: vec![current],
+        sessions: vec![old],
+        ..Preferences::default()
+    };
+    super::preferences::sanitize_preferences(&mut preferences);
+    let path = &preferences.sessions[0].paths[0];
+    assert!(path.shown.all_shown());
+    assert!(path.eq.enabled, "the stored EQ stays on");
+    assert!(path.gate.enabled, "the stored gate stays on");
+    let saved = ron::ser::to_string(&preferences.sessions[0]).expect("serialize");
+    assert!(!saved.contains("shown"), "{saved}");
 }
 
 #[test]

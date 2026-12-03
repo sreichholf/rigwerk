@@ -3,14 +3,16 @@
 
 use eframe::egui;
 
+use crate::app::chain::placement_spot;
+use crate::app::presence::StagePresence;
 use crate::app::RigWerkApp;
 use crate::ui::theme::palette;
 use crate::ui::widgets::{
-    quiet_heading, reduction_meter, segmented, stage_body, stage_header, stage_position,
-    PositionOption, StageControl, StageUnit,
+    moved_log, position_label, quiet_heading, reduction_meter, segmented, stage_body, stage_header,
+    stage_position, PositionOption, StageControl, StageUnit,
 };
 use rigwerk_audio::{
-    GateKey, GateSettings, StagePlacement, GATE_MAX_ATTACK_MS, GATE_MAX_HOLD_MS,
+    GateKey, GateSettings, NamStack, StagePlacement, GATE_MAX_ATTACK_MS, GATE_MAX_HOLD_MS,
     GATE_MAX_HYSTERESIS_DB, GATE_MAX_RANGE_DB, GATE_MAX_RELEASE_MS, GATE_MAX_THRESHOLD_DB,
     GATE_MIN_ATTACK_MS, GATE_MIN_HOLD_MS, GATE_MIN_HYSTERESIS_DB, GATE_MIN_RANGE_DB,
     GATE_MIN_RELEASE_MS, GATE_MIN_THRESHOLD_DB,
@@ -97,31 +99,17 @@ pub(crate) fn gate_position_hint(slot: StagePlacement) -> &'static str {
     }
 }
 
-/// *Before effects* / *After effects*.
-pub(crate) fn gate_positions() -> [PositionOption; 2] {
-    [
-        PositionOption {
-            placement: StagePlacement::BeforeEffects,
-            label: "Before effects",
-            hint: gate_position_hint(StagePlacement::BeforeEffects),
-        },
-        PositionOption {
-            placement: StagePlacement::Output,
-            label: "After effects",
-            hint: gate_position_hint(StagePlacement::Output),
-        },
-    ]
-}
-
-/// The log line for a move to `slot`.
-fn moved_line(slot: StagePlacement) -> &'static str {
-    match slot {
-        StagePlacement::BeforeEffects => "Gate moved before effects.",
-        // The picker offers neither of the last two.
-        StagePlacement::Output | StagePlacement::Input | StagePlacement::AfterEffects => {
-            "Gate moved after effects."
-        }
-    }
+/// The picker's options, named by the rows the path shows.
+pub(crate) fn gate_positions(
+    nam: &NamStack,
+    is_return: bool,
+    shown: &StagePresence,
+) -> [PositionOption; 2] {
+    [StagePlacement::BeforeEffects, StagePlacement::Output].map(|placement| PositionOption {
+        placement,
+        label: position_label(placement_spot(placement, nam, is_return, shown)),
+        hint: gate_position_hint(placement),
+    })
 }
 
 /// What each key is for.
@@ -150,7 +138,7 @@ impl RigWerkApp {
             return;
         };
         let current = signal.mix.gate;
-        let positions = gate_positions();
+        let positions = gate_positions(&signal.nam_stack(), signal.mix.is_return(), &signal.shown);
         let reduction = if current.enabled {
             self.gate_reduction_db(path)
         } else {
@@ -166,7 +154,10 @@ impl RigWerkApp {
         });
 
         if gate != current {
-            let moved = (gate.slot != current.slot).then(|| moved_line(gate.slot).to_owned());
+            let moved = (gate.slot != current.slot)
+                .then(|| self.placement_spot(path, gate.slot))
+                .flatten()
+                .map(|spot| moved_log("Gate", spot));
             self.select_path(path);
             self.apply_gate(current, gate, reset, moved);
         }

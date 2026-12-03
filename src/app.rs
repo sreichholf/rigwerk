@@ -20,6 +20,7 @@ pub(crate) mod output_devices;
 pub(crate) mod paths;
 pub(crate) mod plugin_gui;
 pub(crate) mod plugins;
+pub(crate) mod presence;
 pub(crate) mod record;
 pub(crate) mod screen;
 pub(crate) mod screenshot;

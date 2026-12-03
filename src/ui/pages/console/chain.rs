@@ -819,6 +819,7 @@ impl RigWerkApp {
             (ChainEvent::Remove, ChainStage::Nam(index)) => {
                 self.remove_nam_block(slot, index);
             }
+            (ChainEvent::Remove, stage) => self.set_path_presence(slot, stage, false),
             _ => {}
         }
     }

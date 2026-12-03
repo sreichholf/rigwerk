@@ -987,6 +987,18 @@ fn a_return_or_a_full_rack_blocks_a_double() {
 }
 
 #[test]
+fn a_hidden_stage_does_not_count_even_when_enabled() {
+    use crate::app::chain::ChainStage;
+    let mut app = blank_app();
+    app.path_mut().mix.eqs[0].enabled = true;
+    app.path_mut().mix.eqs[0].bands[0].gain_db = 3.0;
+    assert_eq!(app.path_infos()[0].stages, 1);
+    app.set_path_presence(0, ChainStage::PreEq, false);
+    app.path_mut().mix.eqs[0].enabled = true;
+    assert_eq!(app.path_infos()[0].stages, 0, "shown gates the count");
+}
+
+#[test]
 fn a_removed_slot_does_not_collapse_the_next_path() {
     let mut app = blank_app();
     let second = app.add_path().expect("a free slot");
@@ -996,6 +1008,58 @@ fn a_removed_slot_does_not_collapse_the_next_path() {
     let again = app.add_path().expect("the free slot is reused");
     assert_eq!(again, second);
     assert!(!app.path_collapsed(again));
+}
+
+#[test]
+fn a_hidden_stage_is_cleared_off_and_stays_off_when_shown() {
+    use crate::app::chain::ChainStage;
+    let mut app = blank_app();
+    app.path_mut().mix.eqs[0].enabled = true;
+    app.path_mut().mix.eqs[0].bands[0].gain_db = 3.0;
+    assert_eq!(app.path_infos()[0].stages, 1);
+
+    app.set_path_presence(0, ChainStage::PreEq, false);
+    let path = app.paths[0].as_ref().unwrap();
+    assert!(!path.shown.pre_eq);
+    assert!(!path.mix.eqs[0].enabled, "hidden is off");
+    assert_eq!(app.path_infos()[0].stages, 0);
+    assert!(!app.saved_paths().0[0].shown.pre_eq, "the removal is saved");
+
+    app.set_path_presence(0, ChainStage::PreEq, true);
+    let path = app.paths[0].as_ref().unwrap();
+    assert!(path.shown.pre_eq);
+    assert!(!path.mix.eqs[0].enabled, "showing leaves it off");
+    assert_eq!(app.path_infos()[0].stages, 0);
+    app.set_stage_on(0, ChainStage::PreEq, true);
+    assert_eq!(app.path_infos()[0].stages, 1);
+}
+
+#[test]
+fn a_hidden_stage_loads_off_from_a_pref() {
+    use crate::app::presence::StagePresence;
+    use crate::app::settings::PathPref;
+    let mut pref = PathPref {
+        shown: StagePresence {
+            pre_eq: false,
+            ..StagePresence::default()
+        },
+        ..PathPref::default()
+    };
+    assert!(pref.eq.enabled);
+    pref.sanitize(0);
+    assert!(!pref.eq.enabled, "hidden never loads enabled");
+    let path = SignalPath::from_pref(&pref, 0);
+    assert!(!path.shown.pre_eq);
+    assert!(!path.mix.eqs[0].enabled);
+}
+
+#[test]
+fn a_duplicated_path_shows_every_stage() {
+    use crate::app::chain::ChainStage;
+    let mut app = blank_app();
+    app.set_path_presence(0, ChainStage::Cab, false);
+    let copy = app.duplicate_path(0).expect("a free slot");
+    assert!(app.paths[copy].as_ref().unwrap().shown.cab);
 }
 
 #[test]
@@ -1016,9 +1080,9 @@ fn applying_the_gate_logs_the_change_and_reaches_the_engine() {
         current,
         moved,
         false,
-        Some("Gate moved before effects.".to_owned()),
+        Some("Gate now sits before NAM.".to_owned()),
     );
-    assert_eq!(app.log.last().unwrap().text, "Gate moved before effects.");
+    assert_eq!(app.log.last().unwrap().text, "Gate now sits before NAM.");
     assert_eq!(
         app.engine.shared.path(0).mix().gate.slot,
         StagePlacement::BeforeEffects
@@ -1064,11 +1128,11 @@ fn applying_the_compressor_clamps_logs_and_reaches_the_engine() {
         current,
         moved,
         false,
-        Some("Compressor moved after the cab.".to_owned()),
+        Some("Compressor now sits after the cab.".to_owned()),
     );
     assert_eq!(
         app.log.last().unwrap().text,
-        "Compressor moved after the cab."
+        "Compressor now sits after the cab."
     );
     assert_eq!(
         app.engine.shared.path(0).mix().compressor.slot,

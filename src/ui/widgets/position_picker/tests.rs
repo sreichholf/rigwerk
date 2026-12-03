@@ -2,27 +2,23 @@ use eframe::egui;
 use egui::accesskit::Toggled;
 use egui::{pos2, Pos2};
 
-use super::{position_picker, PositionOption};
+use super::{moved_log, position_label, position_picker, PositionOption};
+use crate::app::chain::{ChainStage, PlacementSpot};
 use crate::ui::widgets::{node_named, run_frame, test_input};
 use rigwerk_audio::StagePlacement;
 
-const POSITIONS: [PositionOption; 3] = [
-    PositionOption {
-        placement: StagePlacement::Input,
-        label: "Before the EQ",
-        hint: "Evens the level the EQ, the amp and the effects see.",
-    },
-    PositionOption {
-        placement: StagePlacement::AfterEffects,
-        label: "After effects",
-        hint: "Levels what the cab and the gate get.",
-    },
-    PositionOption {
-        placement: StagePlacement::Output,
-        label: "After the cab",
-        hint: "Tames the finished sound.",
-    },
-];
+fn positions() -> [PositionOption; 3] {
+    [
+        (StagePlacement::Input, "Before the pre EQ"),
+        (StagePlacement::AfterEffects, "After effects"),
+        (StagePlacement::Output, "After the cab"),
+    ]
+    .map(|(placement, label)| PositionOption {
+        placement,
+        label: label.to_owned(),
+        hint: "What it is for.",
+    })
+}
 
 fn frame(
     ctx: &egui::Context,
@@ -30,7 +26,7 @@ fn frame(
     current: &mut StagePlacement,
 ) -> egui::accesskit::TreeUpdate {
     run_frame(ctx, input, |ui| {
-        position_picker(ui, current, &POSITIONS);
+        position_picker(ui, current, &positions());
     })
     .platform_output
     .accesskit_update
@@ -73,16 +69,16 @@ fn the_button_opens_the_options_and_marks_the_current_one() {
     let tree = frame(&ctx, test_input(None), &mut current);
     assert_eq!(
         node_named(&tree, "Stage position").value(),
-        Some("Before the EQ")
+        Some("Before the pre EQ")
     );
 
     click(&ctx, centre(&tree, "Stage position"), &mut current);
     let tree = frame(&ctx, test_input(None), &mut current);
-    for name in ["Before the EQ", "After effects", "After the cab"] {
+    for name in ["Before the pre EQ", "After effects", "After the cab"] {
         let _ = node_named(&tree, name);
     }
     assert_eq!(
-        node_named(&tree, "Before the EQ").toggled(),
+        node_named(&tree, "Before the pre EQ").toggled(),
         Some(Toggled::True)
     );
     assert_eq!(
@@ -131,4 +127,33 @@ fn a_click_outside_closes_the_options() {
         "the menu is gone"
     );
     assert_eq!(current, StagePlacement::Input);
+}
+
+#[test]
+fn a_spot_reads_as_its_row_and_the_log_repeats_it() {
+    assert_eq!(
+        position_label(PlacementSpot::Before(ChainStage::PreEq)),
+        "Before the pre EQ"
+    );
+    assert_eq!(
+        position_label(PlacementSpot::Before(ChainStage::Nam(2))),
+        "Before NAM"
+    );
+    assert_eq!(
+        position_label(PlacementSpot::After(ChainStage::Effect(0))),
+        "After effects"
+    );
+    assert_eq!(
+        position_label(PlacementSpot::After(ChainStage::Pitch)),
+        "After Pitch"
+    );
+    assert_eq!(position_label(PlacementSpot::AtOutput), "At the output");
+    assert_eq!(
+        moved_log("Gate", PlacementSpot::After(ChainStage::Cab)),
+        "Gate now sits after the cab."
+    );
+    assert_eq!(
+        moved_log("Compressor", PlacementSpot::AtInput),
+        "Compressor now sits at the input."
+    );
 }

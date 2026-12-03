@@ -774,16 +774,30 @@ pre and post EQ are for, shelf vs bell Q) stay.
 
 **Gate**: threshold, range, hysteresis, attack, release and hold, each with
 its value and today's hover text; a reduction meter (audio addition, §0);
-a *Position* picker (*Before effects* / *After effects*), with the chosen
-slot's hint under it; *Listens to*: *Gated signal* / *Dry input*; *Reset*
-(keeps on/off).
+a *Position* picker (before the effects / after the cab, named as below),
+with the chosen slot's hint under it; *Listens to*: *Gated signal* / *Dry
+input*; *Reset* (keeps on/off).
 
 **Compressor**: threshold, ratio, attack, release, knee and makeup, each
 with its value and hover text; a *Reduction* bar on a 24 dB full scale;
-a *Position* picker (*Before the EQ* / *After effects* / *After the cab*),
-which also moves its chain row, with the chosen slot's hint under it;
+a *Position* picker (before the pre EQ / after the effects / after the
+cab), which also moves its chain row, with the chosen slot's hint under it;
 *Reset* (keeps on/off).  The summary says it is causal, adds no latency, and
-the first transient can pass.
+the first transient can pass.  At one gap the compressor precedes the gate.
+
+**Position labels** (gate and compressor): a position is named by the row
+the path shows beside it on the effects' side, *Before …* ahead of the
+effects and *After …* past them: *Before the pre EQ*, *Before NAM* (or
+*Before effects* with no NAM row there), *After effects*, *After the cab*
+(or *After NAM*).  The gate and the compressor are never that row, so a
+placement reads the same in both sheets.  When two positions would name
+the same row (nothing shows between them), the one further from the
+effects names its other side: without the pre EQ the compressor's first
+position reads *After Pitch* (or *At the input*); without the cab and a
+NAM row after the effects, the last reads *Before the post EQ* (or *At
+the output*).  A hidden stage is never named.  The hints say what a
+position is for and name no neighbour.  A move's log line repeats the
+label: *Compressor now sits after the cab.*
 
 **Double**: header *On* / *Off* (no bypass); *Delay* (5–60 ms in 1 ms
 steps, default 20 ms, shown as `20 ms`) and *Drift* (0–25 ms, default

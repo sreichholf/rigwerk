@@ -1,4 +1,5 @@
 use super::ChainSelection;
+use crate::app::presence::StagePresence;
 use rigwerk_audio::EqSlot;
 
 #[test]
@@ -89,6 +90,20 @@ fn one_block(position: rigwerk_audio::NamPosition) -> rigwerk_audio::NamStack {
     stack
 }
 
+fn path_mix(
+    gate: rigwerk_audio::StagePlacement,
+    compressor: rigwerk_audio::StagePlacement,
+    is_return: bool,
+) -> rigwerk_audio::PathMix {
+    let mut mix = rigwerk_audio::PathMix::default();
+    mix.gate.slot = gate;
+    mix.compressor.slot = compressor;
+    if is_return {
+        mix.feed = rigwerk_audio::PathFeed::Sends;
+    }
+    mix
+}
+
 #[test]
 fn the_chain_is_in_signal_order_with_the_gate_where_its_slot_says() {
     use super::{chain_stages, ChainStage::*};
@@ -100,7 +115,8 @@ fn the_chain_is_in_signal_order_with_the_gate_where_its_slot_says() {
             StagePlacement::Output,
             StagePlacement::Input,
             &pre,
-            false
+            false,
+            &StagePresence::default()
         ),
         [
             Double,
@@ -121,7 +137,8 @@ fn the_chain_is_in_signal_order_with_the_gate_where_its_slot_says() {
             StagePlacement::BeforeEffects,
             StagePlacement::Input,
             &pre,
-            false
+            false,
+            &StagePresence::default()
         ),
         [
             Double,
@@ -142,10 +159,79 @@ fn the_chain_is_in_signal_order_with_the_gate_where_its_slot_says() {
             StagePlacement::Output,
             StagePlacement::Input,
             &pre,
-            false
+            false,
+            &StagePresence::default()
         ),
         [Double, Pitch, Comp, PreEq, Nam(0), Cab, Gate, PostEq]
     );
+}
+
+#[test]
+fn hidden_stages_leave_the_chain_in_order() {
+    use super::{chain_stages, ChainStage::*};
+    use rigwerk_audio::StagePlacement;
+    let nam = one_block(rigwerk_audio::NamPosition::Pre);
+    let hidden_pre = StagePresence {
+        pre_eq: false,
+        ..StagePresence::default()
+    };
+    let collapsed = chain_stages(
+        0,
+        StagePlacement::BeforeEffects,
+        StagePlacement::Input,
+        &nam,
+        false,
+        &hidden_pre,
+    );
+    assert_eq!(collapsed, [Double, Pitch, Comp, Gate, Nam(0), Cab, PostEq]);
+    let comp = collapsed.iter().position(|stage| *stage == Comp).unwrap();
+    let gate = collapsed.iter().position(|stage| *stage == Gate).unwrap();
+    assert_eq!(comp + 1, gate, "the gate follows the compressor");
+
+    let hidden = StagePresence {
+        double: false,
+        pitch: false,
+        gate: false,
+        cab: false,
+        post_eq: false,
+        ..StagePresence::default()
+    };
+    assert_eq!(
+        chain_stages(
+            1,
+            StagePlacement::Output,
+            StagePlacement::Input,
+            &nam,
+            false,
+            &hidden,
+        ),
+        [Comp, PreEq, Nam(0), Effect(0)]
+    );
+}
+
+#[test]
+fn a_hidden_neighbour_is_skipped() {
+    use super::{neighbour_stage, ChainStage::*};
+    use rigwerk_audio::StagePlacement;
+    let nam = one_block(rigwerk_audio::NamPosition::Pre);
+    let hidden = StagePresence {
+        pre_eq: false,
+        gate: false,
+        ..StagePresence::default()
+    };
+    let stepped = |stage, forward| {
+        neighbour_stage(
+            stage,
+            0,
+            &path_mix(StagePlacement::BeforeEffects, StagePlacement::Input, false),
+            &nam,
+            &hidden,
+            forward,
+        )
+    };
+    assert_eq!(stepped(Comp, true), Some(Nam(0)));
+    assert_eq!(stepped(Nam(0), false), Some(Comp));
+    assert_eq!(stepped(PreEq, true), None, "a hidden stage has no place");
 }
 
 #[test]
@@ -161,7 +247,8 @@ fn the_nam_block_sits_before_effects_by_default_and_after_when_post() {
             StagePlacement::Output,
             StagePlacement::Input,
             &pre,
-            false
+            false,
+            &StagePresence::default()
         ),
         [
             Double,
@@ -181,7 +268,8 @@ fn the_nam_block_sits_before_effects_by_default_and_after_when_post() {
             StagePlacement::Output,
             StagePlacement::Input,
             &post,
-            false
+            false,
+            &StagePresence::default()
         ),
         [
             Double,
@@ -201,7 +289,8 @@ fn the_nam_block_sits_before_effects_by_default_and_after_when_post() {
             StagePlacement::BeforeEffects,
             StagePlacement::Input,
             &post,
-            false
+            false,
+            &StagePresence::default()
         ),
         [
             Double,
@@ -221,6 +310,7 @@ fn the_nam_block_sits_before_effects_by_default_and_after_when_post() {
         StagePlacement::Input,
         &post,
         false,
+        &StagePresence::default(),
     );
     let nam = stages
         .iter()
@@ -257,7 +347,8 @@ fn nam_blocks_in_both_positions_appear_in_signal_order() {
             StagePlacement::Output,
             StagePlacement::Input,
             &stack,
-            false
+            false,
+            &StagePresence::default()
         ),
         [
             Double,
@@ -281,7 +372,8 @@ fn nam_blocks_in_both_positions_appear_in_signal_order() {
             StagePlacement::Output,
             StagePlacement::Input,
             &NamStack::default(),
-            false
+            false,
+            &StagePresence::default()
         ),
         [Double, Pitch, Comp, PreEq, Nam(0), Cab, Gate, PostEq]
     );
@@ -290,10 +382,9 @@ fn nam_blocks_in_both_positions_appear_in_signal_order() {
         neighbour_stage(
             Nam(1),
             2,
-            StagePlacement::Output,
-            StagePlacement::Input,
+            &path_mix(StagePlacement::Output, StagePlacement::Input, false),
             &stack,
-            false,
+            &StagePresence::default(),
             true
         ),
         Some(Effect(0))
@@ -302,10 +393,9 @@ fn nam_blocks_in_both_positions_appear_in_signal_order() {
         neighbour_stage(
             Nam(2),
             2,
-            StagePlacement::Output,
-            StagePlacement::Input,
+            &path_mix(StagePlacement::Output, StagePlacement::Input, false),
             &stack,
-            false,
+            &StagePresence::default(),
             false
         ),
         Some(Effect(1))
@@ -317,10 +407,26 @@ fn neighbours_walk_the_chain_and_stop_at_its_ends() {
     use super::{neighbour_stage, ChainStage::*};
     use rigwerk_audio::StagePlacement;
     let nam = one_block(rigwerk_audio::NamPosition::Pre);
-    let next =
-        |stage, gate| neighbour_stage(stage, 1, gate, StagePlacement::Input, &nam, false, true);
-    let previous =
-        |stage, gate| neighbour_stage(stage, 1, gate, StagePlacement::Input, &nam, false, false);
+    let next = |stage, gate| {
+        neighbour_stage(
+            stage,
+            1,
+            &path_mix(gate, StagePlacement::Input, false),
+            &nam,
+            &StagePresence::default(),
+            true,
+        )
+    };
+    let previous = |stage, gate| {
+        neighbour_stage(
+            stage,
+            1,
+            &path_mix(gate, StagePlacement::Input, false),
+            &nam,
+            &StagePresence::default(),
+            false,
+        )
+    };
     assert_eq!(next(Comp, StagePlacement::BeforeEffects), Some(PreEq));
     assert_eq!(next(PreEq, StagePlacement::BeforeEffects), Some(Gate));
     assert_eq!(next(Gate, StagePlacement::BeforeEffects), Some(Nam(0)));
@@ -409,7 +515,8 @@ fn the_pitch_stage_is_first_and_not_on_a_return() {
             StagePlacement::BeforeEffects,
             StagePlacement::Input,
             &nam,
-            true
+            true,
+            &StagePresence::default()
         ),
         [Comp, PreEq, Gate, Nam(0), Effect(0), Cab, PostEq]
     );
@@ -417,10 +524,9 @@ fn the_pitch_stage_is_first_and_not_on_a_return() {
         neighbour_stage(
             PreEq,
             1,
-            StagePlacement::BeforeEffects,
-            StagePlacement::Input,
+            &path_mix(StagePlacement::BeforeEffects, StagePlacement::Input, true),
             &nam,
-            true,
+            &StagePresence::default(),
             false
         ),
         Some(Comp),
@@ -430,10 +536,9 @@ fn the_pitch_stage_is_first_and_not_on_a_return() {
         neighbour_stage(
             Pitch,
             1,
-            StagePlacement::BeforeEffects,
-            StagePlacement::Input,
+            &path_mix(StagePlacement::BeforeEffects, StagePlacement::Input, true),
             &nam,
-            true,
+            &StagePresence::default(),
             true
         ),
         None,
@@ -443,10 +548,9 @@ fn the_pitch_stage_is_first_and_not_on_a_return() {
         neighbour_stage(
             Pitch,
             1,
-            StagePlacement::BeforeEffects,
-            StagePlacement::Input,
+            &path_mix(StagePlacement::BeforeEffects, StagePlacement::Input, false),
             &nam,
-            false,
+            &StagePresence::default(),
             true
         ),
         Some(Comp)
@@ -464,22 +568,27 @@ fn the_double_is_first_and_not_on_a_return() {
             StagePlacement::Output,
             StagePlacement::Input,
             &nam,
-            false
+            false,
+            &StagePresence::default(),
         )[..2],
         [Double, Pitch]
     );
-    assert!(
-        !chain_stages(0, StagePlacement::Output, StagePlacement::Input, &nam, true)
-            .contains(&Double)
-    );
+    assert!(!chain_stages(
+        0,
+        StagePlacement::Output,
+        StagePlacement::Input,
+        &nam,
+        true,
+        &StagePresence::default(),
+    )
+    .contains(&Double));
     assert_eq!(
         neighbour_stage(
             Double,
             0,
-            StagePlacement::Output,
-            StagePlacement::Input,
+            &path_mix(StagePlacement::Output, StagePlacement::Input, true),
             &nam,
-            true,
+            &StagePresence::default(),
             true
         ),
         None,
@@ -513,7 +622,16 @@ fn the_compressor_sits_where_its_placement_says() {
     use super::{chain_stages, ChainStage::*};
     use rigwerk_audio::{NamPosition, StagePlacement};
     let nam = one_block(NamPosition::Pre);
-    let chain = |slot| chain_stages(1, StagePlacement::Output, slot, &nam, false);
+    let chain = |slot| {
+        chain_stages(
+            1,
+            StagePlacement::Output,
+            slot,
+            &nam,
+            false,
+            &StagePresence::default(),
+        )
+    };
     assert_eq!(
         chain(StagePlacement::Input),
         [
@@ -584,4 +702,107 @@ fn the_compressor_stage_switches_on_and_off_and_keeps_its_settings() {
     app.set_stage_on(0, ChainStage::Comp, false);
     assert!(!app.stage_on(0, ChainStage::Comp));
     assert_eq!(app.path().mix.compressor.ratio, 8.0);
+}
+
+#[test]
+fn placements_name_the_shown_row_on_the_effects_side() {
+    use super::{placement_spot, ChainStage::*, PlacementSpot::*};
+    use rigwerk_audio::{NamPosition, NamStack, StagePlacement::*};
+    let all = StagePresence::default();
+    let empty = NamStack::default();
+    let spot = |placement, nam: &NamStack, shown: &StagePresence| {
+        placement_spot(placement, nam, false, shown)
+    };
+    assert_eq!(spot(Input, &empty, &all), Before(PreEq));
+    assert_eq!(spot(BeforeEffects, &empty, &all), Before(Nam(0)));
+    assert_eq!(spot(AfterEffects, &empty, &all), After(Effect(0)));
+    assert_eq!(spot(Output, &empty, &all), After(Cab));
+
+    let post = one_block(NamPosition::Post);
+    assert_eq!(spot(BeforeEffects, &post, &all), Before(Effect(0)));
+    assert_eq!(spot(AfterEffects, &post, &all), After(Effect(0)));
+
+    let no_cab = StagePresence { cab: false, ..all };
+    assert_eq!(spot(Output, &post, &no_cab), After(Nam(0)));
+    assert_eq!(spot(Output, &empty, &no_cab), Before(PostEq));
+    let no_tail = StagePresence {
+        post_eq: false,
+        ..no_cab
+    };
+    assert_eq!(spot(Output, &empty, &no_tail), AtOutput);
+}
+
+#[test]
+fn without_the_pre_eq_the_input_names_its_other_side() {
+    use super::{placement_spot, ChainStage::*, PlacementSpot::*};
+    use rigwerk_audio::{NamStack, StagePlacement::*};
+    let empty = NamStack::default();
+    let shown = StagePresence {
+        pre_eq: false,
+        ..StagePresence::default()
+    };
+    assert_eq!(placement_spot(Input, &empty, false, &shown), After(Pitch));
+    assert_eq!(
+        placement_spot(BeforeEffects, &empty, false, &shown),
+        Before(Nam(0))
+    );
+    assert_eq!(placement_spot(Input, &empty, true, &shown), AtInput);
+    let bare = StagePresence {
+        double: false,
+        pitch: false,
+        ..shown
+    };
+    assert_eq!(placement_spot(Input, &empty, false, &bare), AtInput);
+}
+
+#[test]
+fn no_two_placements_read_alike_and_the_movers_are_never_named() {
+    use super::{placement_spot, ChainStage, PlacementSpot, PLACEMENTS};
+    use rigwerk_audio::{NamPosition, NamStack};
+    let both = {
+        let mut stack = one_block(NamPosition::Pre);
+        stack.push(rigwerk_audio::NamBlockControls {
+            id: 1,
+            position: NamPosition::Post,
+            ..rigwerk_audio::NamBlockControls::default()
+        });
+        stack
+    };
+    let stacks = [
+        NamStack::default(),
+        one_block(NamPosition::Pre),
+        one_block(NamPosition::Post),
+        both,
+    ];
+    for bits in 0..1u32 << 7 {
+        let bit = |n: u32| bits & (1 << n) != 0;
+        let shown = StagePresence {
+            double: bit(0),
+            pitch: bit(1),
+            compressor: bit(2),
+            gate: bit(3),
+            cab: bit(4),
+            pre_eq: bit(5),
+            post_eq: bit(6),
+        };
+        for nam in &stacks {
+            for is_return in [false, true] {
+                let spots =
+                    PLACEMENTS.map(|placement| placement_spot(placement, nam, is_return, &shown));
+                for (index, spot) in spots.iter().enumerate() {
+                    assert!(
+                        !spots[index + 1..].contains(spot),
+                        "{spots:?} for {shown:?}"
+                    );
+                    if let PlacementSpot::Before(stage) | PlacementSpot::After(stage) = spot {
+                        assert!(shown.shows(*stage), "{spot:?} for {shown:?}");
+                        assert!(!matches!(stage, ChainStage::Comp | ChainStage::Gate));
+                        assert!(
+                            !is_return || !matches!(stage, ChainStage::Double | ChainStage::Pitch)
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

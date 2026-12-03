@@ -1,11 +1,14 @@
 use eframe::egui;
 use egui::{pos2, Event, Modifiers, Pos2};
 
-use super::{compressor_position_hint, reset_compressor, row_mark, COMP_CONTROLS};
+use super::{
+    compressor_position_hint, compressor_positions, reset_compressor, row_mark, COMP_CONTROLS,
+};
 use crate::app::chain::{chain_stages, ChainStage};
+use crate::app::presence::StagePresence;
 use crate::app::{blank_app, RigWerkApp};
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input, StageUnit};
-use rigwerk_audio::{CompressorSettings, EngineState, StagePlacement};
+use rigwerk_audio::{CompressorSettings, EngineState, NamStack, StagePlacement};
 
 fn compressor(app: &RigWerkApp) -> CompressorSettings {
     app.paths[0].as_ref().expect("path 0").mix.compressor
@@ -65,6 +68,7 @@ fn comp_position(app: &RigWerkApp, effects: usize) -> usize {
         compressor(app).slot,
         &app.paths[0].as_ref().unwrap().nam_stack(),
         false,
+        &app.paths[0].as_ref().unwrap().shown,
     )
     .iter()
     .position(|stage| *stage == ChainStage::Comp)
@@ -83,7 +87,7 @@ fn every_control_has_a_name() {
     }
     assert_eq!(
         node_named(&tree, "Stage position").value(),
-        Some("Before the EQ"),
+        Some("Before the pre EQ"),
         "the current position is the value"
     );
     assert_eq!(
@@ -125,7 +129,7 @@ fn the_position_moves_the_compressor_and_its_chain_row() {
     let tree = frame(&ctx, &mut app, Vec::new());
     assert_eq!(
         node_named(&tree, "Stage position").value(),
-        Some("Before the EQ")
+        Some("Before the pre EQ")
     );
     assert_eq!(comp_position(&app, 1), 2, "after Pitch, before Pre EQ");
 
@@ -149,6 +153,68 @@ fn the_position_moves_the_compressor_and_its_chain_row() {
     assert_eq!(
         node_named(&tree, "Stage position").value(),
         Some("After the cab")
+    );
+}
+
+#[test]
+fn the_input_follows_the_pre_eq() {
+    let mut app = blank_app();
+    app.select_path(0);
+    let mut gate = app.paths[0].as_ref().expect("path 0").mix.gate;
+    gate.slot = StagePlacement::BeforeEffects;
+    app.set_path_gate(gate);
+    app.set_path_presence(0, ChainStage::PreEq, false);
+    let ctx = sheet_context();
+    let tree = frame(&ctx, &mut app, Vec::new());
+    assert_eq!(
+        node_named(&tree, "Stage position").value(),
+        Some("After Pitch"),
+        "Before NAM is the gate's spot"
+    );
+
+    let path = app.paths[0].as_ref().expect("path 0");
+    let stages = chain_stages(
+        1,
+        path.mix.gate.slot,
+        path.mix.compressor.slot,
+        &path.nam_stack(),
+        false,
+        &path.shown,
+    );
+    let comp = stages
+        .iter()
+        .position(|stage| *stage == ChainStage::Comp)
+        .expect("a compressor row");
+    let gate = stages
+        .iter()
+        .position(|stage| *stage == ChainStage::Gate)
+        .expect("a gate row");
+    assert_eq!(gate, comp + 1, "the compressor still precedes the gate");
+    assert!(!stages.contains(&ChainStage::PreEq));
+
+    app.set_path_presence(0, ChainStage::PreEq, true);
+    let tree = frame(&ctx, &mut app, Vec::new());
+    assert_eq!(
+        node_named(&tree, "Stage position").value(),
+        Some("Before the pre EQ")
+    );
+    let path = app.paths[0].as_ref().expect("path 0");
+    let stages = chain_stages(
+        1,
+        path.mix.gate.slot,
+        path.mix.compressor.slot,
+        &path.nam_stack(),
+        false,
+        &path.shown,
+    );
+    assert_eq!(
+        stages.iter().position(|stage| *stage == ChainStage::PreEq),
+        Some(comp + 1),
+        "the EQ sits between the compressor and the gate"
+    );
+    assert_eq!(
+        stages.iter().position(|stage| *stage == ChainStage::Gate),
+        Some(comp + 2)
     );
 }
 
@@ -234,13 +300,74 @@ fn the_row_mark_is_the_ratio() {
 }
 
 #[test]
-fn hover_texts_name_the_three_positions() {
-    assert!(compressor_position_hint(StagePlacement::Input).starts_with("Evens"));
-    assert!(compressor_position_hint(StagePlacement::AfterEffects).contains("cab"));
-    assert!(compressor_position_hint(StagePlacement::Output).contains("finished"));
+fn hover_texts_name_no_neighbour() {
+    for slot in [
+        StagePlacement::Input,
+        StagePlacement::AfterEffects,
+        StagePlacement::Output,
+    ] {
+        let hint = compressor_position_hint(slot);
+        for neighbour in ["EQ", "cab", "gate", "amp", "NAM"] {
+            assert!(!hint.contains(neighbour), "{hint:?}");
+        }
+    }
     let hints: Vec<&str> = COMP_CONTROLS.iter().map(|control| control.hint).collect();
     assert!(hints[0].starts_with("Level above"));
     assert!(hints[1].contains("4:1"));
     assert!(hints[4].starts_with("Width"));
     assert!(hints[5].starts_with("Level added"));
+}
+
+#[test]
+fn labels_follow_the_rows_the_path_shows() {
+    let labels = |shown: StagePresence| {
+        compressor_positions(&NamStack::default(), false, &shown).map(|option| option.label)
+    };
+    let all = StagePresence::default();
+    assert_eq!(
+        labels(all),
+        ["Before the pre EQ", "After effects", "After the cab"]
+    );
+    assert_eq!(
+        labels(StagePresence {
+            pre_eq: false,
+            ..all
+        }),
+        ["After Pitch", "After effects", "After the cab"]
+    );
+    assert_eq!(
+        labels(StagePresence { cab: false, ..all }),
+        ["Before the pre EQ", "After effects", "Before the post EQ"]
+    );
+    assert_eq!(
+        labels(StagePresence {
+            cab: false,
+            post_eq: false,
+            pre_eq: false,
+            pitch: false,
+            double: false,
+            ..all
+        }),
+        ["At the input", "After effects", "At the output"]
+    );
+}
+
+#[test]
+fn a_move_logs_the_label_the_picker_shows() {
+    let mut app = blank_app();
+    let ctx = sheet_context();
+    for target in ["After effects", "After the cab", "Before the pre EQ"] {
+        let tree = frame(&ctx, &mut app, Vec::new());
+        click(&ctx, &mut app, centre(&tree, "Stage position"));
+        let tree = frame(&ctx, &mut app, Vec::new());
+        click(&ctx, &mut app, centre(&tree, target));
+        let tree = frame(&ctx, &mut app, Vec::new());
+        let label = node_named(&tree, "Stage position").value().expect("label");
+        assert_eq!(label, target);
+        let (first, rest) = label.split_at(1);
+        assert_eq!(
+            app.log.last().map(|entry| entry.text.as_str()),
+            Some(format!("Compressor now sits {}{rest}.", first.to_lowercase()).as_str())
+        );
+    }
 }

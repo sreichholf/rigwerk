@@ -2,6 +2,7 @@
 //! in `install_paths`.
 
 use super::serde_util::skip_unreadable;
+use crate::app::presence::StagePresence;
 use rigwerk_audio::{
     sanitize_send, CabSettings, CompressorSettings, DoubleSettings, EqSettings, GateSettings,
     LegacyNamSettings, NamBlockSettings, PathFeed, PathMix, PitchSettings, PluginPref,
@@ -32,6 +33,10 @@ pub(crate) struct PathPref {
     /// into `nam_blocks` and clears it, so a save never writes it again.
     #[serde(default, skip_serializing_if = "LegacyNamSettings::is_unset")]
     pub(crate) amp: LegacyNamSettings,
+    /// Which built-in stages the path's chain shows.  A hidden stage is
+    /// cleared off by [`Self::sanitize`].
+    #[serde(default, skip_serializing_if = "StagePresence::all_shown")]
+    pub(crate) shown: StagePresence,
     #[serde(default, skip_serializing_if = "CabSettings::is_unset")]
     pub(crate) cab: CabSettings,
     #[serde(deserialize_with = "skip_unreadable")]
@@ -124,6 +129,7 @@ impl PathPref {
             pitch: mix.pitch,
             nam_blocks,
             amp: LegacyNamSettings::default(),
+            shown: StagePresence::default(),
             cab: CabSettings::from_controls(mix.cab, cab_file.trim().to_owned()),
             plugins,
             chain_bypass: mix.chain_bypass,
@@ -197,7 +203,8 @@ impl PathPref {
         for block in &mut self.nam_blocks {
             *block = block.sanitized();
         }
-        let mix = self.mix();
+        let mut mix = self.mix();
+        self.shown.disable_hidden(&mut mix);
         self.eq = mix.eqs[0];
         self.eq_post = mix.eqs[1];
         self.gate = mix.gate;

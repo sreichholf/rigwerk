@@ -2,11 +2,14 @@ use eframe::egui;
 use egui::accesskit::Toggled;
 use egui::{pos2, Event, Modifiers, Pos2};
 
-use super::{gate_position_hint, GATE_CONTROLS};
+use super::{gate_position_hint, gate_positions, GATE_CONTROLS};
 use crate::app::chain::{chain_stages, ChainStage};
+use crate::app::presence::StagePresence;
 use crate::app::{blank_app, RigWerkApp};
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input, StageUnit};
-use rigwerk_audio::{EngineState, GateKey, GateSettings, StagePlacement};
+use rigwerk_audio::{
+    EngineState, GateKey, GateSettings, NamBlockControls, NamPosition, NamStack, StagePlacement,
+};
 
 fn gate(app: &RigWerkApp) -> GateSettings {
     app.paths[0].as_ref().expect("path 0").mix.gate
@@ -71,7 +74,7 @@ fn every_control_has_a_name() {
     }
     assert_eq!(
         node_named(&tree, "Stage position").value(),
-        Some("After effects"),
+        Some("After the cab"),
         "the current position is the value"
     );
     assert_eq!(
@@ -113,11 +116,11 @@ fn the_position_moves_the_gate_and_its_chain_row() {
     let tree = frame(&ctx, &mut app, Vec::new());
     assert_eq!(
         node_named(&tree, "Stage position").value(),
-        Some("After effects")
+        Some("After the cab")
     );
     click(&ctx, &mut app, centre(&tree, "Stage position"));
     let tree = frame(&ctx, &mut app, Vec::new());
-    click(&ctx, &mut app, centre(&tree, "Before effects"));
+    click(&ctx, &mut app, centre(&tree, "Before NAM"));
 
     assert_eq!(gate(&app).slot, StagePlacement::BeforeEffects);
     let path = app.paths[0].as_ref().unwrap();
@@ -127,6 +130,7 @@ fn the_position_moves_the_gate_and_its_chain_row() {
         path.mix.compressor.slot,
         &path.nam_stack(),
         false,
+        &path.shown,
     );
     assert_eq!(
         stages.iter().position(|stage| *stage == ChainStage::Gate),
@@ -136,7 +140,7 @@ fn the_position_moves_the_gate_and_its_chain_row() {
     let tree = frame(&ctx, &mut app, Vec::new());
     assert_eq!(
         node_named(&tree, "Stage position").value(),
-        Some("Before effects")
+        Some("Before NAM")
     );
 }
 
@@ -244,4 +248,58 @@ fn hover_texts_keep_the_cards_explanations() {
     assert!(hints[0].starts_with("Open threshold"));
     assert!(hints[2].contains("Stops chatter"));
     assert!(hints[5].contains("close threshold"));
+}
+
+#[test]
+fn labels_follow_the_rows_the_path_shows() {
+    let all = StagePresence::default();
+    let labels = |nam: &NamStack, shown: StagePresence| {
+        gate_positions(nam, false, &shown).map(|option| option.label)
+    };
+    let empty = NamStack::default();
+    assert_eq!(labels(&empty, all), ["Before NAM", "After the cab"]);
+    let mut post = NamStack::default();
+    post.push(NamBlockControls {
+        position: NamPosition::Post,
+        ..NamBlockControls::default()
+    });
+    assert_eq!(labels(&post, all), ["Before effects", "After the cab"]);
+    assert_eq!(
+        labels(&post, StagePresence { cab: false, ..all }),
+        ["Before effects", "After NAM"]
+    );
+    assert_eq!(
+        labels(&empty, StagePresence { cab: false, ..all }),
+        ["Before NAM", "Before the post EQ"]
+    );
+    assert_eq!(
+        labels(
+            &empty,
+            StagePresence {
+                pre_eq: false,
+                ..all
+            }
+        ),
+        ["Before NAM", "After the cab"]
+    );
+}
+
+#[test]
+fn a_move_logs_the_label_the_picker_shows() {
+    let mut app = blank_app();
+    let ctx = sheet_context();
+    for target in ["Before NAM", "After the cab"] {
+        let tree = frame(&ctx, &mut app, Vec::new());
+        click(&ctx, &mut app, centre(&tree, "Stage position"));
+        let tree = frame(&ctx, &mut app, Vec::new());
+        click(&ctx, &mut app, centre(&tree, target));
+        let tree = frame(&ctx, &mut app, Vec::new());
+        let label = node_named(&tree, "Stage position").value().expect("label");
+        assert_eq!(label, target);
+        let (first, rest) = label.split_at(1);
+        assert_eq!(
+            app.log.last().map(|entry| entry.text.as_str()),
+            Some(format!("Gate now sits {}{rest}.", first.to_lowercase()).as_str())
+        );
+    }
 }
