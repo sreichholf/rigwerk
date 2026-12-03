@@ -34,6 +34,9 @@ const BAR_STRIP: f32 = 6.0;
 const MIN_BOARD_H: f32 = 520.0;
 const ADD_H: f32 = 44.0;
 const ADD_GAP: f32 = 12.0;
+/// The lower tier starts this far above the well, so its inset shadow shows
+/// behind the first row of pedals.
+const LOWER_LIFT: f32 = 8.0;
 
 struct SnapContext<'a> {
     any_solo: bool,
@@ -202,6 +205,7 @@ impl RigWerkApp {
             .map(|&stage| match stage {
                 ChainStage::Double => StageSnap {
                     stage,
+                    colour: path.colour,
                     name: "Double".to_owned(),
                     title: "Double".to_owned(),
                     readout: crate::ui::sheets::double::row_mark(path.mix.double),
@@ -216,6 +220,7 @@ impl RigWerkApp {
                 },
                 ChainStage::Pitch => StageSnap {
                     stage,
+                    colour: path.colour,
                     name: "Pitch".to_owned(),
                     title: "Pitch".to_owned(),
                     readout: crate::ui::sheets::pitch::row_mark(path.mix.pitch),
@@ -230,6 +235,7 @@ impl RigWerkApp {
                 },
                 ChainStage::PreEq => StageSnap {
                     stage,
+                    colour: path.colour,
                     name: "Pre EQ".to_owned(),
                     title: "Pre EQ".to_owned(),
                     readout: "EQ".to_owned(),
@@ -248,6 +254,7 @@ impl RigWerkApp {
                 },
                 ChainStage::Gate => StageSnap {
                     stage,
+                    colour: path.colour,
                     name: "Gate".to_owned(),
                     title: "Gate".to_owned(),
                     readout: format_db(path.mix.gate.threshold_db, 0),
@@ -280,6 +287,7 @@ impl RigWerkApp {
                     };
                     StageSnap {
                         stage,
+                        colour: path.colour,
                         name: "NAM".to_owned(),
                         title,
                         readout,
@@ -300,6 +308,7 @@ impl RigWerkApp {
                     });
                     StageSnap {
                         stage,
+                        colour: path.colour,
                         name: view.map_or_else(|| "Effect".to_owned(), |view| view.name.clone()),
                         title: view.map_or_else(|| "Effect".to_owned(), |view| view.name.clone()),
                         readout: format_ms(latency),
@@ -317,6 +326,7 @@ impl RigWerkApp {
                     let none = path.cab_file.trim().is_empty();
                     StageSnap {
                         stage,
+                        colour: path.colour,
                         name: "Cab".to_owned(),
                         title: "Cab".to_owned(),
                         readout: if none {
@@ -338,6 +348,7 @@ impl RigWerkApp {
                 }
                 ChainStage::PostEq => StageSnap {
                     stage,
+                    colour: path.colour,
                     name: "Post EQ".to_owned(),
                     title: "Post EQ".to_owned(),
                     readout: "EQ".to_owned(),
@@ -458,18 +469,48 @@ impl RigWerkApp {
         } else {
             colours.strip
         };
+        let path_colour = colours.path[snap.colour as usize % colours.path.len()];
         paint::card(ui, row.rect, fill, colours.line, 4);
-        paint_cap(
-            ui,
-            row,
-            colours.path[snap.colour as usize % colours.path.len()],
-        );
+        paint_cap(ui, row, path_colour);
 
-        if row.tier == Tier::Two {
-            if let Some(well) = row.middle_well() {
-                ui.painter()
-                    .rect_filled(well, CornerRadius::same(6), colours.well);
-                paint::outline(ui, row.rect, colours.line, CornerRadius::same(4));
+        if row.tier != Tier::Collapsed {
+            let well = row.middle_well();
+            let lower_top = well.map_or(row.rect.bottom(), |well| well.top() - LOWER_LIFT);
+            let floor_radius = if row.tier == Tier::One {
+                CornerRadius {
+                    nw: 0,
+                    ne: 0,
+                    sw: 4,
+                    se: 4,
+                }
+            } else {
+                CornerRadius::ZERO
+            };
+            paint::tier(
+                ui,
+                Rect::from_min_max(
+                    pos2(row.rect.left(), row.header().bottom()),
+                    pos2(row.rect.right(), lower_top),
+                ),
+                colours,
+                floor_radius,
+            );
+            if let Some(well) = well {
+                paint::lower_tier(
+                    ui,
+                    Rect::from_min_max(pos2(row.rect.left(), lower_top), row.rect.max),
+                    colours,
+                    CornerRadius {
+                        nw: 0,
+                        ne: 0,
+                        sw: 4,
+                        se: 4,
+                    },
+                );
+                paint::well_band(ui, well, colours);
+            }
+            paint::outline(ui, row.rect, colours.line, CornerRadius::same(4));
+            if let Some(well) = well {
                 self.middle_scroll(ui, well, row, snap);
             }
         }
@@ -481,8 +522,12 @@ impl RigWerkApp {
         }
         let well = row.middle_well();
         for (index, pedal) in row.pedals.iter().enumerate() {
+            // The well's pedals end on its bottom edge; keep the pad below
+            // in the clip so their drop shadows are not cut off with them.
             let clip = if pedal.band == Band::Middle {
-                well.unwrap_or(row.rect)
+                well.map_or(row.rect, |well| {
+                    Rect::from_min_max(well.min, pos2(well.right(), row.rect.bottom()))
+                })
             } else {
                 row.rect
             };
@@ -842,12 +887,17 @@ fn chevron(ui: &mut egui::Ui, expanded: bool, name: &str) -> egui::Response {
 }
 
 fn paint_cap(ui: &egui::Ui, row: &PathRow, colour: Color32) {
-    let cap = Rect::from_min_size(row.rect.min, Vec2::new(row.rect.width(), 3.0));
+    // Inside the 1 pt border, with its inner corner radius, so the cap is
+    // clipped by the row's rounded corner instead of spilling past it.
+    let cap = Rect::from_min_size(
+        row.rect.min + Vec2::new(1.0, 1.0),
+        Vec2::new(row.rect.width() - 2.0, 3.0),
+    );
     ui.painter().rect_filled(
         cap,
         CornerRadius {
-            nw: 4,
-            ne: 4,
+            nw: 3,
+            ne: 3,
             sw: 0,
             se: 0,
         },

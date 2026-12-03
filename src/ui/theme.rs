@@ -50,17 +50,23 @@ pub(crate) fn font(face: Face, role: TypeRole) -> FontId {
 /// Both themes define every token.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Palette {
+    /// Which theme this palette is, for styles that flip with it.
+    pub(crate) theme: egui::Theme,
     pub(crate) bg: Color32,
     pub(crate) bar: Color32,
     pub(crate) strip: Color32,
     pub(crate) slot: Color32,
     /// Never under text.
     pub(crate) well: Color32,
+    /// The board's lower tier, one step below `well`.
+    pub(crate) floor_low: Color32,
     pub(crate) sheet: Color32,
     pub(crate) line: Color32,
     /// Below 3:1 on purpose: a button is known by its label and fill, not
     /// its border.
     pub(crate) line2: Color32,
+    /// The hard edge and soft drop under a raised control.
+    pub(crate) shadow: Color32,
     pub(crate) text: Color32,
     pub(crate) text2: Color32,
     pub(crate) text3: Color32,
@@ -91,14 +97,17 @@ const fn hex(rgb: u32) -> Color32 {
 }
 
 pub(crate) const DARK: Palette = Palette {
+    theme: egui::Theme::Dark,
     bg: hex(0x121211),
     bar: hex(0x0d0d0c),
     strip: hex(0x1a1918),
     slot: hex(0x222120),
     well: hex(0x0f0f0e),
+    floor_low: hex(0x0b0b0a),
     sheet: hex(0x1c1b19),
     line: hex(0x2a2825),
     line2: hex(0x3a3733),
+    shadow: hex(0x0d0d0c),
     text: hex(0xebe7df),
     text2: hex(0xb0aa9f),
     text3: hex(0x948e83),
@@ -116,14 +125,17 @@ pub(crate) const DARK: Palette = Palette {
 };
 
 pub(crate) const LIGHT: Palette = Palette {
+    theme: egui::Theme::Light,
     bg: hex(0xe9e6df),
     bar: hex(0xf4f2ed),
     strip: hex(0xfbfaf7),
     slot: hex(0xefede8),
     well: hex(0xe4e1da),
+    floor_low: hex(0xdedad2),
     sheet: hex(0xfdfcfa),
     line: hex(0xdcd8cf),
     line2: hex(0xc9c4b9),
+    shadow: hex(0xc9c4b9),
     text: hex(0x1d1c1a),
     text2: hex(0x55514a),
     text3: hex(0x6b665d),
@@ -141,6 +153,16 @@ pub(crate) const LIGHT: Palette = Palette {
 };
 
 impl Palette {
+    /// The lit centre and darker rim of a raised face, such as a stomp
+    /// button.  In dark the rim is `strip`; in light it is the control
+    /// border.
+    pub(crate) fn face(&self) -> (Color32, Color32) {
+        match self.theme {
+            Theme::Dark => (self.line2, self.strip),
+            Theme::Light => (self.sheet, self.line2),
+        }
+    }
+
     pub(crate) fn of(theme: Theme) -> &'static Self {
         match theme {
             Theme::Dark => &DARK,

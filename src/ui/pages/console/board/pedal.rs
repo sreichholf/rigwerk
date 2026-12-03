@@ -2,11 +2,12 @@
 //! never touches the app.
 
 use eframe::egui;
-use egui::{pos2, CornerRadius, Rect, Sense, Stroke, Vec2};
+use egui::{pos2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, Vec2};
 
+use super::paint;
 use crate::app::chain::ChainStage;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, Palette, TypeRole};
+use crate::ui::theme::{font, palette, with_alpha, Palette, TypeRole};
 use crate::ui::widgets::{
     arrows, dashed_rect, fit_text, palette_focus, row_info, row_menu, ChainEvent, EffectDrag,
     NamDrag, RowMenu,
@@ -15,11 +16,16 @@ use rigwerk_audio::PitchSettings;
 
 const LED_R: f32 = 4.0;
 const READOUT_H: f32 = 22.0;
-const FOOT_R: f32 = 13.0;
+const FOOT_R: f32 = 19.0;
+const FOOT_GAP: f32 = 10.0;
+const BAR_H: f32 = 4.0;
+const BAR_INSET: f32 = 8.0;
 
 /// What a pedal shows, taken once so painting does not read the app.
 pub(super) struct StageSnap {
     pub(super) stage: ChainStage,
+    /// The path's identity colour index, for the tab at the top.
+    pub(super) colour: u8,
     /// What screen readers call it: the stage or the effect's name.
     pub(super) name: String,
     /// The nameplate: a NAM capture's name, or the stage's.
@@ -134,17 +140,29 @@ pub(super) fn paint_pedal(
 ) -> Option<PedalEvent> {
     let visible = rect.intersect(clip);
     if !visible.is_positive() {
+        // Keep the hover glow from freezing at its last value when the
+        // pedal scrolls out from under the pointer.
+        ui.ctx()
+            .animate_bool_with_time(id.with("foot_glow"), false, 0.09);
         return None;
     }
     let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
-    let radius = CornerRadius::same(8);
+    // An off pedal is square throughout: a rounded fill behind the square
+    // dash shows through on a light board.
+    let radius = if snap.off {
+        CornerRadius::ZERO
+    } else {
+        CornerRadius::same(8)
+    };
+    let path = colours.path[snap.colour as usize % colours.path.len()];
+    paint::pedal_shadow(&painter, rect, colours, radius);
     painter.rect_filled(
         rect,
         radius,
         if snap.off { colours.bg } else { colours.slot },
     );
     if snap.off {
-        dashed_rect(&painter, rect.shrink(1.0), colours.line2);
+        dashed_rect(&painter, rect.shrink(2.0), colours.line2);
     } else {
         painter.rect_stroke(
             rect,
@@ -153,6 +171,26 @@ pub(super) fn paint_pedal(
             egui::StrokeKind::Inside,
         );
     }
+    painter.rect_filled(
+        Rect::from_min_size(
+            pos2(rect.left() + BAR_INSET, rect.top() + 1.0),
+            Vec2::new(rect.width() - BAR_INSET * 2.0, BAR_H),
+        ),
+        CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: 3,
+            se: 3,
+        },
+        if snap.off {
+            colours.line2
+        } else if snap.bypass || snap.paused {
+            with_alpha(path, 90)
+        } else {
+            path
+        },
+    );
+
     if snap.selected {
         painter.rect_stroke(
             rect,
@@ -380,17 +418,61 @@ fn footswitch(
     id: egui::Id,
     clip: Rect,
 ) -> Option<PedalEvent> {
-    let centre = pos2(rect.center().x, rect.bottom() - 24.0);
-    let hit = Rect::from_center_size(centre, Vec2::splat(FOOT_R * 2.0 + 4.0)).intersect(clip);
+    let rest = pos2(rect.center().x, rect.bottom() - FOOT_GAP - FOOT_R);
+    let hit = Rect::from_center_size(rest, Vec2::splat(FOOT_R * 2.0 + 8.0)).intersect(clip);
     if !hit.is_positive() {
         return None;
     }
-    let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
-    painter.circle_filled(centre, FOOT_R, colours.strip);
-    painter.circle_stroke(centre, FOOT_R, Stroke::new(2.0, colours.line2));
-    painter.circle_stroke(centre, FOOT_R - 4.0, Stroke::new(1.0, colours.slot));
     let response = ui.interact(hit, id.with("foot"), Sense::click());
-    palette_focus(ui, &response, hit);
+    let sink = if response.is_pointer_button_down_on() {
+        1.5
+    } else {
+        0.0
+    };
+    let centre = rest + Vec2::new(0.0, sink);
+    let glow = ui
+        .ctx()
+        .animate_bool_with_time(id.with("foot_glow"), response.hovered(), 0.09);
+    let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
+    let shadow = egui::epaint::Shadow {
+        offset: [0, 4],
+        blur: 10,
+        spread: 0,
+        color: with_alpha(colours.shadow, 150),
+    };
+    painter.add(shadow.as_shape(
+        Rect::from_center_size(rest, Vec2::splat(FOOT_R * 2.0)),
+        CornerRadius::same(FOOT_R as u8),
+    ));
+    if glow > 0.01 {
+        painter.circle_stroke(
+            centre,
+            FOOT_R + 2.5,
+            Stroke::new(2.0, with_alpha(colours.accent, (150.0 * glow) as u8)),
+        );
+        painter.circle_stroke(
+            centre,
+            FOOT_R + 5.0,
+            Stroke::new(1.0, with_alpha(colours.accent, (70.0 * glow) as u8)),
+        );
+    }
+    // The gradient runs to the ring's outer edge; the ring covers its flat
+    // tail, so the visible face stays a dome instead of a dark rim.
+    let face = FOOT_R - 2.0;
+    let (face_hi, face_lo) = colours.face();
+    radial_face(
+        &painter,
+        centre,
+        face,
+        Vec2::new(-0.2 * face, -0.3 * face),
+        face_hi,
+        face_lo,
+    );
+    painter.circle_stroke(centre, FOOT_R - 4.0, Stroke::new(4.0, colours.slot));
+    painter.circle_stroke(centre, FOOT_R - 1.0, Stroke::new(2.0, colours.line2));
+    if response.has_focus() {
+        painter.circle_stroke(centre, FOOT_R + 4.0, Stroke::new(1.5, colours.accent));
+    }
     let name = match snap.stage {
         ChainStage::Effect(_) => format!("Bypass {}", snap.name),
         _ if snap.on => format!("Turn {} off", snap.name),
@@ -406,6 +488,31 @@ fn footswitch(
     );
     let response = response.on_hover_text(name);
     response.clicked().then_some(PedalEvent::Bypass)
+}
+
+/// The lit face of the stomp button: the mock's radial highlight.
+fn radial_face(
+    painter: &egui::Painter,
+    centre: Pos2,
+    radius: f32,
+    focus: Vec2,
+    inner: Color32,
+    outer: Color32,
+) {
+    painter.circle_filled(centre, radius, outer);
+    // The mock's gradient reaches `strip` at 70 %, then stays flat.
+    const SEGMENTS: usize = 40;
+    const STOP: f32 = 0.7;
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(centre + focus, inner);
+    for index in 0..=SEGMENTS {
+        let angle = index as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
+        mesh.colored_vertex(centre + Vec2::angled(angle) * radius * STOP, outer);
+    }
+    for index in 0..SEGMENTS {
+        mesh.add_triangle(0, index as u32 + 1, index as u32 + 2);
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 /// The pitch stage's three states as one segmented switch.
@@ -504,7 +611,7 @@ pub(super) fn paint_add(
 ) -> bool {
     let colours = palette(ui.ctx());
     let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
-    dashed_rect(&painter, rect.shrink(1.0), colours.line2);
+    dashed_rect(&painter, rect.shrink(2.0), colours.line2);
     let ink = if enabled {
         colours.text2
     } else {

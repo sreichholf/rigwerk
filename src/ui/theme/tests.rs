@@ -56,15 +56,23 @@ fn quiet_text_reads_on_a_panel_and_stays_quieter_than_body_text() {
 
 #[test]
 fn every_token_is_the_value_the_spec_prints() {
-    let tokens: [(&str, Color32, u32, Color32, u32); 21] = [
+    let tokens: [(&str, Color32, u32, Color32, u32); 23] = [
         ("bg", DARK.bg, 0x121211, LIGHT.bg, 0xe9e6df),
         ("bar", DARK.bar, 0x0d0d0c, LIGHT.bar, 0xf4f2ed),
         ("strip", DARK.strip, 0x1a1918, LIGHT.strip, 0xfbfaf7),
         ("slot", DARK.slot, 0x222120, LIGHT.slot, 0xefede8),
         ("well", DARK.well, 0x0f0f0e, LIGHT.well, 0xe4e1da),
+        (
+            "floor_low",
+            DARK.floor_low,
+            0x0b0b0a,
+            LIGHT.floor_low,
+            0xdedad2,
+        ),
         ("sheet", DARK.sheet, 0x1c1b19, LIGHT.sheet, 0xfdfcfa),
         ("line", DARK.line, 0x2a2825, LIGHT.line, 0xdcd8cf),
         ("line2", DARK.line2, 0x3a3733, LIGHT.line2, 0xc9c4b9),
+        ("shadow", DARK.shadow, 0x0d0d0c, LIGHT.shadow, 0xc9c4b9),
         ("text", DARK.text, 0xebe7df, LIGHT.text, 0x1d1c1a),
         ("text2", DARK.text2, 0xb0aa9f, LIGHT.text2, 0x55514a),
         ("text3", DARK.text3, 0x948e83, LIGHT.text3, 0x6b665d),
@@ -119,6 +127,22 @@ fn every_token_is_the_value_the_spec_prints() {
         assert_eq!(LIGHT.path[index], hex(light), "light path `{name}`");
     }
     assert_eq!(PATH_COLOUR_NAMES, paths.map(|(name, _, _)| name));
+}
+
+#[test]
+fn the_raised_face_pair_matches_the_spec() {
+    assert_eq!(DARK.face(), (DARK.line2, DARK.strip));
+    assert_eq!(LIGHT.face(), (LIGHT.sheet, LIGHT.line2));
+}
+
+#[test]
+fn the_floor_group_labels_read_on_the_floor() {
+    for (theme, p) in palettes() {
+        for (surface, colour) in [("well", p.well), ("floor_low", p.floor_low)] {
+            let ratio = contrast(p.text2, colour);
+            assert!(ratio >= 4.5, "{theme}: text2 on {surface} is {ratio:.2}:1");
+        }
+    }
 }
 
 fn palettes() -> [(&'static str, &'static Palette); 2] {
