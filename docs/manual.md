@@ -31,7 +31,9 @@ the scope; and the input gain. A click on the device opens Setup › Input.
   after the effects, NAM blocks after them, the cab, the compressor when it
   sits after the cab, the gate (when after), Post EQ.  The
   *Double* and *Pitch* rows are off by default; the LED, or *Turn on* /
-  *Turn off* on a right-click, switches them.  The *Double* row shows its
+  *Turn off* on a right-click, switches them.  The right-click menu also
+  removes a built-in stage; *Stages* in the path name menu brings it back
+  (off).  The *Double* row shows its
   delay (`20 ms`) or *Off*; the *Pitch* row the shift, *Bypass* or *Off*;
   *Hide disabled* / *Show all* in the Paths header hides every stage that is
   off or bypassed in every path, or brings them back; an empty NAM row and
@@ -59,9 +61,9 @@ The dashed column adds an empty path, an effects return, a duplicate
 (muted), a duplicate as double, or applies a
 starting layout: *Single path*, *Dry L / Wet R*, *Blend clean*, *Dual
 amp*, *Per-output mixes*. A layout only changes routing; your effects stay
-where they are. The path name menu renames a path, sets its colour,
-duplicates it (muted) or as a double (below) and removes it; path outputs
-(L, R) are in the path sheet.
+where they are. The path name menu renames a path, sets its colour, shows
+or hides the built-in stages under *Stages*, duplicates it (muted) or as a
+double (below) and removes it; path outputs (L, R) are in the path sheet.
 
 ![Four paths](screenshots/console-4-paths.png)
 

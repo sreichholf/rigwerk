@@ -4,7 +4,7 @@ use crate::app::chain::ChainStage;
 use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
 use crate::ui::theme::configure_style;
-use crate::ui::widgets::{accesskit_frame, node_named, run_frame};
+use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
 use rigwerk_audio::{PluginFormat, PluginPref};
 
 #[test]
@@ -278,8 +278,9 @@ fn two_nam_blocks_at_the_design_size_leave_the_latency_slot() {
     add_effect(&mut app);
     app.add_nam_block(0).expect("first block");
     app.add_nam_block(0).expect("second block");
-    // The compressor's off row is one more; hide the off stages as a player
-    // with this many blocks would.
+    // The off Comp row is one more than the design size fits.  Hide the
+    // off stages, as a player with this many blocks would; with every off
+    // row shown the column scrolls, which is the intended fallback.
     app.toggle_hide_disabled();
     let tree = console_at(&mut app, eframe::egui::vec2(1440.0, 900.0));
     let (_, post_bottom) = y_of(&tree, "Post EQ");
@@ -357,4 +358,193 @@ fn hiding_disabled_keeps_the_chain_inside_its_strip() {
     app.toggle_hide_disabled();
     let _ = console_at(&mut app, eframe::egui::vec2(1040.0, 700.0));
     let _ = console_at(&mut app, eframe::egui::vec2(1440.0, 900.0));
+}
+
+fn click(input: &mut eframe::egui::RawInput, at: eframe::egui::Pos2) {
+    input.events.push(eframe::egui::Event::PointerMoved(at));
+    for pressed in [true, false] {
+        input.events.push(eframe::egui::Event::PointerButton {
+            pos: at,
+            button: eframe::egui::PointerButton::Primary,
+            pressed,
+            modifiers: eframe::egui::Modifiers::default(),
+        });
+    }
+}
+
+fn console_input() -> eframe::egui::RawInput {
+    eframe::egui::RawInput {
+        screen_rect: Some(eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::vec2(1440.0, 900.0),
+        )),
+        ..Default::default()
+    }
+}
+
+fn center(tree: &eframe::egui::accesskit::TreeUpdate, name: &str) -> eframe::egui::Pos2 {
+    let bounds = node_named(tree, name).bounds().expect(name);
+    eframe::egui::pos2(
+        ((bounds.x0 + bounds.x1) / 2.0) as f32,
+        ((bounds.y0 + bounds.y1) / 2.0) as f32,
+    )
+}
+
+fn path_menu_tree(
+    app: &mut RigWerkApp,
+    ctx: &eframe::egui::Context,
+    input: eframe::egui::RawInput,
+) -> eframe::egui::accesskit::TreeUpdate {
+    run_frame(ctx, input, |ui| app.path_menu(ui, 0, "Main"))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree")
+}
+
+fn has_label(tree: &eframe::egui::accesskit::TreeUpdate, name: &str) -> bool {
+    tree.nodes
+        .iter()
+        .any(|(_, node)| node.label() == Some(name))
+}
+
+#[test]
+fn the_path_menu_hides_a_stage_and_shows_it_off() {
+    let mut app = blank_app();
+    let ctx = eframe::egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    let tree = path_menu_tree(&mut app, &ctx, test_input(None));
+    let mut input = test_input(None);
+    click(&mut input, center(&tree, "Stages ▸"));
+    let _ = path_menu_tree(&mut app, &ctx, input);
+    let _ = path_menu_tree(&mut app, &ctx, test_input(None));
+    let tree = path_menu_tree(&mut app, &ctx, test_input(None));
+    let mut input = test_input(None);
+    click(&mut input, center(&tree, "Pre EQ"));
+    let _ = path_menu_tree(&mut app, &ctx, input);
+    assert!(!app.paths[0].as_ref().unwrap().shown.pre_eq);
+    assert!(!app.stage_on(0, ChainStage::PreEq));
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    assert!(!has_label(&tree, "Pre EQ"), "the row is gone");
+
+    let tree = path_menu_tree(&mut app, &ctx, test_input(None));
+    let mut input = test_input(None);
+    click(&mut input, center(&tree, "Stages ▸"));
+    let _ = path_menu_tree(&mut app, &ctx, input);
+    let _ = path_menu_tree(&mut app, &ctx, test_input(None));
+    let tree = path_menu_tree(&mut app, &ctx, test_input(None));
+    let mut input = test_input(None);
+    click(&mut input, center(&tree, "Pre EQ"));
+    let _ = path_menu_tree(&mut app, &ctx, input);
+    assert!(app.paths[0].as_ref().unwrap().shown.pre_eq);
+    assert!(!app.stage_on(0, ChainStage::PreEq), "it comes back off");
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    assert!(has_label(&tree, "Pre EQ"), "the row is back");
+}
+
+/// Right-clicks the row named `name` and returns the tree with its menu.
+fn row_menu_tree(
+    app: &mut RigWerkApp,
+    ctx: &eframe::egui::Context,
+    name: &str,
+) -> eframe::egui::accesskit::TreeUpdate {
+    let tree = run_frame(ctx, console_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, name);
+    let mut input = console_input();
+    input.events.push(eframe::egui::Event::PointerMoved(at));
+    for pressed in [true, false] {
+        input.events.push(eframe::egui::Event::PointerButton {
+            pos: at,
+            button: eframe::egui::PointerButton::Secondary,
+            pressed,
+            modifiers: eframe::egui::Modifiers::default(),
+        });
+    }
+    let _ = run_frame(ctx, input, |ui| app.console_page(ui));
+    let _ = run_frame(ctx, console_input(), |ui| app.console_page(ui));
+    run_frame(ctx, console_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree")
+}
+
+#[test]
+fn the_row_menu_removes_a_builtin_from_the_console() {
+    let mut app = blank_app();
+    let ctx = eframe::egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    let tree = row_menu_tree(&mut app, &ctx, "Gate");
+    let at = center(&tree, "Remove");
+    let mut input = console_input();
+    click(&mut input, at);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    assert!(!app.paths[0].as_ref().unwrap().shown.gate);
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    assert!(!has_label(&tree, "Gate"));
+}
+
+#[test]
+fn the_empty_nam_row_has_no_menu() {
+    let mut app = blank_app();
+    assert!(app.paths[0].as_ref().unwrap().nam.is_empty());
+    let ctx = eframe::egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    let tree = row_menu_tree(&mut app, &ctx, "NAM");
+    assert!(!has_label(&tree, "Remove"));
+    assert!(!has_label(&tree, "Bypass"));
+    let tree = row_menu_tree(&mut app, &ctx, "Gate");
+    assert!(has_label(&tree, "Remove"));
+}
+
+#[test]
+fn removing_a_stage_drops_the_stage_count() {
+    let mut app = blank_app();
+    app.set_stage_on(0, ChainStage::Gate, true);
+    assert_eq!(app.path_infos()[0].stages, 1);
+    app.set_path_presence(0, ChainStage::Gate, false);
+    assert_eq!(app.path_infos()[0].stages, 0);
+}
+
+#[test]
+fn removing_a_stage_is_separate_from_hide_disabled() {
+    let mut app = blank_app();
+    app.set_path_presence(0, ChainStage::Gate, false);
+    app.toggle_hide_disabled();
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    assert!(!has_label(&tree, "Gate"));
+    app.toggle_hide_disabled();
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    assert!(!has_label(&tree, "Gate"), "showing all keeps it hidden");
+
+    app.set_path_presence(0, ChainStage::Gate, true);
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    assert!(has_label(&tree, "Gate"));
+    app.toggle_hide_disabled();
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    assert!(!has_label(&tree, "Gate"), "an off stage still hides");
+    assert!(app.paths[0].as_ref().unwrap().shown.gate);
+}
+
+#[test]
+fn a_removed_compressor_closes_its_sheet() {
+    let mut app = blank_app();
+    app.open_sheet(Sheet::Compressor { path: 0 });
+    app.set_path_presence(0, ChainStage::Comp, false);
+    assert_eq!(app.chrome.sheet, None);
+}
+
+#[test]
+fn stepping_skips_a_removed_stage() {
+    let mut app = blank_app();
+    app.open_sheet(Sheet::Double { path: 0 });
+    app.set_path_presence(0, ChainStage::Pitch, false);
+    assert_eq!(
+        app.sheet_neighbour(true),
+        Some(Sheet::Compressor { path: 0 })
+    );
 }

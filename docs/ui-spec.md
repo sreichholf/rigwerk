@@ -79,7 +79,7 @@ reads.
 | **Source** | Which input channels feed a path, and whether it is *Stereo* or *Mono*. | routes, layer 1, mono sum |
 | **Path outputs** | Whether a path's L and R play at all (*L*, *R*), before any output. | OUT 1 / OUT 2 (for this) |
 | **Chain** | A path's stages, in the order the sound passes them. | signal chain, rack |
-| **Stage** | One step of a chain: *Double*, *Pitch*, *Comp*, *Pre EQ*, *Amp*, an effect, *Cab*, *Gate*, *Post EQ*. | slot, block |
+| **Stage** | One step of a chain: *Double*, *Pitch*, *Compressor* (the row reads *Comp*), *Pre EQ*, *Amp*, an effect, *Cab*, *Gate*, *Post EQ*.  A hidden stage has no row and is off. | slot, block |
 | **Double** | The stage that plays a path late and steps that time at each attack, first in an input path's chain; a return has none.  *On* or *Off*.  Its delay is not latency: the other paths do not wait for it.  *Duplicate as double* makes a copy with it on, panned against the original. | doubler |
 | **Pitch** | The built-in pitch shifter, after *Double*; a return has none.  *On*, *Bypass* or *Off*: off takes it and its latency out of the chain.  Low latency, for single notes and power chords; full chords chorus. | harmonizer, Mix (for its wet) |
 | **Delay** | *Pitch*'s reported latency and the wait it plays at, 4–40 ms: shorter for single notes and power chords, longer for full chords (the splices sit further apart).  The read delay still moves around it.  On the *Double* sheet, how late the path plays, 5–60 ms, not latency.  Never an echo. | splice, lookahead |
@@ -315,10 +315,11 @@ on paths, then the pan), so the faders line up across the screen.
 
 - A 3 pt cap in the path colour, then the name.  An issue marker follows
   the name when an issue points at this path.  The name's menu: *Rename*
-  (names are unique), *Colour ▸*, *Duplicate (muted)*, *Duplicate as
-  double* (disabled on a return or when no path can be added, the reason
-  on hover), *Apply layout ▸*, *Remove* (two-click confirm: it drops the
-  path's effects).
+  (names are unique), *Stages ▸* (a checkbox per built-in: *Double*,
+  *Pitch*, *Compressor*, *Gate*, *Cab*, *Pre EQ*, *Post EQ*), *Colour ▸*,
+  *Duplicate (muted)*, *Duplicate as double* (disabled on a return or when
+  no path can be added, the reason on hover), *Apply layout ▸*, *Remove*
+  (two-click confirm: it drops the path's effects).
 - *Source* button: `In 1 · mono`.  It opens the source popover: a 2 × 2
   grid (In 1, In 2 → L, R) and *Stereo* / *Mono*.  When the path outputs
   are not both on, the button adds `· L only` or `· R only`.
@@ -498,8 +499,9 @@ is not saved.
   editor.  Alt+↑ / Alt+↓ moves the focused effect or NAM stage.
 - The context menu is the chain row's: an effect's is *Editor*, *Controls*,
   *Bypass*, *Move up*, *Move down*, *Remove*; a NAM stage's is *Bypass*,
-  *Move up*, *Move down*, *Remove*; *Pre EQ*, *Gate*, *Cab* and *Post EQ*
-  offer *Bypass*; *Double* and *Pitch* read *Turn on* / *Turn off*.
+  *Move up*, *Move down*, *Remove*; *Comp*, *Pre EQ*, *Gate*, *Cab* and
+  *Post EQ* offer *Bypass* and *Remove*; *Double* and *Pitch* read *Turn on* /
+  *Turn off* and *Remove*.
 - The LED switches the stage: it bypasses an effect and switches the other
   stages on or off; on *Pitch* it toggles *Bypass*, and turns the stage on
   when it is off.
@@ -623,7 +625,9 @@ Right: time and preferences.
   bypass is in its sheet; *Double* has none).
   Double-click an effect opens its editor or its controls (Setup).
   Right-click: *Editor*, *Controls*, *Bypass*, *Move up*, *Move down*,
-  *Remove*; on the *Double* and *Pitch* rows, *Turn on* or *Turn off*.
+  *Remove* on an effect; *Bypass*, *Move up*, *Move down*, *Remove* on a
+  NAM stage; *Bypass* and *Remove* on *Comp*, *Pre EQ*, *Gate*, *Cab* and
+  *Post EQ*; *Turn on* or *Turn off*, then *Remove*, on *Double* and *Pitch*.
 - Drag a row to reorder inside its chain; the list scrolls at its edges.
   Alt+↑/↓ moves the focused row.  Moving an effect closes its open editor,
   as `move_plugin` does today; the hover on the drag handle says so.
@@ -634,6 +638,9 @@ Right: time and preferences.
 - With *Hide disabled* on, the chain lists only stages that pass signal.
   A bypassed effect or pitch stage, a stage switched off, and a disabled
   NAM block leave the list; the empty NAM add row and *+ Add effect* stay.
+- A stage removed from the path's *Stages* list has no row at all, with
+  *Hide disabled* on or off.  Removing is not bypassing: it turns the
+  stage off and keeps its settings, so showing it again brings it back off.
 
 ### 4.3 Sheet
 
@@ -727,6 +734,7 @@ table.
 - The chain column is at most the height the strip gives it.  The latency
   line keeps the 24 pt under that column, and a chain row does not paint
   over the fader.  The latency line and every chain row stay reachable.
+  A hidden stage has no row; the rows below it move up.
 - *Double* and *Pitch* (on or off, like *Pre EQ*; absent on a return),
   *Comp* when it sits before the EQ, *Pre EQ*, *Gate* when it sits before
   the effects, and the NAM rows before the effects stay above the effects.

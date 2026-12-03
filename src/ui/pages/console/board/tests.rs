@@ -412,7 +412,7 @@ fn the_effect_menu_moves_the_pedal_with_the_mixers_command() {
 }
 
 #[test]
-fn a_builtin_pedal_menu_only_offers_bypass() {
+fn a_builtin_pedal_menu_offers_bypass_and_remove() {
     let mut app = blank_app();
     app.chrome.board = true;
     let ctx = board_ctx();
@@ -430,6 +430,7 @@ fn a_builtin_pedal_menu_only_offers_bypass() {
         .accesskit_update
         .expect("accesskit tree");
     let _ = node_named(&tree, "Bypass");
+    let _ = node_named(&tree, "Remove");
     assert!(!labels(&tree).iter().any(|label| label == "Editor"));
     let at = center(&tree, "Bypass");
     let before = app.stage_on(0, ChainStage::Gate);
@@ -437,6 +438,36 @@ fn a_builtin_pedal_menu_only_offers_bypass() {
     click(&mut input, at, eframe::egui::PointerButton::Primary);
     let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
     assert_eq!(app.stage_on(0, ChainStage::Gate), !before);
+}
+
+#[test]
+fn a_builtin_pedal_menu_removes_the_stage() {
+    let mut app = blank_app();
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "Gate");
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Secondary);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    let _ = run_frame(&ctx, board_input(), |ui| app.console_page(ui));
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "Remove");
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    assert!(!app.paths[0].as_ref().unwrap().shown.gate);
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    assert!(!labels(&tree).iter().any(|label| label == "Gate"));
 }
 
 #[test]

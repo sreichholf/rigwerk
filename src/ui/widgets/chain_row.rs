@@ -11,6 +11,7 @@ use rigwerk_audio::EqSettings;
 
 /// Row height, fixed so a chain can scroll by rows.
 pub(crate) const CHAIN_ROW_H: f32 = 28.0;
+const MENU_MIN_W: f32 = 160.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ChainEvent {
@@ -39,6 +40,8 @@ pub(crate) enum RowMenu {
     Switch,
     Effect,
     Nam,
+    /// The empty NAM stack's add row: nothing to bypass or remove.
+    None,
 }
 
 #[derive(Clone, Copy)]
@@ -135,7 +138,7 @@ pub(crate) fn chain_row(ui: &mut egui::Ui, row: &ChainRow<'_>) -> egui::Response
         match row.menu {
             RowMenu::Effect => response.dnd_set_drag_payload(EffectDrag(row.index)),
             RowMenu::Nam => response.dnd_set_drag_payload(NamDrag(row.index)),
-            RowMenu::Builtin | RowMenu::Switch => {}
+            RowMenu::Builtin | RowMenu::Switch | RowMenu::None => {}
         }
         event = event.or(arrows(ui, &response));
     }
@@ -242,20 +245,33 @@ pub(crate) fn row_menu(
         }
         RowMenu::Builtin => {
             response.clone().context_menu(|ui| {
-                if menu_item(ui, "Bypass") {
-                    *event = Some(ChainEvent::Bypass);
-                    ui.close();
+                ui.set_min_width(MENU_MIN_W);
+                for (label, item) in [
+                    ("Bypass", ChainEvent::Bypass),
+                    ("Remove", ChainEvent::Remove),
+                ] {
+                    if menu_item(ui, label) {
+                        *event = Some(item);
+                        ui.close();
+                    }
                 }
             });
         }
         RowMenu::Switch => {
             response.clone().context_menu(|ui| {
-                if menu_item(ui, if on { "Turn off" } else { "Turn on" }) {
-                    *event = Some(ChainEvent::Bypass);
-                    ui.close();
+                ui.set_min_width(MENU_MIN_W);
+                for (label, item) in [
+                    (if on { "Turn off" } else { "Turn on" }, ChainEvent::Bypass),
+                    ("Remove", ChainEvent::Remove),
+                ] {
+                    if menu_item(ui, label) {
+                        *event = Some(item);
+                        ui.close();
+                    }
                 }
             });
         }
+        RowMenu::None => {}
     }
 }
 
@@ -289,7 +305,7 @@ pub(crate) fn arrows(ui: &egui::Ui, response: &egui::Response) -> Option<ChainEv
 }
 
 fn nam_menu(ui: &mut egui::Ui, event: &mut Option<ChainEvent>) {
-    ui.set_min_width(160.0);
+    ui.set_min_width(MENU_MIN_W);
     for (label, item) in [
         ("Bypass", ChainEvent::Bypass),
         ("Move up", ChainEvent::MoveUp),
@@ -304,7 +320,7 @@ fn nam_menu(ui: &mut egui::Ui, event: &mut Option<ChainEvent>) {
 }
 
 fn effect_menu(ui: &mut egui::Ui, event: &mut Option<ChainEvent>) {
-    ui.set_min_width(160.0);
+    ui.set_min_width(MENU_MIN_W);
     for (label, item) in [
         ("Editor", ChainEvent::Editor),
         ("Controls", ChainEvent::Controls),

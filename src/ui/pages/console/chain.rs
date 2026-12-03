@@ -156,7 +156,7 @@ impl RigWerkApp {
         // A NAM row shows its capture across the row, like an effect shows
         // its plugin; a block with none reads "Off".  The cabinet row does
         // the same for the impulse response.
-        let Some((mix, nam, nam_empty, cab_shown, cab_mark, cab_failed, cab_reason)) =
+        let Some((mix, shown, nam, nam_empty, cab_shown, cab_mark, cab_failed, cab_reason)) =
             self.paths[slot].as_ref().map(|path| {
                 let nam_empty = path.nam.is_empty();
                 let nam: Vec<NamRow> = path
@@ -183,6 +183,7 @@ impl RigWerkApp {
                 let cab_mark = if cab_none { "Off" } else { "" };
                 (
                     path.mix,
+                    path.shown,
                     nam,
                     nam_empty,
                     cab_shown,
@@ -226,21 +227,28 @@ impl RigWerkApp {
         let overloaded =
             self.issue_state.dsp.severity() == Some(crate::app::issues::IssueSeverity::Error);
         let gap = ui.spacing().item_spacing.y;
-        let double_on = !mix.is_return() && self.stage_visible(slot, ChainStage::Double);
-        let pitch_on = !mix.is_return() && self.stage_visible(slot, ChainStage::Pitch);
+        let double_on =
+            !mix.is_return() && shown.double && self.stage_visible(slot, ChainStage::Double);
+        let pitch_on =
+            !mix.is_return() && shown.pitch && self.stage_visible(slot, ChainStage::Pitch);
         let comp_input = mix.compressor.slot == StagePlacement::Input
+            && shown.compressor
             && self.stage_visible(slot, ChainStage::Comp);
         let comp_after_effects = mix.compressor.slot == StagePlacement::AfterEffects
+            && shown.compressor
             && self.stage_visible(slot, ChainStage::Comp);
-        let pre_eq_on = self.stage_visible(slot, ChainStage::PreEq);
+        let pre_eq_on = shown.pre_eq && self.stage_visible(slot, ChainStage::PreEq);
         let gate_pre = mix.gate.slot == StagePlacement::BeforeEffects
+            && shown.gate
             && self.stage_visible(slot, ChainStage::Gate);
-        let cab_on = self.stage_visible(slot, ChainStage::Cab);
+        let cab_on = shown.cab && self.stage_visible(slot, ChainStage::Cab);
         let comp_output = mix.compressor.slot == StagePlacement::Output
+            && shown.compressor
             && self.stage_visible(slot, ChainStage::Comp);
-        let gate_post =
-            mix.gate.slot == StagePlacement::Output && self.stage_visible(slot, ChainStage::Gate);
-        let post_eq_on = self.stage_visible(slot, ChainStage::PostEq);
+        let gate_post = mix.gate.slot == StagePlacement::Output
+            && shown.gate
+            && self.stage_visible(slot, ChainStage::Gate);
+        let post_eq_on = shown.post_eq && self.stage_visible(slot, ChainStage::PostEq);
         let above = above_advance(
             rows_above(
                 double_on,
@@ -602,10 +610,11 @@ impl RigWerkApp {
                 mark,
                 show_curve,
                 sample_rate: rate,
-                menu: if matches!(stage, ChainStage::Double | ChainStage::Pitch) {
-                    crate::ui::widgets::RowMenu::Switch
-                } else {
-                    crate::ui::widgets::RowMenu::Builtin
+                menu: match stage {
+                    ChainStage::Double | ChainStage::Pitch => crate::ui::widgets::RowMenu::Switch,
+                    // Only the empty stack's add row is drawn here.
+                    ChainStage::Nam(_) => crate::ui::widgets::RowMenu::None,
+                    _ => crate::ui::widgets::RowMenu::Builtin,
                 },
                 warn: false,
             },
