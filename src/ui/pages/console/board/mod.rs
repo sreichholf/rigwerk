@@ -20,7 +20,7 @@ use crate::ui::theme::{font, palette, Palette, TypeRole};
 use crate::ui::widgets::{
     format_db, horizontal_meter, popover, row_info, styled_slider, OutlineButton, SliderStyle,
 };
-use geom::{layout, Band, Board, Input, PathInput, PathRow, Port, Stroke as Cable, Tier};
+use geom::{layout, Band, Board, Input, PathInput, PathRow, Port, Side, Stroke as Cable, Tier};
 use pedal::{PedalEvent, StageSnap};
 use rigwerk_audio::path_level_gain;
 use rigwerk_audio::{MAX_EFFECTS, MAX_PATHS};
@@ -971,20 +971,33 @@ fn middle_well_of(board: &Board, port: Port) -> Option<Rect> {
                 pedal.band == Band::Middle || (row.back_in_well() && pedal.band == Band::Back);
             in_well.then(|| row.middle_well()).flatten()
         }
-        Port::MiddleOut(path) => board.rows.get(path)?.middle_well(),
+        Port::MiddleIn(path) | Port::MiddleOut(path) => board.rows.get(path)?.middle_well(),
         _ => None,
     }
 }
 
 /// The middle band's wires stay in the well; the elbows reach out of it.
 fn middle_stroke_clip(board: &Board, stroke: &Cable, default: Rect) -> Rect {
-    match (
+    if let (Some(well), Some(_)) = (
         middle_well_of(board, stroke.start),
         middle_well_of(board, stroke.end),
     ) {
-        (Some(well), Some(_)) => well,
-        _ => default,
+        return well;
     }
+    // The row's inlet or outlet lead starts or ends on a pedal's jack.  When
+    // that pedal is scrolled past the well edge, the lead must stop there
+    // instead of running over the board.
+    let lead = match (stroke.start, stroke.end) {
+        (Port::Inlet(row), Port::Jack(path, index, _)) if row == path => Some((path, index)),
+        (Port::Jack(path, index, _), Port::Outlet(row)) if row == path => Some((path, index)),
+        _ => None,
+    };
+    if let Some((path, index)) = lead {
+        if let Some(well) = middle_well_of(board, Port::Jack(path, index, Side::Left)) {
+            return well;
+        }
+    }
+    default
 }
 
 #[cfg(test)]

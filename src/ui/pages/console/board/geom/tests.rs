@@ -1198,3 +1198,122 @@ fn a_narrow_row_folds_the_back_into_the_well() {
     }
     assert_edges(&input, &board);
 }
+
+#[test]
+fn the_last_pedals_lead_is_clipped_to_the_well() {
+    let (_, board) = one_row(424.0, false);
+    let row = &board.rows[0];
+    assert_eq!(row.tier, Tier::Two);
+    let well = row.middle_well().expect("a lower well");
+    let whole = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(2000.0, 2000.0));
+    let out_of = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.end == Port::Outlet(0))
+        .expect("the row outlet lead");
+    assert_eq!(
+        super::super::middle_stroke_clip(&board, out_of, whole),
+        well
+    );
+    // The well's own inlet lead stays inside it.
+    let into_well = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.start == Port::MiddleIn(0))
+        .expect("the well inlet lead");
+    assert_eq!(
+        super::super::middle_stroke_clip(&board, into_well, whole),
+        well
+    );
+    // The front-to-well elbow still reaches out of the well.
+    let into = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.end == Port::MiddleIn(0))
+        .expect("the inlet elbow");
+    assert_eq!(super::super::middle_stroke_clip(&board, into, whole), whole);
+}
+
+#[test]
+fn a_wells_inlet_lead_is_clipped_to_the_well() {
+    use crate::app::chain::ChainStage;
+    let (_, board) = fixture(vec![path(
+        vec![
+            ChainStage::Nam(0),
+            ChainStage::Effect(0),
+            ChainStage::Cab,
+            ChainStage::Gate,
+            ChainStage::PostEq,
+        ],
+        320.0,
+        false,
+        [true, false],
+        vec![],
+        false,
+    )]);
+    let row = &board.rows[0];
+    assert_eq!(row.tier, Tier::Two);
+    assert!(row.back_in_well(), "the back folds into the well");
+    let well = row.middle_well().expect("a lower well");
+    let whole = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(2000.0, 2000.0));
+    let inlet = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.start == Port::Inlet(0))
+        .expect("the row inlet lead");
+    assert_eq!(super::super::middle_stroke_clip(&board, inlet, whole), well);
+}
+
+#[test]
+fn the_last_pedals_lead_clips_at_any_scroll() {
+    let (_, zero) = scrolled_row(overflowing_middle(), 424.0, 0.0);
+    let max = zero.rows[0].middle_scroll_max();
+    assert!(max > 0.0);
+    let (_, board) = scrolled_row(overflowing_middle(), 424.0, max);
+    let row = &board.rows[0];
+    let well = row.middle_well().expect("a lower well");
+    let whole = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(2000.0, 2000.0));
+    let out_of = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.end == Port::Outlet(0))
+        .expect("the row outlet lead");
+    assert_eq!(
+        super::super::middle_stroke_clip(&board, out_of, whole),
+        well
+    );
+}
+
+#[test]
+fn a_one_tier_rows_leads_keep_the_default_clip() {
+    use crate::app::chain::ChainStage;
+    let (_, board) = fixture(vec![path(
+        vec![ChainStage::PreEq, ChainStage::Cab, ChainStage::PostEq],
+        900.0,
+        false,
+        [true, false],
+        vec![],
+        false,
+    )]);
+    let row = &board.rows[0];
+    assert_eq!(row.tier, Tier::One);
+    let whole = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(2000.0, 2000.0));
+    let inlet = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.start == Port::Inlet(0))
+        .expect("the row inlet lead");
+    let out_of = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.end == Port::Outlet(0))
+        .expect("the row outlet lead");
+    assert_eq!(
+        super::super::middle_stroke_clip(&board, inlet, whole),
+        whole
+    );
+    assert_eq!(
+        super::super::middle_stroke_clip(&board, out_of, whole),
+        whole
+    );
+}
