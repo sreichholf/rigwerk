@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::dynamics::{db_to_amp, finite_or, pole_coeff};
 use crate::placement::StagePlacement;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -99,14 +100,6 @@ impl GateSettings {
     }
 }
 
-fn finite_or(value: f32, fallback: f32) -> f32 {
-    if value.is_finite() {
-        value
-    } else {
-        fallback
-    }
-}
-
 /// Open, close, and floor as linear gain.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Levels {
@@ -123,18 +116,6 @@ impl Levels {
         let floor = db_to_amp(settings.range_db).clamp(0.0, 1.0);
         Self { open, close, floor }
     }
-}
-
-#[inline]
-fn db_to_amp(db: f32) -> f32 {
-    10.0f32.powf(db / 20.0)
-}
-
-/// `exp(-1 / (τ · fs))`.  Knobs are that time constant, not a 10-90% rise.
-#[inline]
-fn pole_coeff(seconds: f32, sample_rate: u32) -> f32 {
-    let samples = (seconds * sample_rate as f32).max(1.0e-6);
-    (-1.0 / samples).exp()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

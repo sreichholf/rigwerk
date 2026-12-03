@@ -18,9 +18,11 @@ pub mod asio_panel;
 pub mod bridge;
 pub mod cab;
 pub mod calibration;
+pub mod compressor;
 pub mod denormal;
 pub mod devices;
 pub mod double;
+mod dynamics;
 pub mod engine;
 pub mod eq;
 pub mod extra_output;
@@ -75,6 +77,14 @@ pub use cab::{
 pub use calibration::{
     analyze_channels, click_waveform, round_trip_ms, CalibrationFailure, CalibrationState,
     MAX_ROUND_TRIP_MS,
+};
+pub use compressor::{
+    CompressorSettings, MAX_ATTACK_MS as COMP_MAX_ATTACK_MS, MAX_KNEE_DB as COMP_MAX_KNEE_DB,
+    MAX_MAKEUP_DB as COMP_MAX_MAKEUP_DB, MAX_RATIO as COMP_MAX_RATIO,
+    MAX_RELEASE_MS as COMP_MAX_RELEASE_MS, MAX_THRESHOLD_DB as COMP_MAX_THRESHOLD_DB,
+    MIN_ATTACK_MS as COMP_MIN_ATTACK_MS, MIN_KNEE_DB as COMP_MIN_KNEE_DB,
+    MIN_MAKEUP_DB as COMP_MIN_MAKEUP_DB, MIN_RATIO as COMP_MIN_RATIO,
+    MIN_RELEASE_MS as COMP_MIN_RELEASE_MS, MIN_THRESHOLD_DB as COMP_MIN_THRESHOLD_DB,
 };
 pub use devices::device_choice_label;
 pub use devices::is_low_latency_device;
