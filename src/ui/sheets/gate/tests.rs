@@ -6,7 +6,7 @@ use super::{reduction_fraction, slot_hint, GateUnit, GATE_CONTROLS};
 use crate::app::chain::{chain_stages, ChainStage};
 use crate::app::{blank_app, RigWerkApp};
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
-use rigwerk_audio::{EngineState, GateKey, GateSettings, GateSlot};
+use rigwerk_audio::{EngineState, GateKey, GateSettings, StagePlacement};
 
 fn gate(app: &RigWerkApp) -> GateSettings {
     app.paths[0].as_ref().expect("path 0").mix.gate
@@ -103,7 +103,7 @@ fn clicking_a_track_sets_its_value_through_the_path() {
 #[test]
 fn the_position_moves_the_gate_and_its_chain_row() {
     let mut app = blank_app();
-    assert_eq!(gate(&app).slot, GateSlot::Post);
+    assert_eq!(gate(&app).slot, StagePlacement::Output);
     let ctx = sheet_context();
     let tree = frame(&ctx, &mut app, Vec::new());
     assert_eq!(
@@ -112,7 +112,7 @@ fn the_position_moves_the_gate_and_its_chain_row() {
     );
     click(&ctx, &mut app, centre(&tree, "Before effects"));
 
-    assert_eq!(gate(&app).slot, GateSlot::Pre);
+    assert_eq!(gate(&app).slot, StagePlacement::BeforeEffects);
     assert_eq!(
         chain_stages(
             1,
@@ -163,7 +163,7 @@ fn reset_restores_the_defaults_and_keeps_on_off() {
         app.select_path(0);
         let edited = GateSettings {
             enabled,
-            slot: GateSlot::Pre,
+            slot: StagePlacement::BeforeEffects,
             key: GateKey::Input,
             threshold_db: -30.0,
             range_db: -20.0,
@@ -250,8 +250,8 @@ fn values_read_like_the_rest_of_the_ui() {
 
 #[test]
 fn hover_texts_keep_the_cards_explanations() {
-    assert!(slot_hint(GateSlot::Pre).starts_with("Before effects"));
-    assert!(slot_hint(GateSlot::Post).starts_with("After effects"));
+    assert!(slot_hint(StagePlacement::BeforeEffects).starts_with("Before effects"));
+    assert!(slot_hint(StagePlacement::Output).starts_with("After effects"));
     let hints: Vec<&str> = GATE_CONTROLS.iter().map(|control| control.hint).collect();
     assert!(hints[0].starts_with("Open threshold"));
     assert!(hints[2].contains("Stops chatter"));

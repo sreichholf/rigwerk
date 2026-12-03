@@ -41,6 +41,7 @@ pub mod output_map;
 pub mod panic_guard;
 pub mod path;
 pub mod pitch;
+pub mod placement;
 pub use plugins::mark_main_thread;
 #[cfg(any(test, feature = "test-support"))]
 pub use plugins::{set_test_loader, TEST_PATH};
@@ -87,13 +88,12 @@ pub use eq::{
     MAX_Q as EQ_MAX_Q, MIN_Q as EQ_MIN_Q,
 };
 pub use gate::{
-    GateKey, GateSettings, GateSlot, MAX_ATTACK_MS as GATE_MAX_ATTACK_MS,
-    MAX_HOLD_MS as GATE_MAX_HOLD_MS, MAX_HYSTERESIS_DB as GATE_MAX_HYSTERESIS_DB,
-    MAX_RANGE_DB as GATE_MAX_RANGE_DB, MAX_RELEASE_MS as GATE_MAX_RELEASE_MS,
-    MAX_THRESHOLD_DB as GATE_MAX_THRESHOLD_DB, MIN_ATTACK_MS as GATE_MIN_ATTACK_MS,
-    MIN_HOLD_MS as GATE_MIN_HOLD_MS, MIN_HYSTERESIS_DB as GATE_MIN_HYSTERESIS_DB,
-    MIN_RANGE_DB as GATE_MIN_RANGE_DB, MIN_RELEASE_MS as GATE_MIN_RELEASE_MS,
-    MIN_THRESHOLD_DB as GATE_MIN_THRESHOLD_DB,
+    GateKey, GateSettings, MAX_ATTACK_MS as GATE_MAX_ATTACK_MS, MAX_HOLD_MS as GATE_MAX_HOLD_MS,
+    MAX_HYSTERESIS_DB as GATE_MAX_HYSTERESIS_DB, MAX_RANGE_DB as GATE_MAX_RANGE_DB,
+    MAX_RELEASE_MS as GATE_MAX_RELEASE_MS, MAX_THRESHOLD_DB as GATE_MAX_THRESHOLD_DB,
+    MIN_ATTACK_MS as GATE_MIN_ATTACK_MS, MIN_HOLD_MS as GATE_MIN_HOLD_MS,
+    MIN_HYSTERESIS_DB as GATE_MIN_HYSTERESIS_DB, MIN_RANGE_DB as GATE_MIN_RANGE_DB,
+    MIN_RELEASE_MS as GATE_MIN_RELEASE_MS, MIN_THRESHOLD_DB as GATE_MIN_THRESHOLD_DB,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use limiter::safety_ceiling_linear;
@@ -148,6 +148,7 @@ pub use pitch::{
     PitchEngine, PitchMode, PitchSettings, PITCH_MAX_CENTS, PITCH_MAX_DELAY_MS,
     PITCH_MAX_SEMITONES, PITCH_MIN_CENTS, PITCH_MIN_DELAY_MS, PITCH_MIN_SEMITONES,
 };
+pub use placement::StagePlacement;
 #[cfg(any(test, feature = "test-support"))]
 pub use plugins::vst3_fixture;
 pub use plugins::PluginHandle;

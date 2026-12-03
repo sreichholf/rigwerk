@@ -3,7 +3,7 @@
 //! The gate and each NAM block sit before or after the effects as their
 //! slot says.  The cabinet always sits after the effects and the NAM blocks.
 
-use rigwerk_audio::{EqSlot, GateSlot, NamPosition, NamStack};
+use rigwerk_audio::{EqSlot, NamPosition, NamStack, StagePlacement};
 
 /// One stage of a path's chain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,7 +20,7 @@ pub(crate) enum ChainStage {
 
 pub(crate) fn chain_stages(
     effects: usize,
-    gate: GateSlot,
+    gate: StagePlacement,
     nam: &NamStack,
     is_return: bool,
 ) -> Vec<ChainStage> {
@@ -30,7 +30,7 @@ pub(crate) fn chain_stages(
         stages.push(ChainStage::Pitch);
     }
     stages.push(ChainStage::PreEq);
-    if gate == GateSlot::Pre {
+    if gate == StagePlacement::BeforeEffects {
         stages.push(ChainStage::Gate);
     }
     // An empty stack still gets one row: the sheet's way in.
@@ -47,7 +47,7 @@ pub(crate) fn chain_stages(
     stages.extend((0..effects).map(ChainStage::Effect));
     stages.extend(post.into_iter().map(ChainStage::Nam));
     stages.push(ChainStage::Cab);
-    if gate == GateSlot::Post {
+    if gate == StagePlacement::Output {
         stages.push(ChainStage::Gate);
     }
     stages.push(ChainStage::PostEq);
@@ -57,7 +57,7 @@ pub(crate) fn chain_stages(
 pub(crate) fn neighbour_stage(
     current: ChainStage,
     effects: usize,
-    gate: GateSlot,
+    gate: StagePlacement,
     nam: &NamStack,
     is_return: bool,
     forward: bool,

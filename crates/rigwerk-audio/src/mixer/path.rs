@@ -15,11 +15,12 @@ use super::super::delay::{
 };
 use super::super::double::{DoubleSettings, Doubler};
 use super::super::eq::{EqSlot, Equalizer};
-use super::super::gate::{GateKey, GateSlot, NoiseGate};
+use super::super::gate::{GateKey, NoiseGate};
 use super::super::loudness::LoudnessMeter;
 use super::super::nam::{NamPosition, NamStage};
 use super::super::path::{pan_gains, DspTime, PathControls, PathState};
 use super::super::pitch::{PitchSettings, PitchShifter};
+use super::super::placement::StagePlacement;
 use super::super::plugins::{ChainLease, MAX_ALIGN};
 use super::ramp::{PathRamps, Ramp};
 
@@ -403,8 +404,9 @@ impl PathProcessor {
         self.plan = BlockPlan {
             pre_eq: self.eq[EqSlot::Pre.index()].active(),
             post_eq: self.eq[EqSlot::Post.index()].active(),
-            gate_pre: self.gate.active() && self.gate.settings().slot == GateSlot::Pre,
-            gate_post: self.gate.active() && self.gate.settings().slot == GateSlot::Post,
+            gate_pre: self.gate.active()
+                && self.gate.settings().slot == StagePlacement::BeforeEffects,
+            gate_post: self.gate.active() && self.gate.settings().slot == StagePlacement::Output,
             gate_keyed: self.gate.settings().key == GateKey::Input,
         };
         restarted

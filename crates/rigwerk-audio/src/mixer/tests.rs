@@ -806,7 +806,8 @@ impl Source {
 /// stage, control changes mid-run, a device map crossfade and an
 /// dropout.  Feeds every device sample and meter into `hash`.
 pub fn golden_ring_render(hash: &mut Fnv) {
-    use super::super::gate::{GateSettings, GateSlot};
+    use super::super::gate::GateSettings;
+    use super::super::placement::StagePlacement;
     let shared = Shared::new(48_000);
     shared.set_source_rate(44_100);
     shared.set_bridge_buffer(BufferMode::Fixed, 5.0);
@@ -820,7 +821,7 @@ pub fn golden_ring_render(hash: &mut Fnv) {
     shared.set_eq(EqSlot::Post, post);
     let mut gate = GateSettings {
         enabled: true,
-        slot: GateSlot::Pre,
+        slot: StagePlacement::BeforeEffects,
         threshold_db: -20.0,
         ..GateSettings::default()
     };
@@ -841,7 +842,7 @@ pub fn golden_ring_render(hash: &mut Fnv) {
             8 => shared.set_mix(false, true, [true, true], [true, true], true),
             12 => shared.set_mix(false, false, [true, true], [false, true], true),
             16 => {
-                gate.slot = GateSlot::Post;
+                gate.slot = StagePlacement::Output;
                 shared.set_gate(gate);
             }
             20 => shared.clock_output.set(&OutputDeviceSettings {

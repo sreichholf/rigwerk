@@ -5,10 +5,10 @@ use crate::app::appearance::ThemeChoice;
 use crate::app::latency::{LoopbackKind, MeasuredLatency};
 use crate::app::Page;
 use rigwerk_audio::{
-    ChannelMap, EqSettings, GateKey, GateSettings, GateSlot, LegacyNamSettings, MixSide,
-    NamPosition, OutputDeviceSettings, PluginFormat, PluginPref, UnusedChannels, WasapiOutputMode,
-    MAX_EXTRA_OUTPUTS, MAX_NAM_BLOCKS, MAX_OUTPUT_CHANNELS, MAX_PATHS, VIRTUAL_OUTPUT_ID,
-    VIRTUAL_OUTPUT_NAME,
+    ChannelMap, EqSettings, GateKey, GateSettings, LegacyNamSettings, MixSide, NamPosition,
+    OutputDeviceSettings, PluginFormat, PluginPref, StagePlacement, UnusedChannels,
+    WasapiOutputMode, MAX_EXTRA_OUTPUTS, MAX_NAM_BLOCKS, MAX_OUTPUT_CHANNELS, MAX_PATHS,
+    VIRTUAL_OUTPUT_ID, VIRTUAL_OUTPUT_NAME,
 };
 
 const BACKUP: &str = PREFERENCES_BACKUP_KEY;
@@ -288,7 +288,7 @@ fn a_stored_session_name_survives_a_skipped_session_before_it() {
 fn gate_round_trips_in_preferences_and_sessions() {
     let gate = GateSettings {
         enabled: true,
-        slot: GateSlot::Pre,
+        slot: StagePlacement::BeforeEffects,
         key: GateKey::Input,
         threshold_db: -42.5,
         range_db: -55.0,
@@ -401,7 +401,7 @@ fn gate_missing_from_old_saves_uses_defaults() {
     let preferences = loaded.preferences.expect("readable");
     let gate = preferences.paths[0].gate;
     assert_eq!(gate, GateSettings::default());
-    assert_eq!(gate.slot, GateSlot::Post);
+    assert_eq!(gate.slot, StagePlacement::Output);
     assert!(!gate.enabled);
 }
 
@@ -427,7 +427,7 @@ fn a_gate_saved_before_the_key_listens_to_its_signal() {
         .expect("readable");
     let gate = preferences.paths[0].gate;
     assert!(gate.enabled);
-    assert_eq!(gate.slot, GateSlot::Pre);
+    assert_eq!(gate.slot, StagePlacement::BeforeEffects);
     assert_eq!(gate.key, GateKey::Signal);
 }
 
@@ -476,7 +476,7 @@ fn gate_knobs_are_sanitized_on_load() {
     let defaults = GateSettings::default();
     let gate = preferences.paths[0].gate;
     assert!(gate.enabled);
-    assert_eq!(gate.slot, GateSlot::Pre);
+    assert_eq!(gate.slot, StagePlacement::BeforeEffects);
     assert_eq!(gate.threshold_db, rigwerk_audio::GATE_MIN_THRESHOLD_DB);
     assert_eq!(gate.range_db, rigwerk_audio::GATE_MAX_RANGE_DB);
     assert_eq!(gate.hysteresis_db, defaults.hysteresis_db);
@@ -2339,7 +2339,7 @@ fn golden_path(name: &str) -> PathPref {
         eq_post,
         gate: GateSettings {
             enabled: true,
-            slot: GateSlot::Pre,
+            slot: StagePlacement::BeforeEffects,
             key: GateKey::Input,
             threshold_db: -45.0,
             range_db: -60.0,

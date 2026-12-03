@@ -11,10 +11,10 @@ use crate::ui::widgets::{
     format_db, quiet_heading, row_info, segmented, styled_slider, SliderStyle, CONTROL_H,
 };
 use rigwerk_audio::{
-    GateKey, GateSettings, GateSlot, GATE_MAX_ATTACK_MS, GATE_MAX_HOLD_MS, GATE_MAX_HYSTERESIS_DB,
-    GATE_MAX_RANGE_DB, GATE_MAX_RELEASE_MS, GATE_MAX_THRESHOLD_DB, GATE_MIN_ATTACK_MS,
-    GATE_MIN_HOLD_MS, GATE_MIN_HYSTERESIS_DB, GATE_MIN_RANGE_DB, GATE_MIN_RELEASE_MS,
-    GATE_MIN_THRESHOLD_DB,
+    GateKey, GateSettings, StagePlacement, GATE_MAX_ATTACK_MS, GATE_MAX_HOLD_MS,
+    GATE_MAX_HYSTERESIS_DB, GATE_MAX_RANGE_DB, GATE_MAX_RELEASE_MS, GATE_MAX_THRESHOLD_DB,
+    GATE_MIN_ATTACK_MS, GATE_MIN_HOLD_MS, GATE_MIN_HYSTERESIS_DB, GATE_MIN_RANGE_DB,
+    GATE_MIN_RELEASE_MS, GATE_MIN_THRESHOLD_DB,
 };
 
 use crate::ui::widgets::OutlineButton;
@@ -140,10 +140,16 @@ pub(crate) const GATE_CONTROLS: [GateControl; 6] = [
 ];
 
 /// What each position is for.
-pub(crate) fn slot_hint(slot: GateSlot) -> &'static str {
+pub(crate) fn slot_hint(slot: StagePlacement) -> &'static str {
     match slot {
-        GateSlot::Pre => "Before effects: gates single-coil / interface hiss into amp sims.",
-        GateSlot::Post => "After effects (default): gates idle roar / gain-stage hiss.",
+        StagePlacement::BeforeEffects => {
+            "Before effects: gates single-coil / interface hiss into amp sims."
+        }
+        StagePlacement::Output => "After effects (default): gates idle roar / gain-stage hiss.",
+        // Sanitized gate settings never hold the last two.
+        StagePlacement::Input | StagePlacement::AfterEffects => {
+            "After effects (default): gates idle roar / gain-stage hiss."
+        }
     }
 }
 
@@ -259,8 +265,11 @@ impl RigWerkApp {
         } else if gate.slot != current.slot {
             self.push_log(
                 match gate.slot {
-                    GateSlot::Pre => "Gate moved before effects.",
-                    GateSlot::Post => "Gate moved after effects.",
+                    StagePlacement::BeforeEffects => "Gate moved before effects.",
+                    // Sanitized gate settings never hold the last two.
+                    StagePlacement::Output
+                    | StagePlacement::Input
+                    | StagePlacement::AfterEffects => "Gate moved after effects.",
                 },
                 LogTone::Amber,
             );
@@ -336,21 +345,22 @@ fn controls(ui: &mut egui::Ui, gate: &mut GateSettings, colours: &Palette) {
 fn side(ui: &mut egui::Ui, gate: &mut GateSettings, reduction_db: f32, colours: &Palette) {
     quiet_heading(ui, "Position", colours);
     let mut choice = match gate.slot {
-        GateSlot::Pre => 0,
-        GateSlot::Post => 1,
+        StagePlacement::Output => 1,
+        // Sanitized gate settings never hold the last two.
+        StagePlacement::BeforeEffects | StagePlacement::Input | StagePlacement::AfterEffects => 0,
     };
     let response = segmented(ui, &mut choice, &["Before effects", "After effects"]);
     if response.changed() {
         gate.slot = if choice == 0 {
-            GateSlot::Pre
+            StagePlacement::BeforeEffects
         } else {
-            GateSlot::Post
+            StagePlacement::Output
         };
     }
     response.on_hover_text(format!(
         "{}\n{}",
-        slot_hint(GateSlot::Pre),
-        slot_hint(GateSlot::Post)
+        slot_hint(StagePlacement::BeforeEffects),
+        slot_hint(StagePlacement::Output)
     ));
     ui.add_space(16.0);
     quiet_heading(ui, "Listens to", colours);

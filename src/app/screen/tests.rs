@@ -91,9 +91,9 @@ fn a_stage_sheet_selects_its_path_and_marks_its_stage() {
 
 #[test]
 fn previous_and_next_walk_the_chain_in_signal_order() {
-    use rigwerk_audio::GateSlot;
+    use rigwerk_audio::StagePlacement;
     let mut app = with_effects(&["A", "B"]);
-    app.path_mut().mix.gate.slot = GateSlot::Pre;
+    app.path_mut().mix.gate.slot = StagePlacement::BeforeEffects;
     app.open_sheet(Sheet::Double { path: 0 });
     assert_eq!(app.sheet_neighbour(false), None, "the double is first");
     let mut seen = vec![app.chrome.sheet.unwrap()];
@@ -120,7 +120,7 @@ fn previous_and_next_walk_the_chain_in_signal_order() {
             },
         ]
     );
-    app.path_mut().mix.gate.slot = GateSlot::Post;
+    app.path_mut().mix.gate.slot = StagePlacement::Output;
     assert!(app.step_sheet(false));
     assert_eq!(app.chrome.sheet, Some(Sheet::Gate { path: 0 }));
     app.open_sheet(Sheet::Path { path: 0 });

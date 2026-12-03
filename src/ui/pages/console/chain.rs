@@ -19,7 +19,7 @@ use crate::ui::widgets::{
     add_effect_row, chain_event, chain_row, effects_header, format_db, ChainEvent, ChainMark,
     ChainRow, EffectDrag, NamDrag, CHAIN_ROW_H,
 };
-use rigwerk_audio::{GateSlot, NamPosition, MAX_EFFECTS};
+use rigwerk_audio::{NamPosition, StagePlacement, MAX_EFFECTS};
 
 /// Includes the gap under the row.
 const ROW_PITCH: f32 = CHAIN_ROW_H + 4.0;
@@ -216,10 +216,11 @@ impl RigWerkApp {
         let double_on = !mix.is_return() && self.stage_visible(slot, ChainStage::Double);
         let pitch_on = !mix.is_return() && self.stage_visible(slot, ChainStage::Pitch);
         let pre_eq_on = self.stage_visible(slot, ChainStage::PreEq);
-        let gate_pre = mix.gate.slot == GateSlot::Pre && self.stage_visible(slot, ChainStage::Gate);
+        let gate_pre = mix.gate.slot == StagePlacement::BeforeEffects
+            && self.stage_visible(slot, ChainStage::Gate);
         let cab_on = self.stage_visible(slot, ChainStage::Cab);
         let gate_post =
-            mix.gate.slot == GateSlot::Post && self.stage_visible(slot, ChainStage::Gate);
+            mix.gate.slot == StagePlacement::Output && self.stage_visible(slot, ChainStage::Gate);
         let post_eq_on = self.stage_visible(slot, ChainStage::PostEq);
         let above = above_advance(
             rows_above(
