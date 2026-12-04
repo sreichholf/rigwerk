@@ -2,11 +2,11 @@
 //! A button with its own meaning keeps its own look.
 
 use eframe::egui;
-use egui::{CornerRadius, RichText, Stroke, Vec2};
+use egui::{CornerRadius, RichText, Vec2};
 
 use super::{fit_text, row_info};
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, TypeRole};
+use crate::ui::theme::{font, palette, tune_button_visuals, TypeRole};
 
 /// Height of an outline button and a text field.
 pub(crate) const CONTROL_H: f32 = 28.0;
@@ -65,16 +65,13 @@ impl<'a> OutlineButton<'a> {
             .corner_radius(CornerRadius::same(4))
             .min_size(Vec2::new(width, CONTROL_H));
         // The theme's padding is for taller buttons: fit the text into
-        // the one height instead. The theme's hover is the accent
-        // border; locking the fill would hide it. A disabled button
-        // keeps the resting face, with the dim letter set above.
+        // the one height instead. A menu clears the inactive stroke, so
+        // the outline is set here. Hover still comes from that face; a
+        // locked stroke would hide it.
         let text_h = ui.fonts_mut(|fonts| fonts.row_height(&text_font));
         let response = ui
             .scope(|ui| {
-                let widgets = &mut ui.visuals_mut().widgets;
-                widgets.noninteractive.bg_fill = colours.slot;
-                widgets.noninteractive.weak_bg_fill = colours.slot;
-                widgets.noninteractive.bg_stroke = Stroke::new(1.0, colours.line2);
+                tune_button_visuals(ui, false, colours.slot, colour);
                 ui.spacing_mut().button_padding.y = ((CONTROL_H - text_h) / 2.0).max(0.0);
                 ui.add_enabled(self.enabled, button)
             })

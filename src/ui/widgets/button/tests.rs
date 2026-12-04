@@ -43,6 +43,30 @@ fn a_glyph_button_is_named_and_shows_its_label_as_the_value() {
 }
 
 #[test]
+fn an_outline_button_keeps_its_border_inside_a_menu() {
+    let ctx = egui::Context::default();
+    theme::configure_style(&ctx);
+    let output = run_frame(&ctx, test_input(None), |ui| {
+        egui::menu::menu_style(ui.style_mut());
+        OutlineButton::new("Save").show(ui);
+    });
+    let line2 = theme::palette(&ctx).line2;
+    let found = output
+        .shapes
+        .iter()
+        .any(|clipped| shape_has_stroke(&clipped.shape, line2));
+    assert!(found, "a menu clears the inactive stroke");
+}
+
+fn shape_has_stroke(shape: &egui::Shape, colour: egui::Color32) -> bool {
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter().any(|shape| shape_has_stroke(shape, colour)),
+        egui::Shape::Rect(rect) => rect.stroke.color == colour && rect.stroke.width > 0.0,
+        _ => false,
+    }
+}
+
+#[test]
 fn a_full_width_button_shortens_its_label() {
     let ctx = egui::Context::default();
     let mut width = 0.0;
