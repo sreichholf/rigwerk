@@ -347,11 +347,6 @@ impl crate::app::RigWerkApp {
         if matches!(stage, ChainStage::Nam(_)) && path.nam.is_empty() {
             return true;
         }
-        // A bypassed pitch still has latency, but it is off as far as the
-        // player hears it; the effects' bypass hides the same way.
-        if matches!(stage, ChainStage::Pitch) {
-            return path.mix.pitch.enabled && !path.mix.pitch.bypass;
-        }
         self.stage_on(slot, stage)
     }
 

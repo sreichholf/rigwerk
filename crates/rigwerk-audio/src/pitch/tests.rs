@@ -261,7 +261,7 @@ pub fn a_non_finite_input_is_recovered_from() {
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn the_default_is_off_and_fully_wet() {
     let s = PitchSettings::default();
-    assert!(!s.enabled && !s.bypass);
+    assert!(!s.enabled);
     assert_eq!(
         (s.semitones, s.cents, s.wet, s.delay_ms),
         (0, 0.0, 1.0, 4.0)
@@ -329,10 +329,34 @@ pub fn an_old_save_without_a_delay_plays_at_4_ms() {
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn an_old_save_with_a_bypassed_pitch_loads_it_off() {
+    let s: PitchSettings = ron::from_str(
+        "(enabled: true, bypass: true, semitones: -2, cents: 10.0, wet: 0.5, delay_ms: 12.0)",
+    )
+    .expect("old RON");
+    assert_eq!(
+        s,
+        PitchSettings {
+            enabled: false,
+            semitones: -2,
+            cents: 10.0,
+            wet: 0.5,
+            delay_ms: 12.0,
+            ..PitchSettings::default()
+        }
+    );
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn the_saved_settings_carry_no_bypass() {
+    let text = ron::to_string(&on(-2)).expect("RON");
+    assert!(!text.contains("bypass"), "{text}");
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn sanitized_clamps_every_field() {
     let wild = PitchSettings {
         enabled: true,
-        bypass: true,
         semitones: 40,
         cents: f32::NAN,
         wet: 3.0,
@@ -345,7 +369,7 @@ pub fn sanitized_clamps_every_field() {
     assert_eq!(wild.cents, 0.0);
     assert_eq!(wild.wet, 1.0);
     assert_eq!(wild.delay_ms, DEFAULT_DELAY_MS);
-    assert!(wild.enabled && wild.bypass);
+    assert!(wild.enabled);
     let low = PitchSettings {
         semitones: -100,
         cents: -400.0,
@@ -393,37 +417,17 @@ pub fn off_passes_the_input_bit_for_bit() {
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
-pub fn bypass_plays_the_delayed_input_and_does_not_step() {
+pub fn a_zero_wet_plays_the_delayed_dry_input() {
     let rate = 48_000;
     let input = sine(rate, 196.0, 0.6);
     let mut shifter = PitchShifter::new(rate, 0);
-    shifter.update(on(-5), rate);
-    let flip = 40;
-    let (out, latencies) = drive(&mut shifter, &input, 128, |index, s| {
-        if index == flip {
-            s.update(
-                PitchSettings {
-                    bypass: true,
-                    ..on(-5)
-                },
-                rate,
-            );
-        }
-    });
+    shifter.update(PitchSettings { wet: 0.0, ..on(-5) }, rate);
+    let (out, latencies) = drive(&mut shifter, &input, 128, |_, _| {});
     let latency = spec(rate, DEFAULT_DELAY_MS).latency as usize;
     assert!(latencies.iter().all(|&l| l as usize == latency));
-    // Once the crossfade is over, the delayed dry signal exactly.
-    let settled = flip * 128 + (BYPASS_FADE_SECONDS * rate as f32) as usize + 1;
-    for i in settled..out.len() {
+    for i in latency..out.len() {
         assert!((out[i] - input[i - latency]).abs() < 1e-6, "sample {i}");
     }
-    // No step: the largest sample-to-sample move stays that of the sines.
-    let step = out
-        .windows(2)
-        .map(|w| (w[1] - w[0]).abs())
-        .fold(0.0f32, f32::max);
-    let slope = 0.25 * TAU as f32 * 196.0 / rate as f32;
-    assert!(step < 1.5 * slope, "a step of {step}");
 }
 
 /// Switches the stage on (or off, when `on_before`) at block 30 and checks
@@ -700,11 +704,10 @@ pub fn processing_allocates_and_frees_nothing() {
     let input = signal(48_000, 0.05);
     let mut buf = vec![[0.0f32; 4]; 256];
     let mut changes = Vec::new();
-    for (semitones, wet, bypass) in [(-5, 1.0, false), (-12, 0.5, false), (7, 0.8, true)] {
+    for (semitones, wet) in [(-5, 1.0), (-12, 0.5), (7, 0.8)] {
         changes.push((
             PitchSettings {
                 wet,
-                bypass,
                 ..on(semitones)
             },
             48_000,

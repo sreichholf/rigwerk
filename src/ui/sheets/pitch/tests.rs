@@ -104,7 +104,6 @@ fn shifts_read_with_the_real_minus_and_their_unit() {
         }),
         "+0.10 st"
     );
-    assert_eq!(row_mark(PitchSettings { bypass: true, ..on }), "Bypass");
     assert_eq!(
         row_mark(PitchSettings {
             enabled: false,
@@ -115,7 +114,7 @@ fn shifts_read_with_the_real_minus_and_their_unit() {
 }
 
 #[test]
-fn the_three_states_round_trip_and_off_keeps_the_bypass() {
+fn the_two_states_round_trip_and_keep_the_shift() {
     let base = PitchSettings {
         semitones: 5,
         ..PitchSettings::default()
@@ -124,18 +123,16 @@ fn the_three_states_round_trip_and_off_keeps_the_bypass() {
         assert_eq!(state_index(with_state(base, index)), index);
         assert_eq!(with_state(base, index).semitones, 5, "only the state moves");
     }
-    let bypassed = with_state(base, 1);
-    let off = with_state(bypassed, 2);
-    assert!(!off.enabled && off.bypass, "off keeps the bypass");
-    assert_eq!(state_index(off), 2);
-    assert!(!with_state(off, 0).bypass, "on clears it");
+    let off = with_state(base, 1);
+    assert!(!off.enabled);
+    assert_eq!(state_index(off), 1);
+    assert!(with_state(off, 0).enabled);
 }
 
 #[test]
 fn reset_restores_the_settings_and_keeps_the_state() {
     let edited = PitchSettings {
         enabled: true,
-        bypass: true,
         semitones: -5,
         cents: 20.0,
         wet: 0.5,
@@ -147,7 +144,6 @@ fn reset_restores_the_settings_and_keeps_the_state() {
         reset_pitch(edited),
         PitchSettings {
             enabled: true,
-            bypass: true,
             ..PitchSettings::default()
         }
     );
@@ -258,18 +254,17 @@ fn the_steppers_go_through_the_path() {
 }
 
 #[test]
-fn the_header_switches_the_stage_on_bypassed_and_off() {
+fn the_header_switches_the_stage_on_and_off() {
     let mut app = blank_app();
     app.open_sheet(Sheet::Pitch { path: 0 });
     let ctx = sheet_context();
     let tree = frame(&ctx, &mut app, Vec::new(), header);
     let _ = node_named(&tree, "Pitch");
     assert_eq!(node_named(&tree, "Off").toggled(), Some(Toggled::True));
+    assert!(!drawn(&tree, "Bypass"));
 
-    click(&ctx, &mut app, "Bypass", header);
-    assert!(pitch(&app).enabled && pitch(&app).bypass);
     click(&ctx, &mut app, "On", header);
-    assert!(pitch(&app).enabled && !pitch(&app).bypass);
+    assert!(pitch(&app).enabled);
     assert!(app.stage_on(0, crate::app::chain::ChainStage::Pitch));
     click(&ctx, &mut app, "Off", header);
     assert!(!pitch(&app).enabled);

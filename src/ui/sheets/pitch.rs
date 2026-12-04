@@ -1,6 +1,5 @@
-//! The pitch sheet.  Off takes the stage and its latency out; bypass plays
-//! dry at the same delay and keeps the stage.  [`RigWerkApp::apply_pitch`]
-//! clamps; the widgets do not.
+//! The pitch sheet.  Off takes the stage and its latency out; on shifts the
+//! sound.  [`RigWerkApp::apply_pitch`] clamps; the widgets do not.
 
 use eframe::egui;
 use egui::{Align, Layout, RichText, Vec2};
@@ -24,7 +23,7 @@ const ROW_H: f32 = 28.0;
 pub(super) const MAX_CONTROLS_W: f32 = 640.0;
 
 pub(crate) const RESET_HINT: &str =
-    "Restore the shift, wet, delay, engine and mode to the defaults. On, Bypass and Off are kept.";
+    "Restore the shift, wet, delay, engine and mode to the defaults. On and Off are kept.";
 
 pub(crate) const USE_HINT: &str = "Attacks stay intact. Best for single notes and power chords; \
      full chords chorus, less with a longer delay.";
@@ -138,46 +137,28 @@ fn mode_index(mode: PitchMode) -> usize {
     of(mode).or_else(|| of(PitchMode::default())).unwrap_or(0)
 }
 
-/// The header's three states, in their order.
-pub(crate) const STATES: [&str; 3] = ["On", "Bypass", "Off"];
-const STATE_HINTS: [&str; 3] = [
+/// The header's two states, in their order.
+pub(crate) const STATES: [&str; 2] = ["On", "Off"];
+const STATE_HINTS: [&str; 2] = [
     "On: shifts the pitch. The path waits for its latency.",
-    "Bypass: plays the dry signal at the same delay, so the paths stay aligned.",
     "Off: out of the chain, with no latency.",
 ];
 
-/// The header's choice for `pitch`: 0 on, 1 bypassed, 2 off.
+/// The header's choice for `pitch`: 0 on, 1 off.
 pub(crate) fn state_index(pitch: PitchSettings) -> usize {
-    match (pitch.enabled, pitch.bypass) {
-        (true, false) => 0,
-        (true, true) => 1,
-        (false, _) => 2,
-    }
+    usize::from(!pitch.enabled)
 }
 
-/// `pitch` with the header's choice `index` applied.  Off keeps the
-/// bypass, so the stage returns to it; on and bypass set both.
+/// `pitch` with the header's choice `index` applied.
 pub(crate) fn with_state(pitch: PitchSettings, index: usize) -> PitchSettings {
-    match index {
-        0 => PitchSettings {
-            enabled: true,
-            bypass: false,
-            ..pitch
-        },
-        1 => PitchSettings {
-            enabled: true,
-            bypass: true,
-            ..pitch
-        },
-        _ => PitchSettings {
-            enabled: false,
-            ..pitch
-        },
+    PitchSettings {
+        enabled: index == 0,
+        ..pitch
     }
 }
 
-/// *On* / *Bypass* / *Off* for the sheet header.  The new settings when the
-/// choice moved.
+/// *On* / *Off* for the sheet header.  The new settings when the choice
+/// moved.
 pub(crate) fn state_switch(ui: &mut egui::Ui, pitch: PitchSettings) -> Option<PitchSettings> {
     let mut choice = state_index(pitch);
     segmented_hinted(ui, &mut choice, &STATES, &STATE_HINTS)
@@ -222,13 +203,10 @@ fn format_delay(delay_ms: f32) -> String {
 }
 
 /// The chain row's mark: the shift (`−2 st`, `−1.95 st` with cents) while
-/// on, *Bypass* while bypassed, *Off* while off.
+/// on, *Off* while off.
 pub(crate) fn row_mark(pitch: PitchSettings) -> String {
     if !pitch.enabled {
         return "Off".to_owned();
-    }
-    if pitch.bypass {
-        return "Bypass".to_owned();
     }
     let cents = pitch.cents.round();
     if cents == 0.0 {
@@ -238,11 +216,10 @@ pub(crate) fn row_mark(pitch: PitchSettings) -> String {
     format!("{}{:.2} st", sign(shift), shift.abs())
 }
 
-/// `pitch` back to the defaults, keeping on, bypass and off.
+/// `pitch` back to the defaults, keeping on and off.
 pub(crate) fn reset_pitch(pitch: PitchSettings) -> PitchSettings {
     PitchSettings {
         enabled: pitch.enabled,
-        bypass: pitch.bypass,
         ..PitchSettings::default()
     }
 }

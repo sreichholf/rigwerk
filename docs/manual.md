@@ -34,7 +34,7 @@ the scope; and the input gain. A click on the device opens Setup › Input.
   *Turn off* on a right-click, switches them.  The right-click menu also
   removes a built-in stage; *Stages* in the path name menu brings it back
   (off).  The *Double* row shows its
-  delay (`20 ms`) or *Off*; the *Pitch* row the shift, *Bypass* or *Off*;
+  delay (`20 ms`) or *Off*; the *Pitch* row the shift or *Off*;
   *Hide disabled* / *Show all* in the Paths header hides every stage that is
   off or bypassed in every path, or brings them back; an empty NAM row and
   *+ Add effect* stay so both groups can still be filled;
@@ -159,13 +159,13 @@ and each strip shows a thin meter.
     it is just a delay.
   - A return has no *Double*, and cannot be duplicated as one.
 - **Pitch** shifts the whole guitar, all strings at once.
-  - *On* / *Bypass* / *Off* in the header.  *Off* (the default) takes the
-    stage and its latency out of the chain.  *Bypass* plays the dry signal
-    at the same delay, so switching between *On* and *Bypass* does not
-    move the alignment.
+  - *On* / *Off* in the header.  *Off* (the default) takes the stage and
+    its latency out of the chain.
   - *Semitones* −12 to +12, with − and + beside the slider; *Cents* −50 to
     +50; *Wet* 0–100 % (default 100 %).  Below 100 % the dry signal plays
-    with the shifted one, e.g. to double a note an octave down.
+    with the shifted one, e.g. to double a note an octave down.  At 0 % it
+    plays only the delayed dry signal and still adds its latency; *Off* is
+    the setting that removes both.
   - *Delay* 4–40 ms (default 4 ms): shorter for single notes and power
     chords, longer for full chords (smoother: the splices sit further
     apart, so every note sounds that much later).  It is the latency the
@@ -188,8 +188,8 @@ and each strip shows a thin meter.
     older build loads *Fast* as *Ultrafast*, *Quality* as *Balanced* and
     *Ultra* as *Sustain*.  Changing the engine or the mode dips the path
     like switching on.
-  - *Reset* restores shift, wet, delay, engine and mode; *On* / *Bypass* /
-    *Off* stays.
+  - *Reset* restores shift, wet, delay, engine and mode; *On* / *Off*
+    stays.
   - The stage plays (L + R) / 2 on both sides, so a path that carries
     only one side comes out 6 dB quieter.  Both sides are written, so it
     also fills a path side switched off before the chain.

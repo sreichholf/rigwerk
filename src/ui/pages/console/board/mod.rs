@@ -224,7 +224,6 @@ impl RigWerkApp {
                     reason: None,
                     selected: context.sheet == Some(Sheet::Double { path: slot }),
                     paused: false,
-                    pitch: None,
                     empty: false,
                 },
                 ChainStage::Pitch => StageSnap {
@@ -233,14 +232,13 @@ impl RigWerkApp {
                     name: "Pitch".to_owned(),
                     title: "Pitch".to_owned(),
                     readout: crate::ui::sheets::pitch::row_mark(path.mix.pitch),
-                    on: path.mix.pitch.enabled && !path.mix.pitch.bypass,
+                    on: path.mix.pitch.enabled,
                     off: !path.mix.pitch.enabled,
-                    bypass: path.mix.pitch.enabled && path.mix.pitch.bypass,
+                    bypass: false,
                     failed: false,
                     reason: None,
                     selected: context.sheet == Some(Sheet::Pitch { path: slot }),
                     paused: false,
-                    pitch: Some(path.mix.pitch),
                     empty: false,
                 },
                 ChainStage::Comp => StageSnap {
@@ -256,7 +254,6 @@ impl RigWerkApp {
                     reason: None,
                     selected: context.sheet == Some(Sheet::Compressor { path: slot }),
                     paused: false,
-                    pitch: None,
                     empty: false,
                 },
                 ChainStage::PreEq => StageSnap {
@@ -276,7 +273,6 @@ impl RigWerkApp {
                             post: false,
                         }),
                     paused: false,
-                    pitch: None,
                     empty: false,
                 },
                 ChainStage::Gate => StageSnap {
@@ -292,7 +288,6 @@ impl RigWerkApp {
                     reason: None,
                     selected: context.sheet == Some(Sheet::Gate { path: slot }),
                     paused: false,
-                    pitch: None,
                     empty: false,
                 },
                 ChainStage::Nam(index) => {
@@ -326,7 +321,6 @@ impl RigWerkApp {
                         reason: block.and_then(|block| block.error.clone()),
                         selected: context.sheet == Some(Sheet::Nam { path: slot, index }),
                         paused: false,
-                        pitch: None,
                         empty: block.is_none(),
                     }
                 }
@@ -348,7 +342,6 @@ impl RigWerkApp {
                         reason: view.and_then(|view| view.error.clone()),
                         selected: context.sheet == Some(Sheet::Effect { path: slot, index }),
                         paused: view.is_some_and(|view| view.paused),
-                        pitch: None,
                         empty: false,
                     }
                 }
@@ -373,7 +366,6 @@ impl RigWerkApp {
                         reason: path.cab_error.clone(),
                         selected: context.sheet == Some(Sheet::Cab { path: slot }),
                         paused: false,
-                        pitch: None,
                         empty: false,
                     }
                 }
@@ -394,7 +386,6 @@ impl RigWerkApp {
                             post: true,
                         }),
                     paused: false,
-                    pitch: None,
                     empty: false,
                 },
             })
@@ -603,9 +594,6 @@ impl RigWerkApp {
                         }
                         Some(PedalEvent::Bypass) => {
                             self.set_stage_on(snap.slot, stage, !stage_snap.on);
-                        }
-                        Some(PedalEvent::Pitch(next)) => {
-                            self.apply_pitch(stage_snap.pitch.unwrap_or_default(), next, false);
                         }
                         Some(PedalEvent::Chain(event)) => {
                             self.chain_row_event(

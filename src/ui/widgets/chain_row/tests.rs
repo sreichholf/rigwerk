@@ -435,14 +435,15 @@ fn a_switched_row_reads_on_and_off_not_bypassed() {
 }
 
 #[test]
-fn a_bypassed_pitch_row_reads_bypass_not_on() {
-    let bypassed = ChainRow {
+fn a_switched_pitch_row_reads_its_shift_not_on() {
+    let shifted = ChainRow {
         on: true,
         menu: RowMenu::Switch,
-        ..row("Pitch", ChainMark::Label("Bypass"))
+        ..row("Pitch", ChainMark::Label("−2 st"))
     };
     let tree = accesskit_frame(|ui| {
-        chain_row(ui, &bypassed);
+        chain_row(ui, &shifted);
     });
-    assert_eq!(node_named(&tree, "Pitch").value(), Some("Bypass"));
+    assert_eq!(node_named(&tree, "Pitch").value(), Some("−2 st"));
+    assert_eq!(node_named(&tree, "Pitch on").toggled(), Some(Toggled::True));
 }
