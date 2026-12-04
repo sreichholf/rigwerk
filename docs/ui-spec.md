@@ -70,6 +70,7 @@ reads.
 |---|---|---|
 | **Bridge** | RigWerk running: the input, the paths and the outputs.  You start and stop it. | Live Bridge, Linking, "bridge live" |
 | **Input** | The device RigWerk listens to.  Its channels are *In 1* and *In 2*. | capture, IN CLOCK |
+| **File input** *(new)* | A WAV played into the paths in place of the input.  The input device stays open as the clock. | reamp track |
 | **Input gain** | The input's level in dB.  *Gain* alone is only an EQ band's boost or cut. | input level |
 | **Output** | Any device RigWerk plays on. | endpoint, sink |
 | **Clock output** | The output whose callback runs the paths.  Exactly one. | clock device, OUT CLOCK |
@@ -113,6 +114,7 @@ reads.
 | **Session** | A saved setup: devices, paths, effects, outputs. | patch, preset |
 | **Layout** | A starting arrangement of paths and channel maps, applied to the current setup: *Single path*, *Dry L / Wet R*, *Blend clean*, *Dual amp*, *Per-output mixes*. | START FROM, card |
 | **Take** | One recording file.  It is named after the session. | (kept) |
+| **Dry take** *(new)* | The input as played, before any path, recorded with a take.  *Reamp* is only the menu verb (*Reamp this take*). | DI (for this) |
 | **Demo device** | A built-in stand-in device used without hardware. | preview |
 | **Issue** | Something that needs attention: an *error* (something is broken) or a *warning*. | (kept) |
 | **Driver panel** | An ASIO driver's own settings window. | Panel |
@@ -227,6 +229,8 @@ Left to right:
   - per session *Delete*, with a two-click confirm.
   - *edited* *(new)* compares the fields a session stores (devices, rates,
     buffers, paths, effects, outputs, metronome); `RigWerkApp::session_edited`.
+  - A session does not store the file input *(new)*: loading one starts on
+    *Device*, and switching to *File* does not make it *edited*.
   - The session name also names takes (`app/record.rs`).
 - **Bridge state**: a dot and *Stopped*, *Starting…*, *Running*, *Demo*
   (demo devices, today's *Preview active*), *Stopping…* or *Error*, then
@@ -237,7 +241,19 @@ Left to right:
   The arrow opens: what is recorded (the clock output, or on Windows the
   virtual output when there is one; automatic, as today:
   `app::record::record_source`), *Record the metronome and test clicks*,
-  and the last take's path, selectable to copy.
+  *Also record the dry input* *(new)*, and the last take's path,
+  selectable to copy.
+  - *Also record the dry input* is a preference (`#[serde(default)]`).  It
+    writes the input channels that are on to `<take name> dry.wav` beside
+    the take: same first frame, same length, mono when one channel is on.
+    The line under it names them: `Dry input: In 1 (mono)`, `Dry input: In
+    1 + In 2`.  The writer thread in `audio::record` opens both files.
+  - The last-take line lists both files, each selectable to copy.
+  - *Reamp this take* *(new)*, after a take with a dry file: the input
+    switches to *File*, loads that file and parks at `0:00`.
+  - With the file input stopped, Rec starts the file from its position on
+    the same block, so the take lines up sample for sample with the dry
+    file.  Rec while the file plays records from there.
 - **Metronome**: tempo, rhythm, and the beat number with the downbeat in the
   accent while it runs (today's BEAT).  A click starts or stops it; the arrow
   opens tempo (40–240 BPM), rhythm and level.
@@ -255,7 +271,8 @@ Left to right:
 Mono, left to right:
 
 - drivers and rates, input then clock output: `ASIO → WASAPI · 48 → 44.1
-  kHz`, or `PipeWire · 48 kHz` when they are the same;
+  kHz`, or `PipeWire · 48 kHz` when they are the same.  On the file input
+  *(new)*: `File → PipeWire · 48 kHz`, the clock output after the arrow;
 - buffer sizes: `64 / 128 smp`, or one value when equal;
 - `Estimated 7.6 ms`, `Measured 8.9 ms` (*not measured*, or *stale* with
   the reason on hover);
@@ -303,6 +320,9 @@ on paths, then the pan), so the faders line up across the screen.
 
 **Input strip**
 
+- *Device* / *File* *(new)*, a segmented choice.  The input device stays
+  open as the clock either way; only what the paths hear changes, never a
+  mix of both.
 - Device name, driver and channel count.  A click opens Setup › Input.
 - *In 1* / *In 2* toggles.
 - Scope.  A click opens the scope sheet: input and output overlaid, the
@@ -310,6 +330,24 @@ on paths, then the pan), so the faders line up across the screen.
 - *Driver panel* when the input is ASIO.  Disabled until the bridge runs on
   that driver, with that reason on hover.
 - Input gain fader, stereo meter.
+
+On *File* *(new)* the header reads *File* in the accent, and the strip
+holds:
+
+- the file name with a `▾`: *Open file…* (a native dialog, parented like
+  the folder dialogs), the recent dry takes, *Show in folder*;
+- play / pause, *Loop*, a position bar that seeks on click or drag, and
+  `elapsed / length`;
+- *In 1* / *In 2* pick the file's channels the way they pick the device's.
+  A mono file lights only *In 1*;
+- the input gain fader trims the file; the meter reads the file.
+
+At the end of the file without *Loop* it stops and the paths hear
+silence; nothing switches back to *Device*.  A file at a rate other than
+the clock output's is refused, like a NAM capture at the wrong rate: the
+strip reads `44.1 kHz file.  The output runs at 48 kHz.` and nothing
+plays.  The last file is a preference; a session does not store *File*
+(§3.1).  A reader thread fills a lock-free ring; the callback only pops.
 
 **Path strip** (one per path, in path order)
 
@@ -481,9 +519,12 @@ is not saved.
 
 **Cards**
 
-- *Input*: the device name (a click opens Setup › Input), driver and channel
-  count, *In 1* / *In 2*, the scope (a click opens the scope sheet), *Driver
-  panel* for ASIO, and input gain over a stereo meter.
+- *Input*: *Device* / *File* *(new)*, the device name (a click opens Setup ›
+  Input), driver and channel count, *In 1* / *In 2*, the scope (a click
+  opens the scope sheet), *Driver panel* for ASIO, and input gain over a
+  stereo meter.  On *File* it is the input strip's *File* mode: the accent
+  *File* header, the file name and its menu, transport, *Loop*, position
+  bar, the rate refusal and the stop at the end.
 - *Master*: the name and the path count over a meter, the level fader, its
   value and *M*.
 - *Master* spans the whole output column; the output cards start 30 pt in
@@ -526,6 +567,8 @@ A full screen (board 4), opened with *Tuner* or Ctrl+T and left with Esc,
 keys on `Page::Tuner` today (`app/tuner.rs`, `app/bridge.rs`: analysis and
 auto-mute) keys on `Screen::Tuner`.
 
+- It always listens to the input device, also while the paths hear the
+  file input *(new)*.  Auto-mute mutes the file playback with the rest.
 - While auto-mute holds the outputs, a strip under the title bar says
   *Outputs and the metronome are muted while you tune* (today's *Output
   muted by tuner*).

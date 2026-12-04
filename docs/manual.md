@@ -389,6 +389,23 @@ cause dropouts. The Rec menu shows the elapsed time, the lost samples and
 the path of the last take. The folder is set in Setup › Recordings and
 defaults to `Recordings` in your home folder.
 
+**Dry take and reamping.** Tick *Also record the dry input* in the Rec
+menu and each take gets a second file beside it, `<take name> dry.wav`:
+the input channels that are on (In 1, In 2 or both), as you played them,
+before any path, lined up sample for sample with the take. The menu names
+the channels it will write, and the last-take line lists both files.
+
+To play a dry take back through the paths, pick *Reamp this take* in the
+Rec menu. The input strip switches to *File*, loads the dry file and waits
+at `0:00`; press Rec and the file starts on the same block, so the new
+take lines up with the old one. While on *File* you can also play, pause,
+loop and seek it, open any WAV (*Open file…*), and dial a tone without
+playing. The input device stays open as the clock; the paths hear the
+file only, and the tuner still listens to the device. A file must run at
+the clock output's rate, or it is refused. At its end it stops; switch
+back to *Device* on the input strip or the board's input card. A session
+does not remember *File*: loading one starts on the device.
+
 ## Keys
 
 | Key | Does |
