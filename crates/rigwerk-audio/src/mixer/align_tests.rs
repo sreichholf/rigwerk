@@ -910,10 +910,12 @@ pub fn a_keyed_gate_with_the_pitch_shifter_off_is_bit_identical() {
         assert!(out.iter().any(|sample| sample.abs() > 0.1));
         hashes.push(hash_samples(&out));
     }
-    // The gate uses libm, so the hashes are checked only where they
-    // were recorded.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    // The gate coefficients and the burst generator use libm, so each libc
+    // records its own hash.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
     assert_eq!(hashes, [0x57b0_6de8_cb91_6ca0; 2]);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "musl"))]
+    assert_eq!(hashes, [0x1e1c_68e6_078d_7f5d; 2]);
 }
 
 /// The pitch shifter on at 0 semitones.
