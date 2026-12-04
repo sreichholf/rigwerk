@@ -270,9 +270,10 @@ pub(crate) fn tune_button_visuals(
     let (fill, stroke, ink) = control_face(colours, on, false, false, rest_fill, rest_ink);
     paint_visual(&mut widgets.inactive, fill, stroke, ink);
     paint_visual(&mut widgets.noninteractive, fill, stroke, colours.text3);
+    // Active is also keyboard focus, so it keeps the hover face. A press
+    // fill would stay on screen after the click, until focus moved.
     let (fill, stroke, ink) = control_face(colours, on, true, false, rest_fill, rest_ink);
     paint_visual(&mut widgets.hovered, fill, stroke, ink);
-    let (fill, stroke, ink) = control_face(colours, on, true, true, rest_fill, rest_ink);
     paint_visual(&mut widgets.active, fill, stroke, ink);
     paint_visual(&mut widgets.open, fill, stroke, ink);
 }
@@ -368,15 +369,16 @@ fn style(theme: Theme) -> egui::Style {
     widgets.inactive.weak_bg_fill = p.slot;
     widgets.inactive.bg_stroke = Stroke::new(1.0, p.line2);
     widgets.inactive.fg_stroke = Stroke::new(1.0, p.text);
-    // Same fill as rest: hover is the accent border, and the press is
-    // what fills `accent_bg`. A button that calls `fill` or `stroke`
-    // never reaches this.
+    // Hover and the active state share this face. egui reports keyboard
+    // focus as active, so a fill here would look chosen for as long as
+    // the control has focus. A hand-painted control can still fill on
+    // a pointer press, because it reads the button itself.
     widgets.hovered.bg_fill = p.slot;
     widgets.hovered.weak_bg_fill = p.slot;
     widgets.hovered.bg_stroke = Stroke::new(1.0, p.accent);
     widgets.hovered.fg_stroke = Stroke::new(1.0, p.text);
-    widgets.active.bg_fill = p.accent_bg;
-    widgets.active.weak_bg_fill = p.accent_bg;
+    widgets.active.bg_fill = p.slot;
+    widgets.active.weak_bg_fill = p.slot;
     widgets.active.bg_stroke = Stroke::new(1.0, p.accent);
     widgets.active.fg_stroke = Stroke::new(1.0, p.text);
     widgets.open.bg_fill = p.slot;

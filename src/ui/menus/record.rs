@@ -31,7 +31,10 @@ impl RigWerkApp {
                 tune_button_visuals(ui, recording, egui::Color32::TRANSPARENT, text);
                 // The on-face hover is accent.  A take in progress stays red.
                 if recording {
-                    ui.visuals_mut().widgets.hovered.bg_stroke = Stroke::new(1.0, colours.error);
+                    let stroke = Stroke::new(1.0, colours.error);
+                    let widgets = &mut ui.visuals_mut().widgets;
+                    widgets.hovered.bg_stroke = stroke;
+                    widgets.active.bg_stroke = stroke;
                 }
                 ui.add_enabled(
                     running,

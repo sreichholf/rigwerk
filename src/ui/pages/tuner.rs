@@ -806,8 +806,10 @@ fn idle_panel(ui: &mut egui::Ui, state: EngineState, actions: &mut Actions, colo
                 widgets.hovered.bg_fill = face;
                 widgets.hovered.weak_bg_fill = face;
                 widgets.hovered.bg_stroke = rim;
-                widgets.active.bg_fill = colours.accent_bg;
-                widgets.active.weak_bg_fill = colours.accent_bg;
+                // Focus uses the active face. The solid fill stays, or the
+                // word in `bar` sits on the dark wash and disappears.
+                widgets.active.bg_fill = face;
+                widgets.active.weak_bg_fill = face;
                 widgets.active.bg_stroke = rim;
                 widgets.open.bg_fill = face;
                 widgets.open.weak_bg_fill = face;

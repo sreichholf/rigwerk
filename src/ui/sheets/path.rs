@@ -411,6 +411,7 @@ impl RigWerkApp {
                                 .color(colours.bar),
                         )
                         .fill(colours.error)
+                        .stroke(Stroke::new(1.0, colours.error))
                         .corner_radius(CornerRadius::same(4))
                         .min_size(Vec2::new(column_w.min(320.0), ROW_H))
                     } else {
