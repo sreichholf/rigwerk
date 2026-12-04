@@ -69,6 +69,32 @@ fn labels(tree: &eframe::egui::accesskit::TreeUpdate) -> Vec<String> {
 }
 
 #[test]
+fn the_board_header_pans_the_path() {
+    let mut app = blank_app();
+    let tree = board_frame(&mut app);
+    assert_eq!(node_named(&tree, "Main pan").value(), Some("C"));
+    app.set_path_pan(0, -0.4);
+    let tree = board_frame(&mut app);
+    assert_eq!(node_named(&tree, "Main pan").value(), Some("L40"));
+}
+
+#[test]
+fn the_add_output_control_lines_up_with_the_output_card() {
+    let mut app = blank_app();
+    let tree = board_frame(&mut app);
+    let output = node_named(&tree, "No output device output")
+        .bounds()
+        .expect("output card");
+    let add = node_named(&tree, "Add output")
+        .bounds()
+        .expect("add output");
+    assert!(
+        (output.x0 - add.x0).abs() < 1.0 && (output.x1 - add.x1).abs() < 1.0,
+        "output {output:?} add {add:?}"
+    );
+}
+
+#[test]
 fn the_board_names_every_stage_and_its_toggles() {
     let mut app = blank_app();
     let tree = board_frame(&mut app);

@@ -18,7 +18,8 @@ use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{control_face, font, palette, with_alpha, Palette, TypeRole};
 use crate::ui::widgets::{
-    format_db, horizontal_meter, popover, row_info, styled_slider, OutlineButton, SliderStyle,
+    format_db, format_pan, horizontal_meter, pan_slider, popover, row_info, styled_slider,
+    OutlineButton, SliderStyle,
 };
 use geom::{layout, Band, Board, Input, PathInput, PathRow, Port, Side, Stroke as Cable, Tier};
 use pedal::{PedalEvent, StageSnap};
@@ -53,6 +54,7 @@ struct PathSnap {
     is_return: bool,
     audible: bool,
     level_db: f32,
+    pan: f32,
     mute: bool,
     solo: bool,
     meter: f32,
@@ -398,6 +400,7 @@ impl RigWerkApp {
             is_return: path.mix.is_return(),
             audible: Self::mix_audible(&path.mix, context.any_solo),
             level_db: path.mix.level_db,
+            pan: path.mix.pan,
             mute: path.mix.mute,
             solo: path.mix.solo,
             meter: left.max(right).clamp(0.0, 1.0),
@@ -480,7 +483,9 @@ impl RigWerkApp {
         cards::add_path(self, ui, add_path_rect);
 
         let outputs_bottom = outputs.last().map_or(master.bottom(), |rect| rect.bottom());
-        let output_left = master.center().x + cards::OUTPUT_INSET;
+        // Output cards sit in from the master's left by the bus margin.
+        // The add control uses that same edge, so it lines up with them.
+        let output_left = master.left() + cards::OUTPUT_INSET;
         let add_output_rect = Rect::from_min_size(
             pos2(output_left, outputs_bottom + ADD_GAP),
             Vec2::new((content.right() - output_left).max(48.0), ADD_H),
@@ -686,6 +691,33 @@ impl RigWerkApp {
         hui.shrink_clip_rect(content.intersect(ui.clip_rect()));
         hui.spacing_mut().item_spacing.x = 6.0;
 
+        // Same order as the mixer strip: level, M, S, then the pan.
+        // The header lays out right to left, so the pan is allocated first.
+        if content.width() >= 720.0 {
+            let mut pan = snap.pan;
+            hui.allocate_ui_with_layout(
+                Vec2::new(32.0, 22.0),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    ui.label(
+                        RichText::new(format_pan(pan))
+                            .font(font(Face::Mono, TypeRole::GridHeader))
+                            .color(colours.text2),
+                    );
+                },
+            );
+            if pan_slider(
+                &mut hui,
+                &mut pan,
+                72.0,
+                colours.accent,
+                &format!("{} pan", snap.name),
+            )
+            .changed()
+            {
+                self.set_path_pan(snap.slot, pan);
+            }
+        }
         if !snap.is_return
             && header_toggle(&mut hui, snap.solo, "S", &format!("Solo {}", snap.name))
         {

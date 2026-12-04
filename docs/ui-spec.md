@@ -397,9 +397,10 @@ is not saved.
 - Header, left to right: the collapse chevron, the name and its menu (the
   mixer strip's actions), *Source*, *Bypass all*, the chain latency
   (`1.3 ms`, hover *The chain's latency*), the DSP load, a meter, the level
-  fader and its value, *M* and *S*.  *Bypass all* shows while the row is open
+  fader and its value, *M*, *S*, then the pan and its value (`C`, `L40`;
+  double-click centres it).  *Bypass all* shows while the row is open
   and the path has an effect.  A narrow column hides the meter and the level
-  value, then the DSP load, *Bypass all* and *Source*.
+  value, then the pan, then the DSP load, *Bypass all* and *Source*.
 - In signal order: *Double*, *Pitch* (neither on a return), *Comp* when it
   sits before the EQ, *Pre EQ* and a *Gate* before the effects on the upper
   tier; the NAM stages, the effects, *Comp* when it sits after the effects
@@ -493,8 +494,8 @@ is not saved.
   output sheet.
 - *Add path* under the rows opens *Empty path*, *Effects return*,
   *Duplicate ▸*, *Duplicate as double ▸* and *Apply layout ▸*; *Add
-  output* under the outputs opens the device list.  Both carry the mixer's
-  disabled reasons.
+  output* under the outputs opens the device list and shares each output
+  card's left and right.  Both carry the mixer's disabled reasons.
 
 **Editing from the board**
 
