@@ -9,7 +9,7 @@ use crate::app::plugins::{
 };
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, TypeRole};
+use crate::ui::theme::{font, palette, row_fill, tune_button_visuals, TypeRole};
 use crate::ui::widgets::{chip, palette_focus, row_info, OutlineButton, TextField};
 use rigwerk_audio::PluginFormat;
 
@@ -153,16 +153,20 @@ fn header(ui: &mut egui::Ui, path_name: &str, phrase: &str, change: &mut bool) {
                 .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text3),
         );
-        let response = ui.add(
-            egui::Button::new(
-                RichText::new("change")
-                    .font(font(Face::Sans, TypeRole::Secondary))
-                    .color(colours.accent_text),
-            )
-            .fill(colours.accent_bg)
-            .stroke(Stroke::new(1.0, colours.accent))
-            .corner_radius(CornerRadius::same(3)),
-        );
+        // `fill` or `stroke` would replace the hover frame on this on-face.
+        let response = ui
+            .scope(|ui| {
+                tune_button_visuals(ui, true, colours.slot, colours.accent_text);
+                ui.add(
+                    egui::Button::new(
+                        RichText::new("change")
+                            .font(font(Face::Sans, TypeRole::Secondary))
+                            .color(colours.accent_text),
+                    )
+                    .corner_radius(CornerRadius::same(3)),
+                )
+            })
+            .inner;
         row_info(
             &response,
             egui::Role::Button,
@@ -362,12 +366,12 @@ fn effect_row(
     let colours = palette(ui.ctx());
     let width = ui.available_width().max(80.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::click());
-    let fill = if selected {
-        colours.accent_bg
-    } else {
-        colours.slot
-    };
-    ui.painter().rect_filled(rect, CornerRadius::same(3), fill);
+    // Hover lifts the fill.  The accent stroke stays the selected row.
+    ui.painter().rect_filled(
+        rect,
+        CornerRadius::same(3),
+        row_fill(colours, selected, response.hovered()),
+    );
     if selected {
         ui.painter().rect_stroke(
             rect,

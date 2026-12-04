@@ -5,7 +5,9 @@ use eframe::egui;
 use egui::{CornerRadius, Rect, Sense, Stroke, Vec2};
 
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, with_alpha, TypeRole};
+use crate::ui::theme::{
+    dash_colour, font, led_colour, palette, row_fill, tune_ghost_visuals, with_alpha, TypeRole,
+};
 use crate::ui::widgets::{palette_focus, row_info};
 use rigwerk_audio::EqSettings;
 
@@ -148,7 +150,14 @@ pub(crate) fn chain_row(ui: &mut egui::Ui, row: &ChainRow<'_>) -> egui::Response
 
     row_menu(&response, row.menu, row.on, &mut event);
 
-    paint(ui, row, rect, led);
+    paint(
+        ui,
+        row,
+        rect,
+        led,
+        response.hovered(),
+        led_response.hovered(),
+    );
     if row.effect() {
         let grip = Rect::from_min_size(rect.left_top(), Vec2::new(6.0, rect.height()));
         let _ = ui
@@ -341,22 +350,38 @@ fn effect_menu(ui: &mut egui::Ui, event: &mut Option<ChainEvent>) {
 
 fn menu_item(ui: &mut egui::Ui, label: &str) -> bool {
     let colours = palette(ui.ctx());
-    ui.add(egui::Button::new(
-        egui::RichText::new(label)
-            .font(font(Face::Sans, TypeRole::Body))
-            .color(colours.text),
-    ))
+    // `frame(false)` drops the hover frame along with the rest frame.
+    ui.scope(|ui| {
+        tune_ghost_visuals(ui);
+        ui.add(
+            egui::Button::new(
+                egui::RichText::new(label)
+                    .font(font(Face::Sans, TypeRole::Body))
+                    .color(colours.text),
+            )
+            .frame_when_inactive(false),
+        )
+    })
+    .inner
     .clicked()
 }
 
-fn paint(ui: &egui::Ui, row: &ChainRow<'_>, rect: Rect, led: Rect) {
+fn paint(
+    ui: &egui::Ui,
+    row: &ChainRow<'_>,
+    rect: Rect,
+    led: Rect,
+    hovered: bool,
+    led_hovered: bool,
+) {
     let colours = palette(ui.ctx());
     let selected_colour = row.path_colour.unwrap_or(colours.accent);
     let painter = ui.painter();
+    // Hover only lifts an unselected row.  A selected row keeps its path wash.
     let fill = if row.selected {
         with_alpha(selected_colour, 40)
     } else {
-        colours.slot
+        row_fill(colours, false, hovered)
     };
     painter.rect_filled(rect, CornerRadius::same(3), fill);
     if row.selected {
@@ -368,20 +393,16 @@ fn paint(ui: &egui::Ui, row: &ChainRow<'_>, rect: Rect, led: Rect) {
         );
     }
     let led_centre = led.center();
-    if row.on && !row.failed {
-        painter.circle_filled(led_centre, 4.0, colours.accent);
+    // A failed load stays the error colour.  `led_colour` has no failure case.
+    if row.failed {
+        painter.circle_stroke(led_centre, 3.5, Stroke::new(1.5, colours.error));
+    } else if row.on {
+        painter.circle_filled(led_centre, 4.0, led_colour(colours, true, led_hovered));
     } else {
         painter.circle_stroke(
             led_centre,
             3.5,
-            Stroke::new(
-                1.5,
-                if row.failed {
-                    colours.error
-                } else {
-                    colours.led_off
-                },
-            ),
+            Stroke::new(1.5, led_colour(colours, false, led_hovered)),
         );
     }
     let mut x = led.right() + 6.0;
@@ -602,7 +623,11 @@ pub(crate) fn add_effect_row(ui: &mut egui::Ui, enabled: bool) -> egui::Response
         ui.painter()
             .rect_filled(rect.shrink(1.0), CornerRadius::same(3), colours.line);
     }
-    dashed_rect(ui.painter(), rect.shrink(1.0), colours.line2);
+    dashed_rect(
+        ui.painter(),
+        rect.shrink(1.0),
+        dash_colour(colours, enabled, response.hovered()),
+    );
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,

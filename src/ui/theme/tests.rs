@@ -2,8 +2,8 @@ use eframe::egui;
 use egui::Color32;
 
 use super::{
-    font, hex, hover_cursor, palette, ts, type_size, Face, Palette, TypeRole, DARK, LIGHT,
-    PATH_COLOUR_NAMES,
+    control_face, dash_colour, font, hex, hover_cursor, led_colour, palette, row_fill, ts,
+    type_size, Face, Palette, TypeRole, DARK, LIGHT, PATH_COLOUR_NAMES,
 };
 
 fn channel(c: u8) -> f64 {
@@ -127,6 +127,41 @@ fn every_token_is_the_value_the_spec_prints() {
         assert_eq!(LIGHT.path[index], hex(light), "light path `{name}`");
     }
     assert_eq!(PATH_COLOUR_NAMES, paths.map(|(name, _, _)| name));
+}
+
+#[test]
+fn a_control_face_lights_its_border_and_keeps_its_fill() {
+    let p = &DARK;
+    assert_eq!(
+        control_face(p, false, false, false, p.slot, p.text),
+        (p.slot, p.line2, p.text)
+    );
+    assert_eq!(
+        control_face(p, false, true, false, p.slot, p.text),
+        (p.slot, p.accent, p.text)
+    );
+    assert_eq!(
+        control_face(p, false, true, true, p.slot, p.text),
+        (p.accent_bg, p.accent, p.text)
+    );
+    assert_eq!(
+        control_face(p, true, false, false, p.slot, p.text2),
+        (p.accent_bg, p.accent, p.accent_text)
+    );
+    assert_eq!(
+        control_face(p, true, true, false, p.slot, p.text2),
+        (p.accent_bg, p.accent_text, p.accent_text)
+    );
+    assert_eq!(row_fill(p, false, false), p.slot);
+    assert_eq!(row_fill(p, false, true), p.line);
+    assert_eq!(row_fill(p, true, true), p.accent_bg);
+    assert_eq!(dash_colour(p, true, false), p.line2);
+    assert_eq!(dash_colour(p, true, true), p.accent);
+    assert_eq!(dash_colour(p, false, true), p.line2);
+    assert_eq!(led_colour(p, false, false), p.led_off);
+    assert_eq!(led_colour(p, false, true), p.text2);
+    assert_eq!(led_colour(p, true, false), p.accent);
+    assert_eq!(led_colour(p, true, true), p.accent_text);
 }
 
 #[test]

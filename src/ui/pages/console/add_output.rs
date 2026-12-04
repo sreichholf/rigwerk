@@ -2,7 +2,7 @@
 //! can really open.
 
 use eframe::egui;
-use egui::{CornerRadius, RichText, Stroke, Vec2};
+use egui::{CornerRadius, RichText, Vec2};
 
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
@@ -218,34 +218,25 @@ fn device_entry(
     colours: &Palette,
 ) -> egui::Response {
     let width = ui.available_width();
-    let fill = if virtual_output {
-        colours.accent_bg
-    } else {
-        colours.slot
-    };
-    let response = ui.add_enabled(
-        !disabled,
-        egui::Button::new(
-            RichText::new(format!("{name}\n{detail}"))
-                .font(font(Face::Sans, TypeRole::Body))
-                .color(if disabled {
-                    colours.text3
-                } else {
-                    colours.text
-                }),
-        )
-        .fill(fill)
-        .stroke(Stroke::new(
-            1.0,
-            if virtual_output {
-                colours.accent
-            } else {
-                colours.line2
-            },
-        ))
-        .corner_radius(CornerRadius::same(4))
-        .min_size(Vec2::new(width, 44.0)),
-    );
+    let response = ui
+        .scope(|ui| {
+            crate::ui::theme::tune_button_visuals(ui, virtual_output, colours.slot, colours.text);
+            ui.add_enabled(
+                !disabled,
+                egui::Button::new(
+                    RichText::new(format!("{name}\n{detail}"))
+                        .font(font(Face::Sans, TypeRole::Body))
+                        .color(if disabled {
+                            colours.text3
+                        } else {
+                            colours.text
+                        }),
+                )
+                .corner_radius(CornerRadius::same(4))
+                .min_size(Vec2::new(width, 44.0)),
+            )
+        })
+        .inner;
     row_info(
         &response,
         egui::Role::Button,

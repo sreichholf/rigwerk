@@ -1,8 +1,8 @@
 use eframe::egui;
-use egui::{CornerRadius, RichText, Stroke};
+use egui::{CornerRadius, RichText};
 
 use crate::app::RigWerkApp;
-use crate::ui::theme::{font, palette, Face, TypeRole};
+use crate::ui::theme::{font, palette, tune_button_visuals, tune_ghost_visuals, Face, TypeRole};
 use crate::ui::widgets::{format_db, styled_slider, SliderStyle};
 use rigwerk_audio::{
     CLICK_LEVEL_MAX_DB, CLICK_LEVEL_MIN_DB, CLICK_RHYTHMS, METRONOME_BPM_MAX, METRONOME_BPM_MIN,
@@ -34,21 +34,19 @@ impl RigWerkApp {
             colours.text2
         };
         let button = ui
-            .add(
-                egui::Button::new(
-                    RichText::new(label)
-                        .font(font(Face::Sans, TypeRole::Control))
-                        .color(beat_colour),
+            .scope(|ui| {
+                tune_button_visuals(ui, running, egui::Color32::TRANSPARENT, beat_colour);
+                ui.add(
+                    egui::Button::new(
+                        RichText::new(label)
+                            .font(font(Face::Sans, TypeRole::Control))
+                            .color(beat_colour),
+                    )
+                    .corner_radius(CornerRadius::same(4))
+                    .min_size(egui::vec2(32.0, 32.0)),
                 )
-                .fill(if running {
-                    colours.accent_bg
-                } else {
-                    egui::Color32::TRANSPARENT
-                })
-                .stroke(Stroke::new(1.0, colours.line2))
-                .corner_radius(CornerRadius::same(4))
-                .min_size(egui::vec2(32.0, 32.0)),
-            )
+            })
+            .inner
             .on_hover_text(if running {
                 "Stop the metronome. It keeps playing when the rig is muted."
             } else {
@@ -58,16 +56,19 @@ impl RigWerkApp {
             self.set_metronome_running(!running);
         }
         let arrow = ui
-            .add(
-                egui::Button::new(
-                    RichText::new("▾")
-                        .font(font(Face::Sans, TypeRole::Control))
-                        .color(colours.text2),
+            .scope(|ui| {
+                tune_ghost_visuals(ui);
+                ui.add(
+                    egui::Button::new(
+                        RichText::new("▾")
+                            .font(font(Face::Sans, TypeRole::Control))
+                            .color(colours.text2),
+                    )
+                    .frame_when_inactive(false)
+                    .min_size(egui::vec2(22.0, 32.0)),
                 )
-                .fill(egui::Color32::TRANSPARENT)
-                .stroke(Stroke::NONE)
-                .min_size(egui::vec2(22.0, 32.0)),
-            )
+            })
+            .inner
             .on_hover_text("Tempo, rhythm and level");
         egui::Popup::menu(&arrow)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)

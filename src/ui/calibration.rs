@@ -374,30 +374,53 @@ fn condition_row(ui: &mut egui::Ui, label: &str, value: &str, colours: &Palette)
 /// `frame` and `text` differ: `accent` is a fill and `accent_text` reads
 /// on the light theme.
 fn small_button(ui: &mut egui::Ui, label: &str, frame: Color32, text: Color32) -> bool {
-    ui.add(
-        egui::Button::new(
-            RichText::new(label)
-                .font(font(Face::Sans, TypeRole::Control))
-                .color(text),
+    ui.scope(|ui| {
+        tinted_visuals(ui, frame);
+        ui.add(
+            egui::Button::new(
+                RichText::new(label)
+                    .font(font(Face::Sans, TypeRole::Control))
+                    .color(text),
+            )
+            .corner_radius(CornerRadius::same(7)),
         )
-        .fill(with_alpha(frame, 14))
-        .stroke(Stroke::new(1.0, with_alpha(frame, 45)))
-        .corner_radius(CornerRadius::same(7)),
-    )
+    })
+    .inner
     .clicked()
 }
 
 fn panel_button(ui: &mut egui::Ui, label: &str, frame: Color32, text: Color32) -> bool {
-    ui.add(
-        egui::Button::new(
-            RichText::new(label)
-                .font(font(Face::Sans, TypeRole::Control))
-                .color(text),
+    ui.scope(|ui| {
+        tinted_visuals(ui, frame);
+        ui.add(
+            egui::Button::new(
+                RichText::new(label)
+                    .font(font(Face::Sans, TypeRole::Control))
+                    .color(text),
+            )
+            .corner_radius(CornerRadius::same(8))
+            .min_size(Vec2::new(110.0, 30.0)),
         )
-        .fill(with_alpha(frame, 14))
-        .stroke(Stroke::new(1.0, with_alpha(frame, 45)))
-        .corner_radius(CornerRadius::same(8))
-        .min_size(Vec2::new(110.0, 30.0)),
-    )
+    })
+    .inner
     .clicked()
+}
+
+/// Hover keeps the tint and draws `frame` solid.  A button fill would
+/// replace both with the outline face.
+fn tinted_visuals(ui: &mut egui::Ui, frame: Color32) {
+    let fill = with_alpha(frame, 14);
+    let rest = Stroke::new(1.0, with_alpha(frame, 45));
+    let hover = Stroke::new(1.0, frame);
+    let widgets = &mut ui.visuals_mut().widgets;
+    for widget in [&mut widgets.inactive, &mut widgets.noninteractive] {
+        widget.bg_fill = fill;
+        widget.weak_bg_fill = fill;
+        widget.bg_stroke = rest;
+    }
+    for widget in [&mut widgets.hovered, &mut widgets.active, &mut widgets.open] {
+        widget.bg_fill = fill;
+        widget.weak_bg_fill = fill;
+        widget.bg_stroke = hover;
+    }
 }

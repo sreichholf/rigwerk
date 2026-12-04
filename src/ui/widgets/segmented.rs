@@ -87,12 +87,18 @@ fn paint(
             Sense::click(),
         );
         let on = index == *selected;
-        if on {
-            ui.painter().rect_filled(
-                segment.shrink(1.0),
-                CornerRadius::same(3),
-                colours.accent_bg,
-            );
+        // Hover must not read as the choice.  Accent fill is the chosen
+        // segment, or the press that selects it.  The outer border stays `line2`.
+        let segment_fill = if on || response.is_pointer_button_down_on() {
+            Some(colours.accent_bg)
+        } else if response.hovered() {
+            Some(colours.line)
+        } else {
+            None
+        };
+        if let Some(fill) = segment_fill {
+            ui.painter()
+                .rect_filled(segment.shrink(1.0), CornerRadius::same(3), fill);
         }
         if index > 0 {
             ui.painter().vline(

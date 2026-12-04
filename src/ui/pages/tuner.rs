@@ -11,7 +11,7 @@ use crate::app::tuner::{
 };
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, Palette, TypeRole};
+use crate::ui::theme::{control_face, font, palette, Palette, TypeRole};
 use crate::ui::widgets::{chip, engine_state_label, row_info, segmented, OutlineButton};
 use rigwerk_audio::{
     cents_to_ratio, note_name, octave, EngineState, TuneState, TunerChannel, TunerFrame,
@@ -618,18 +618,35 @@ fn strings_section(
             actions.pin = Some(index);
         }
         let painter = ui.painter();
-        painter.rect_filled(cell, CornerRadius::same(4), colours.slot);
+        // A harmonic is not a target, so it keeps the quiet face.
+        let (fill, stroke) = if ghost {
+            (
+                colours.slot,
+                Stroke::new(
+                    if pinned { 1.5 } else { 1.0 },
+                    if pinned {
+                        colours.accent
+                    } else {
+                        colours.line2
+                    },
+                ),
+            )
+        } else {
+            let (fill, border, _) = control_face(
+                colours,
+                pinned,
+                response.hovered(),
+                response.is_pointer_button_down_on(),
+                colours.slot,
+                colours.text,
+            );
+            (fill, Stroke::new(if pinned { 1.5 } else { 1.0 }, border))
+        };
+        painter.rect_filled(cell, CornerRadius::same(4), fill);
         painter.rect_stroke(
             cell,
             CornerRadius::same(4),
-            Stroke::new(
-                if pinned { 1.5 } else { 1.0 },
-                if pinned {
-                    colours.accent
-                } else {
-                    colours.line2
-                },
-            ),
+            stroke,
             egui::StrokeKind::Inside,
         );
         if followed {
@@ -776,17 +793,36 @@ fn idle_panel(ui: &mut egui::Ui, state: EngineState, actions: &mut Actions, colo
     );
     if can_start {
         child.add_space(8.0);
-        let response = child.add(
-            egui::Button::new(
-                RichText::new("Start")
-                    .font(font(Face::SansMedium, TypeRole::Control))
-                    .color(colours.bar),
-            )
-            .fill(colours.accent)
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(4))
-            .min_size(Vec2::new(120.0, 32.0)),
-        );
+        let response = child
+            .scope(|ui| {
+                // Solid accent stays the fill.  Hover and press only add
+                // the light border, so the word on `bar` stays readable.
+                let widgets = &mut ui.visuals_mut().widgets;
+                let face = colours.accent;
+                let rim = Stroke::new(1.0, colours.accent_text);
+                widgets.inactive.bg_fill = face;
+                widgets.inactive.weak_bg_fill = face;
+                widgets.inactive.bg_stroke = Stroke::NONE;
+                widgets.hovered.bg_fill = face;
+                widgets.hovered.weak_bg_fill = face;
+                widgets.hovered.bg_stroke = rim;
+                widgets.active.bg_fill = colours.accent_bg;
+                widgets.active.weak_bg_fill = colours.accent_bg;
+                widgets.active.bg_stroke = rim;
+                widgets.open.bg_fill = face;
+                widgets.open.weak_bg_fill = face;
+                widgets.open.bg_stroke = rim;
+                ui.add(
+                    egui::Button::new(
+                        RichText::new("Start")
+                            .font(font(Face::SansMedium, TypeRole::Control))
+                            .color(colours.bar),
+                    )
+                    .corner_radius(CornerRadius::same(4))
+                    .min_size(Vec2::new(120.0, 32.0)),
+                )
+            })
+            .inner;
         if response.clicked() {
             actions.start = true;
         }

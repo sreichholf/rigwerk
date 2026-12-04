@@ -449,8 +449,6 @@ fn header_action(
     let text_font = font(Face::SansMedium, TypeRole::Secondary);
     let text_h = header.fonts_mut(|fonts| fonts.row_height(&text_font));
     let button = egui::Button::new(RichText::new(label).font(text_font).color(colours.text2))
-        .fill(colours.slot)
-        .stroke(Stroke::new(1.0, colours.line2))
         .corner_radius(CornerRadius::same(3))
         .min_size(Vec2::new(rect.width(), button_h));
     header
@@ -510,7 +508,11 @@ fn add_column(
         ui.painter()
             .rect_filled(rect.shrink(1.0), CornerRadius::same(4), colours.line);
     }
-    crate::ui::widgets::dashed_rect(ui.painter(), rect.shrink(1.0), colours.line2);
+    crate::ui::widgets::dashed_rect(
+        ui.painter(),
+        rect.shrink(1.0),
+        crate::ui::theme::dash_colour(colours, blocked.is_none(), response.hovered()),
+    );
     let ink = match (enabled, response.hovered()) {
         (false, _) => colours.text3,
         (true, false) => colours.text2,
@@ -569,11 +571,18 @@ pub(crate) fn menu_entry(ui: &mut egui::Ui, label: &str) -> bool {
 /// style, so it lights up on hover like a submenu.
 fn menu_item(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let colours = palette(ui.ctx());
-    ui.add(egui::Button::new(
-        RichText::new(label)
-            .font(font(Face::Sans, TypeRole::Body))
-            .color(colours.text),
-    ))
+    ui.scope(|ui| {
+        crate::ui::theme::tune_ghost_visuals(ui);
+        ui.add(
+            egui::Button::new(
+                RichText::new(label)
+                    .font(font(Face::Sans, TypeRole::Body))
+                    .color(colours.text),
+            )
+            .frame_when_inactive(false),
+        )
+    })
+    .inner
 }
 
 fn strip_parts(
@@ -732,12 +741,23 @@ fn level_block(ui: &mut egui::Ui, layout: StripLayout, block: &LevelBlock<'_>) -
             Vec2::new(area.width(), TRIM_ROW_H),
         );
         let response = ui.interact(rect, block.id.with("trim_line"), Sense::click());
+        let colours = palette(ui.ctx());
+        let fill = if response.is_pointer_button_down_on() {
+            Some(colours.line)
+        } else if response.hovered() {
+            Some(colours.slot)
+        } else {
+            None
+        };
+        if let Some(fill) = fill {
+            ui.painter().rect_filled(rect, CornerRadius::same(3), fill);
+        }
         ui.painter().text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
             text,
             font(Face::Mono, TypeRole::GridHeader),
-            palette(ui.ctx()).accent,
+            colours.accent,
         );
         row_info(&response, egui::Role::Button, true, text, None, None);
         if response.clicked() {
@@ -812,11 +832,14 @@ fn toggle(ui: &mut egui::Ui, on: bool, label: &str, name: &str) -> egui::Respons
 pub(super) fn toggle_visual(ui: &mut egui::Ui, on: bool, label: &str) -> egui::Response {
     let colours = palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::new(TOGGLE_W, TOGGLE_H), Sense::click());
-    let (fill, stroke, ink) = if on {
-        (colours.accent_bg, colours.accent, colours.accent_text)
-    } else {
-        (colours.slot, colours.line2, colours.text2)
-    };
+    let (fill, stroke, ink) = crate::ui::theme::control_face(
+        colours,
+        on,
+        response.hovered(),
+        response.is_pointer_button_down_on(),
+        colours.slot,
+        colours.text2,
+    );
     ui.painter().rect_filled(rect, CornerRadius::same(3), fill);
     ui.painter().rect_stroke(
         rect,

@@ -7,7 +7,7 @@ use egui::{Align, Color32, CornerRadius, Layout, RichText, Stroke};
 use crate::app::issues::{Anchor, IssueAction, IssueFilter, IssueKey, IssueSeverity, LiveIssue};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, TypeRole};
+use crate::ui::theme::{font, palette, tune_button_visuals, TypeRole};
 use crate::ui::widgets::row_info;
 
 enum RowClick {
@@ -44,33 +44,68 @@ fn filter_color(ui: &egui::Ui, filter: IssueFilter) -> Color32 {
 
 fn choice_button(ui: &mut egui::Ui, label: &str, on: bool, color: Color32) -> egui::Response {
     let colours = palette(ui.ctx());
-    ui.add(
-        egui::Button::new(
-            RichText::new(label)
-                .font(font(Face::Sans, TypeRole::Secondary))
-                .color(if on { color } else { colours.text2 }),
-        )
-        .fill(if on {
-            colours.accent_bg
+    let ink = if on { color } else { colours.text2 };
+    ui.scope(|ui| {
+        if on {
+            // The border is this filter's colour.  Theme hover would turn
+            // a warning teal.
+            let fill = colours.accent_bg;
+            let stroke = Stroke::new(1.0, color);
+            let widgets = &mut ui.visuals_mut().widgets;
+            for widget in [
+                &mut widgets.inactive,
+                &mut widgets.hovered,
+                &mut widgets.active,
+                &mut widgets.open,
+                &mut widgets.noninteractive,
+            ] {
+                widget.bg_fill = fill;
+                widget.weak_bg_fill = fill;
+                widget.bg_stroke = stroke;
+            }
         } else {
-            Color32::TRANSPARENT
-        })
-        .stroke(Stroke::new(1.0, if on { color } else { colours.line2 }))
-        .corner_radius(CornerRadius::same(4)),
-    )
+            tune_button_visuals(ui, false, Color32::TRANSPARENT, colours.text2);
+        }
+        ui.add(
+            egui::Button::new(
+                RichText::new(label)
+                    .font(font(Face::Sans, TypeRole::Secondary))
+                    .color(ink),
+            )
+            .corner_radius(CornerRadius::same(4)),
+        )
+    })
+    .inner
 }
 
 fn action_button(ui: &mut egui::Ui, label: &str, color: Color32) -> egui::Response {
-    ui.add(
-        egui::Button::new(
-            RichText::new(label)
-                .font(font(Face::Sans, TypeRole::Secondary))
-                .color(color),
+    ui.scope(|ui| {
+        // Hover solidifies this colour and keeps the tint, so the button
+        // does not become the outline face.
+        let fill = color.gamma_multiply(0.14);
+        let rest = Stroke::new(1.0, color.gamma_multiply(0.55));
+        let hover = Stroke::new(1.0, color);
+        let widgets = &mut ui.visuals_mut().widgets;
+        for widget in [&mut widgets.inactive, &mut widgets.noninteractive] {
+            widget.bg_fill = fill;
+            widget.weak_bg_fill = fill;
+            widget.bg_stroke = rest;
+        }
+        for widget in [&mut widgets.hovered, &mut widgets.active, &mut widgets.open] {
+            widget.bg_fill = fill;
+            widget.weak_bg_fill = fill;
+            widget.bg_stroke = hover;
+        }
+        ui.add(
+            egui::Button::new(
+                RichText::new(label)
+                    .font(font(Face::Sans, TypeRole::Secondary))
+                    .color(color),
+            )
+            .corner_radius(CornerRadius::same(4)),
         )
-        .fill(color.gamma_multiply(0.14))
-        .stroke(Stroke::new(1.0, color.gamma_multiply(0.55)))
-        .corner_radius(CornerRadius::same(4)),
-    )
+    })
+    .inner
 }
 
 fn quiet_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
@@ -81,8 +116,6 @@ fn quiet_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
                 .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text),
         )
-        .fill(colours.slot)
-        .stroke(Stroke::new(1.0, colours.line2))
         .corner_radius(CornerRadius::same(4)),
     )
 }
