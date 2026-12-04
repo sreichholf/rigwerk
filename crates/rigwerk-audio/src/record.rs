@@ -80,6 +80,15 @@ pub struct DryTake {
     pub input: DryInput,
 }
 
+/// When an armed take writes its first frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TakeStart {
+    Now,
+    /// Held until the clock mixer reaches the frame that carries the file
+    /// input's first sample ([`Recorder::release_hold`]).
+    WithFile,
+}
+
 /// Which callback may feed the armed take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordSource {
@@ -173,6 +182,8 @@ struct Inner {
     rate: AtomicU32,
     channels: AtomicUsize,
     source: AtomicU64,
+    /// Pushes are dropped while set.  Stored before the writer starts.
+    held: AtomicBool,
     stop: AtomicBool,
     ring: AtomicPtr<RecordRing>,
     meta: Mutex<Meta>,
@@ -189,6 +200,7 @@ impl Inner {
             rate: AtomicU32::new(0),
             channels: AtomicUsize::new(0),
             source: AtomicU64::new(SOURCE_CLOCK),
+            held: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             ring: AtomicPtr::new(std::ptr::null_mut()),
             meta: Mutex::new(Meta {
@@ -407,7 +419,10 @@ impl Recorder {
         // that spin, so the free cannot run until this push has returned.
         inner.inflight.fetch_add(1, Ordering::SeqCst);
         let _hold = Inflight(&inner.inflight);
-        if inner.phase.load(Ordering::SeqCst) != PHASE_RECORDING {
+        // After the SeqCst load, so this take's `held` is visible.
+        if inner.phase.load(Ordering::SeqCst) != PHASE_RECORDING
+            || inner.held.load(Ordering::Relaxed)
+        {
             return;
         }
         if inner.source.load(Ordering::Acquire) != encode_source(source) {
@@ -439,10 +454,14 @@ impl Recorder {
         channels: usize,
         source: RecordSource,
         dry: Option<DryTake>,
+        start: TakeStart,
     ) -> bool {
         if !self.try_begin() {
             return false;
         }
+        self.inner
+            .held
+            .store(start == TakeStart::WithFile, Ordering::Relaxed);
         let channels = channels.clamp(1, FRAME_LANES);
         // A disarm from the previous take must not stick.  Anything set
         // after this store belongs to the take we just accepted.
@@ -484,6 +503,18 @@ impl Recorder {
             );
         }
         true
+    }
+
+    /// Audio thread.  The next push is the take's first frame.
+    #[inline]
+    pub fn release_hold(&self) {
+        self.inner.held.store(false, Ordering::Relaxed);
+    }
+
+    /// Audio thread.
+    #[inline]
+    pub fn is_recording(&self) -> bool {
+        self.inner.phase.load(Ordering::Relaxed) == PHASE_RECORDING
     }
 
     /// Returns immediately.  Does not join and does not write.

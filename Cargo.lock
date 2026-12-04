@@ -2912,6 +2912,7 @@ dependencies = [
  "cpal",
  "eframe",
  "egui",
+ "hound",
  "image",
  "libc",
  "raw-window-handle",

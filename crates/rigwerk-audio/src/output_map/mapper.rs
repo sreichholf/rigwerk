@@ -449,7 +449,8 @@ pub fn frame_lanes(channels: usize) -> usize {
     channels.min(SLOTS)
 }
 
-/// In 1 and In 2 as every input path heard them.  A dry take records them.
+/// In 1 and In 2 after the channel switches, before the input gain.
+/// A dry take records them.  The paths hear them after the gain.
 pub const INPUT_LANES: usize = 2;
 
 /// Played lanes, and click-free lanes with no tick and no calibration

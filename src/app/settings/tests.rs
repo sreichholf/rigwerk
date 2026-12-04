@@ -1492,6 +1492,15 @@ fn the_dry_take_defaults_off_and_round_trips() {
 }
 
 #[test]
+fn the_last_input_file_is_left_out_while_empty() {
+    let old = load_preferences(Some(r#"(session_name:"Old")"#), BACKUP)
+        .preferences
+        .expect("readable");
+    assert!(old.input_file.is_empty());
+    assert!(!stored(&Preferences::default()).contains("input_file"));
+}
+
+#[test]
 fn nothing_stored_is_quiet() {
     let loaded = load_preferences(None, BACKUP);
     assert!(loaded.preferences.is_none());
@@ -2602,6 +2611,7 @@ fn golden_preferences() -> Preferences {
         cab_folder: String::new(),
         record_click: true,
         record_dry: true,
+        input_file: String::new(),
         metronome_running: false,
         metronome_bpm: 96.0,
         metronome_rhythm: rigwerk_audio::ClickRhythm::SixEight,

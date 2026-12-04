@@ -6,10 +6,12 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::app::file_input::InputSource;
 use crate::app::settings::ExtraOutputPref;
 use crate::app::{LogTone, RigWerkApp};
 use rigwerk_audio::{
     is_vb_cable_render, DryInput, DryTake, EngineState, RecordPhase, RecordSource, RecordStatus,
+    TakeStart,
 };
 
 pub(crate) fn default_record_folder() -> String {
@@ -258,8 +260,44 @@ fn local_stamp() -> Option<String> {
 }
 
 impl RigWerkApp {
-    pub(crate) fn engine_recording_status(&self) -> RecordStatus {
-        self.engine.recording_status()
+    /// Also notes a finished take's dry file for *Reamp this take*.
+    pub(crate) fn engine_recording_status(&mut self) -> RecordStatus {
+        let status = self.engine.recording_status();
+        // A finished take replaces the remembered dry file, including
+        // with none.  An idle recorder with no take, as after a bridge
+        // restart, leaves it alone.
+        if status.phase == RecordPhase::Idle && status.path.is_some() {
+            self.last_dry_take = status.dry_path.as_deref().map(PathBuf::from);
+        }
+        status
+    }
+
+    /// The last finished take's dry file, while it is on disk.
+    pub(crate) fn reamp_take_path(&self) -> Option<&Path> {
+        self.last_dry_take.as_deref().filter(|path| path.is_file())
+    }
+
+    /// The input on File, the dry file loaded and parked at 0:00.
+    pub(crate) fn reamp_take(&mut self) {
+        let Some(path) = self.reamp_take_path().map(Path::to_path_buf) else {
+            return;
+        };
+        if self.load_input_file(&path) {
+            self.set_input_source(InputSource::File);
+        }
+    }
+
+    /// A stopped file input starts with the take, from where it stands.
+    pub(crate) fn take_start(&mut self) -> TakeStart {
+        self.refresh_input_file();
+        let file = &self.file_input;
+        if !file.is_file() || file.file().is_none() || file.status.playing {
+            return TakeStart::Now;
+        }
+        if file.status.ended {
+            self.engine.seek_input_file(0);
+        }
+        TakeStart::WithFile
     }
 
     pub(crate) fn start_recording(&mut self) {
@@ -277,13 +315,19 @@ impl RigWerkApp {
         let path = recording_path(Path::new(&folder), &self.session_name, &take_stamp());
         let source = record_source(&self.extra_outputs);
         let dry = self.dry_take(&path);
+        let start = self.take_start();
         // A virtual output that has not opened (no cable, or switched off)
         // has no rate yet.  The main output is then what is actually playing.
-        let armed = self.engine.arm_recording(path.clone(), source, dry.clone())
+        let armed = self
+            .engine
+            .arm_recording(path.clone(), source, dry.clone(), start)
             || (!matches!(source, RecordSource::Clock)
-                && self
-                    .engine
-                    .arm_recording(path.clone(), RecordSource::Clock, dry.clone()));
+                && self.engine.arm_recording(
+                    path.clone(),
+                    RecordSource::Clock,
+                    dry.clone(),
+                    start,
+                ));
         if armed {
             let message = match &dry {
                 Some(dry) => format!(

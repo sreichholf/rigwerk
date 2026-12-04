@@ -389,14 +389,32 @@ cause dropouts. The Rec menu shows the elapsed time, the lost samples and
 the path of the last take. The folder is set in Setup › Recordings and
 defaults to `Recordings` in your home folder.
 
-**Dry take.** Tick *Also record the dry input* in the Rec menu and each
-take gets a second file beside it, `<take name> dry.wav`: the input
-channels that are on (In 1, In 2 or both), as you played them, before any
-path, lined up sample for sample with the take. The menu names the
-channels it will write, and the last-take line lists both files.
+**Dry take and reamping.** Tick *Also record the dry input* in the Rec
+menu and each take gets a second file beside it, `<take name> dry.wav`:
+the input channels that are on (In 1, In 2 or both), as you played them,
+before the input gain and any path, lined up sample for sample with the
+take. The menu names
+the channels it will write, and the last-take line lists both files.
 
 With In 1 and In 2 both off, the menu reads `Dry input: none (In 1 and
 In 2 are off)` and no dry file is written.
+
+To play a dry take back through the paths, pick *Reamp this take* in the
+Rec menu once the take has finished. The input strip switches to *File*,
+loads the dry file and waits at `0:00`; press Rec and the file starts
+with the take, so the new take lines up with the old one: sample for
+sample on a PipeWire duplex graph, or when the bridge runs without drift
+correction at one rate. With drift correction on two devices, the start
+is within half a sample and the take then follows the clocks' drift.
+While on *File* you can also play, pause, loop and seek it, open any WAV
+(*Open file…*), and dial a tone without playing. The input device stays
+open as the clock, so the file plays only while the bridge runs; the
+paths hear the file only, and the tuner still listens to the device. A
+file at another rate is resampled to the rate
+the paths run at, and the strip marks it `· resampled`. At its end it
+stops; switch back to *Device* on the input
+strip or the board's input card. A session does not remember *File*:
+loading one starts on the device.
 
 ## Keys
 

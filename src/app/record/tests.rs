@@ -1,5 +1,6 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use super::{
     default_record_folder, dry_input_label, dry_take_path, folder_from_env, format_elapsed,
@@ -7,7 +8,7 @@ use super::{
     sanitize_take_name, stamp_from_unix,
 };
 use crate::app::settings::ExtraOutputPref;
-use rigwerk_audio::{DryInput, DryTake, RecordSource};
+use rigwerk_audio::{DryInput, DryTake, OutputMode, RecordPhase, RecordSource, TakeStart};
 
 fn extra_output(name: &str) -> ExtraOutputPref {
     ExtraOutputPref {
@@ -200,11 +201,66 @@ fn record_path_appends_a_suffix_when_the_take_exists() {
     assert!(!third.exists());
 }
 
+/// A finished take replaces the dry file *Reamp this take* loads, and a
+/// recorder with no take does not.
+#[test]
+fn a_later_take_without_a_dry_file_drops_reamp() {
+    let mut app = crate::app::blank_app();
+    app.engine
+        .shared
+        .set_output(48_000, 64, OutputMode::Standard, "test");
+    app.engine.shared.clock_output.set_channels(2);
+    let dir = Scratch::new();
+    let kept = dir.0.join("keep dry.wav");
+    std::fs::write(&kept, b"wav").expect("dry file");
+    app.last_dry_take = Some(kept.clone());
+
+    // No take on this run: a bridge restart must not forget it.
+    app.engine_recording_status();
+    assert_eq!(app.last_dry_take.as_deref(), Some(kept.as_path()));
+
+    let dry = dir.0.join("first dry.wav");
+    assert!(app.engine.arm_recording(
+        dir.0.join("first.wav"),
+        RecordSource::Clock,
+        Some(DryTake {
+            path: dry.clone(),
+            input: DryInput::Both,
+        }),
+        TakeStart::Now,
+    ));
+    app.engine.disarm_recording();
+    wait_until_idle(&mut app);
+    assert_eq!(app.last_dry_take.as_deref(), Some(dry.as_path()));
+
+    assert!(app.engine.arm_recording(
+        dir.0.join("second.wav"),
+        RecordSource::Clock,
+        None,
+        TakeStart::Now,
+    ));
+    app.engine.disarm_recording();
+    wait_until_idle(&mut app);
+    assert!(app.last_dry_take.is_none());
+}
+
+fn wait_until_idle(app: &mut crate::app::RigWerkApp) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let status = app.engine_recording_status();
+        if status.phase == RecordPhase::Idle && status.path.is_some() {
+            return;
+        }
+        assert!(Instant::now() < deadline, "the take never finished");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// The writer path itself needs a running bridge and a real WAV, so headless
 /// this only proves the idle read reaches the engine's recorder.
 #[test]
 fn the_recording_status_reads_the_idle_writer() {
-    let app = crate::app::blank_app();
+    let mut app = crate::app::blank_app();
     let status = app.engine_recording_status();
     assert!(matches!(status.phase, rigwerk_audio::RecordPhase::Idle));
     assert_eq!(status.frames, 0);

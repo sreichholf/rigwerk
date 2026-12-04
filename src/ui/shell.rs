@@ -360,7 +360,9 @@ impl RigWerkApp {
         {
             rates.push_str(" (asked)");
         }
-        if input.backend == output.backend {
+        if self.file_input.is_file() {
+            format!("File → {} · {rates}", output.backend)
+        } else if input.backend == output.backend {
             format!("{} · {rates}", input.backend)
         } else {
             format!("{} → {} · {rates}", input.backend, output.backend)

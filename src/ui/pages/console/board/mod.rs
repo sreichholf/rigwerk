@@ -163,7 +163,7 @@ impl RigWerkApp {
         side_left: f32,
         paths: usize,
     ) {
-        super::group_label(ui, pos2(full.left(), full.top()), "Input");
+        self.input_group_label(ui, pos2(full.left(), full.top()));
         let end = super::group_label(
             ui,
             pos2(path_left, full.top()),

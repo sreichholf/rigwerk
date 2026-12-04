@@ -472,7 +472,7 @@ pub fn a_dry_take_lines_up_with_an_extra_output_take() {
         pulse_input, pulses, read_f32_wav, recording_file, wait_until_idle, wait_until_recording,
     };
     use super::super::mixer::OutputMixer;
-    use super::super::record::{push_device_frame, DryInput, DryTake, RecordSource};
+    use super::super::record::{push_device_frame, DryInput, DryTake, RecordSource, TakeStart};
 
     let shared = one_extra_output(4, 10.0);
     shared.set_source_rate(48_000);
@@ -511,7 +511,8 @@ pub fn a_dry_take_lines_up_with_an_extra_output_take() {
         48_000,
         4,
         RecordSource::ExtraOutput(0),
-        Some(dry)
+        Some(dry),
+        TakeStart::Now
     ));
     wait_until_recording(&shared.recorder);
     for _ in 0..50 {

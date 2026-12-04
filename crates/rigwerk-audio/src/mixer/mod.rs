@@ -11,6 +11,11 @@
 //! after the input gain, the channel switches and the bridge resampler.
 //! That is the dry take, so it shares the take's frames on every backend.
 //!
+//! A take held for the file input starts on the frame that carries the
+//! file's first sample: the cycle's first frame in direct mode, else the
+//! bridge-ring index the input stage marked, which the drift resampler
+//! reads `half` frames after it fetches it.
+//!
 //! A chunk with no chain runtime plays the chain input delayed by its
 //! latency, so the sum keeps its phase.  DSP time is one clock read per
 //! stage: no allocation, no lock.  The total peak is the worst block.
@@ -82,9 +87,16 @@ pub struct OutputMixer {
     resampling: bool,
     stable_since: Instant,
     paths: [PathProcessor; MAX_PATHS],
-    /// The frame every input path was staged with, carried on each device
-    /// frame for the dry take.
+    /// The frame every input path was staged with, before the input gain,
+    /// carried on each device frame for the dry take.
     inputs: Vec<[f32; INPUT_LANES]>,
+    /// Latched for the block.  Applied to the paths, not to `inputs`.
+    input_gain: f32,
+    /// A held take's start: the bridge-ring index of the file's first
+    /// frame, then its resampler position, then its index in this block.
+    file_mark: Option<u64>,
+    file_mark_at: Option<f64>,
+    take_start: Option<usize>,
     live: LiveSlots,
     /// One line per path, after the master.  Each device taps it.
     lines: PathLines,
@@ -141,6 +153,10 @@ impl OutputMixer {
             stable_since: Instant::now(),
             paths: std::array::from_fn(|slot| PathProcessor::new(output_rate, slot)),
             inputs: Vec::new(),
+            input_gain: 1.0,
+            file_mark: None,
+            file_mark_at: None,
+            take_start: None,
             live: LiveSlots::default(),
             lines: std::array::from_fn(|_| DelayLine::new(MAX_ALIGN_DELAY as usize)),
             send_lines: std::array::from_fn(|_| DelayLine::new(MAX_ALIGN as usize)),
@@ -284,6 +300,7 @@ impl OutputMixer {
     /// Applies UI changes for this block.  `frames` must fit
     /// [`Self::prepare`]: the scratch grows inside the callback.
     fn begin_block(&mut self, shared: &Shared, frames: usize) {
+        self.input_gain = shared.input_gain();
         let samples = CONTROL_RAMP_SECONDS * self.output_rate as f32;
         self.reserve_inputs(frames);
         self.live = shared.live_slots();
@@ -489,11 +506,14 @@ impl OutputMixer {
         }
     }
 
-    /// One input frame into every live input path.  A return is staged
-    /// in [`Self::finish_block`].
+    /// One input frame into every live input path, after the input gain.
+    /// A return is staged in [`Self::finish_block`].  `inputs` stays
+    /// before the gain, which is what a dry take records.
     #[inline]
     fn stage_front(&mut self, index: usize, left: f32, right: f32) {
         self.inputs[index] = [left, right];
+        let left = left * self.input_gain;
+        let right = right * self.input_gain;
         for slot in self.live.iter() {
             if !self.paths[slot].is_return {
                 self.paths[slot].stage_input(index, left, right);
@@ -653,6 +673,10 @@ impl OutputMixer {
                 .device
                 .map_paths(&self.lines, tick)
                 .ducked(duck, click, mapped);
+            if self.take_start == Some(index) {
+                self.take_start = None;
+                shared.recorder.release_hold();
+            }
             write(&clock, extra_outputs, index, &self.lines, out, tick);
         }
 
@@ -789,6 +813,10 @@ impl OutputMixer {
         let now = Instant::now();
         let frames = input_left.len().min(input_right.len());
         self.begin_block(shared, frames);
+        // The input stage of this same cycle started the file on frame 0.
+        if shared.file_feed.take_start_mark().is_some() {
+            self.take_start = Some(0);
+        }
         for index in 0..frames {
             self.stage_front(index, input_left[index], input_right[index]);
         }
@@ -861,6 +889,9 @@ impl OutputMixer {
         let block_source_frames =
             (frames as u64 * self.source_rate as u64).div_ceil(self.output_rate as u64) as usize;
         let target = shared.target_frames();
+        if let Some(mark) = shared.file_feed.take_start_mark() {
+            self.file_mark = Some(mark);
+        }
 
         // A buffer cut far above the target is purged at once.  The
         // resampler is not reset: its window crossfades the jump.
@@ -874,6 +905,12 @@ impl OutputMixer {
                     }
                 }
             }
+        }
+        if self
+            .file_mark
+            .is_some_and(|mark| ring_index_passed(shared.ring_tail(), mark))
+        {
+            self.lose_take_mark(shared);
         }
 
         // Do not drain until the ring has filled, or playback dropouts.
@@ -896,6 +933,9 @@ impl OutputMixer {
             // frames fetched ahead (half the kernel), once.
             self.resampler.reset();
             self.resampling = needs_resample;
+            if self.file_mark_at.is_some() {
+                self.lose_take_mark(shared);
+            }
         }
 
         let mut missed = false;
@@ -918,10 +958,44 @@ impl OutputMixer {
                 let last = self.last;
                 let mut dry = false;
                 let frame = if needs_resample {
-                    self.resampler
-                        .next(|| take_ring_frame(shared, &mut dry, last))
+                    // The output read nearest the marked frame is the
+                    // take's first.  The window fetches it `half` early.
+                    if self
+                        .file_mark_at
+                        .is_some_and(|at| self.resampler.read_position() >= at - 0.5)
+                    {
+                        self.file_mark_at = None;
+                        self.take_start = Some(index);
+                    }
+                    let first = self.resampler.fetched();
+                    let mark = self.file_mark;
+                    let mut fetches = 0;
+                    let mut marked = None;
+                    let frame = self.resampler.next(|| {
+                        let at = shared.ring_tail();
+                        let mut missed = false;
+                        let frame = take_ring_frame(shared, &mut missed, last);
+                        if missed {
+                            dry = true;
+                        } else if Some(at) == mark {
+                            marked = Some(first + fetches);
+                        }
+                        fetches += 1;
+                        frame
+                    });
+                    if let Some(number) = marked {
+                        self.file_mark = None;
+                        self.file_mark_at = Some(number as f64);
+                    }
+                    frame
                 } else {
-                    take_ring_frame(shared, &mut dry, last)
+                    let at = shared.ring_tail();
+                    let frame = take_ring_frame(shared, &mut dry, last);
+                    if !dry && Some(at) == self.file_mark {
+                        self.file_mark = None;
+                        self.take_start = Some(index);
+                    }
+                    frame
                 };
                 self.last = frame;
                 if dry {
@@ -966,6 +1040,9 @@ impl OutputMixer {
             // The held frame keeps fading through the priming silence.
             self.dropping = false;
             self.resampler.reset();
+            if self.file_mark_at.is_some() {
+                self.lose_take_mark(shared);
+            }
             // The integral (the learned clock offset) survives the dropout;
             // only the filtered fill starts over.
             self.drift_ppm = 0.0;
@@ -981,6 +1058,20 @@ impl OutputMixer {
             .drift_ppm
             .store(self.drift_ppm.to_bits(), Ordering::Relaxed);
     }
+
+    /// The marked frame is gone (a purge or a resampler reset).  The take
+    /// starts on the next frame written, close to the file but not exact.
+    fn lose_take_mark(&mut self, shared: &Shared) {
+        self.file_mark = None;
+        self.file_mark_at = None;
+        self.take_start = None;
+        shared.recorder.release_hold();
+    }
+}
+
+/// `tail` has moved past `mark` without popping it.
+fn ring_index_passed(tail: u64, mark: u64) -> bool {
+    (tail.wrapping_sub(mark) as i64) > 0
 }
 
 /// Clock frame (ducked, with any calibration click), live extra-output

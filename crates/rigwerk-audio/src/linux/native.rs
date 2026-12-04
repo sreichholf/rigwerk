@@ -1054,7 +1054,8 @@ fn push_capture(shared: &Shared, bytes: &[u8], channels: usize, stride: usize, f
             raw_left
         };
         let (left, right) = stage.frame(shared, raw_left, raw_right);
-        shared.push_frame(left, right);
+        let gain = stage.gain();
+        shared.push_input(left, right, left * gain, right * gain);
     }
     stage.publish(shared);
 }

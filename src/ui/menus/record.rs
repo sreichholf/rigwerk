@@ -151,6 +151,26 @@ impl RigWerkApp {
                 ui.ctx().copy_text(path.clone());
             }
         }
+        let finished = !matches!(
+            status.phase,
+            RecordPhase::Recording | RecordPhase::Arming | RecordPhase::Finishing
+        );
+        if finished
+            && self.reamp_take_path().is_some()
+            && ui
+                .button(
+                    RichText::new("Reamp this take")
+                        .font(font(Face::Sans, TypeRole::Control))
+                        .color(colours.text),
+                )
+                .on_hover_text(
+                    "Loads the dry take on the file input at 0:00.  Rec then starts it with the take.",
+                )
+                .clicked()
+        {
+            self.reamp_take();
+            ui.close();
+        }
     }
 
     fn record_source_line(&self) -> String {

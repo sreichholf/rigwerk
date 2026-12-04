@@ -5,11 +5,11 @@ use eframe::egui;
 use egui::{Layout, Rect, Sense, UiBuilder, Vec2};
 
 use super::paint;
-use crate::app::screen::{SetupSection, Sheet};
+use crate::app::screen::Sheet;
 use crate::app::settings::{INPUT_GAIN_MAX_DB, INPUT_GAIN_MIN_DB};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, tune_ghost_visuals, TypeRole};
+use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{
     format_db, horizontal_meter, row_info, styled_slider, FaderRange, SliderStyle,
 };
@@ -29,73 +29,30 @@ struct LevelEvent {
 }
 
 pub(super) fn input(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
-    let colours = palette(ui.ctx());
-    let device = app.active_input().clone();
     let mut body = card_body(ui, rect);
-    let marked = app.anchor_severity(crate::app::issues::Anchor::Input);
-    let name_font = font(Face::SansMedium, TypeRole::Control);
-    let name = body
-        .horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let room = ui.available_width() - if marked.is_some() { 18.0 } else { 0.0 };
-            let shown = crate::ui::widgets::fit_text(ui, &device.name, &name_font, room.max(8.0));
-            // `frame(false)` drops the hover frame along with the rest frame.  The
-            // padding keeps the slot highlight on the name.
-            let name = ui
-                .scope(|ui| {
-                    ui.spacing_mut().button_padding = Vec2::new(3.0, 1.0);
-                    tune_ghost_visuals(ui);
-                    ui.add(
-                        egui::Button::new(
-                            egui::RichText::new(shown)
-                                .font(name_font.clone())
-                                .color(colours.text),
-                        )
-                        .frame_when_inactive(false),
-                    )
-                })
-                .inner
-                .on_hover_text(format!("{}: open Setup › Devices", device.name));
-            if let Some(severity) = marked {
-                super::super::input::issue_marker(ui, severity, "The input has an issue");
-            }
-            name
-        })
-        .inner;
-    row_info(
-        &name,
-        egui::Role::Button,
-        true,
-        device.name.clone(),
-        None,
-        None,
-    );
-    if name.clicked() {
-        app.open_setup(SetupSection::Devices);
+    // The name and its line keep the chips on `channel_rects` in both modes.
+    if app.file_input.is_file() {
+        app.input_file_name(&mut body);
+    } else {
+        app.input_device_name(&mut body);
     }
-    body.label(
-        egui::RichText::new(format!(
-            "{} · {} ch",
-            device.backend,
-            device.channels.max(1)
-        ))
-        .font(font(Face::Sans, TypeRole::Secondary))
-        .color(colours.text3),
-    );
-    for (index, label) in ["In 1", "In 2"].into_iter().enumerate() {
+    for index in 0..2 {
         body.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            let mut on = app.input_channels[index];
-            if crate::ui::widgets::chip(ui, &mut on, label).changed() {
-                app.set_input_channel(index, on);
-            }
+            app.input_channel_chip(ui, index);
         });
+    }
+    app.input_source_switch(&mut body);
+    if app.file_input.is_file() {
+        app.input_file_transport(&mut body);
     }
     let scope = app.mini_scope(&mut body);
     if scope.clicked() {
         app.open_sheet(Sheet::Scope);
     }
-    app.input_driver_panel(&mut body);
+    if !app.file_input.is_file() {
+        app.input_driver_panel(&mut body);
+    }
     let levels = [app.meters.in_l, app.meters.in_r];
     for (level, side) in levels.iter().zip(["left", "right"]) {
         horizontal_meter(&mut body, *level, &format!("Input meter {side}"));

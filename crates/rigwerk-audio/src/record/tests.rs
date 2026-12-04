@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::{
     push_device_frame, DryInput, DryTake, RecordPhase, RecordRing, RecordSource, RecordStatus,
-    Recorder, RECORD_SECONDS,
+    Recorder, TakeStart, RECORD_SECONDS,
 };
 use crate::output_map::DeviceFrame;
 
@@ -178,7 +178,14 @@ pub fn a_dry_take_of_in_1_is_a_mono_file_beside_the_take() {
         path: dry_path.clone(),
         input: DryInput::In1,
     };
-    assert!(recorder.arm(temp.wav(), 8, 2, RecordSource::Clock, Some(dry)));
+    assert!(recorder.arm(
+        temp.wav(),
+        8,
+        2,
+        RecordSource::Clock,
+        Some(dry),
+        TakeStart::Now
+    ));
     wait_phase(&recorder, RecordPhase::Recording);
     let mapped = DeviceFrame::from_lanes(&[0.5, -0.25], 2).with_input([0.125, -0.75]);
     push_device_frame(&recorder, RecordSource::Clock, &mapped, 2);
@@ -203,7 +210,7 @@ pub fn a_dry_take_of_in_1_is_a_mono_file_beside_the_take() {
 pub fn a_take_without_a_dry_take_writes_one_file() {
     let temp = TempTake::new("no-dry");
     let recorder = Recorder::new();
-    assert!(recorder.arm(temp.wav(), 8, 1, RecordSource::Clock, None));
+    assert!(recorder.arm(temp.wav(), 8, 1, RecordSource::Clock, None, TakeStart::Now));
     wait_phase(&recorder, RecordPhase::Recording);
     let done = finish(&recorder);
     assert_eq!(done.dry_path, None);
@@ -230,7 +237,14 @@ pub fn a_full_ring_accounts_for_every_frame() {
 
     let temp = TempTake::new("full");
     let recorder = Recorder::new();
-    assert!(recorder.arm(temp.wav(), rate, 1, RecordSource::Clock, None));
+    assert!(recorder.arm(
+        temp.wav(),
+        rate,
+        1,
+        RecordSource::Clock,
+        None,
+        TakeStart::Now
+    ));
     wait_phase(&recorder, RecordPhase::Recording);
 
     // Twice the ring.  The writer drains during the burst, so which frames
@@ -283,7 +297,14 @@ pub fn a_full_ring_accounts_for_every_frame() {
 pub fn frames_are_channel_interleaved_and_other_sources_are_ignored() {
     let temp = TempTake::new("interleaved");
     let recorder = Recorder::new();
-    assert!(recorder.arm(temp.wav(), 8, 2, RecordSource::ExtraOutput(1), None));
+    assert!(recorder.arm(
+        temp.wav(),
+        8,
+        2,
+        RecordSource::ExtraOutput(1),
+        None,
+        TakeStart::Now
+    ));
     wait_phase(&recorder, RecordPhase::Recording);
 
     recorder.push(RecordSource::Clock, &[9.0, 9.0], [0.0; 2]);
@@ -310,16 +331,30 @@ pub fn arm_returns_false_while_a_take_is_recording() {
     let temp = TempTake::new("busy");
     let recorder = Recorder::new();
     let path = temp.wav();
-    assert!(recorder.arm(path.clone(), 8, 1, RecordSource::Clock, None));
+    assert!(recorder.arm(
+        path.clone(),
+        8,
+        1,
+        RecordSource::Clock,
+        None,
+        TakeStart::Now
+    ));
     wait_phase(&recorder, RecordPhase::Recording);
-    assert!(!recorder.arm(path, 48_000, 2, RecordSource::ExtraOutput(0), None));
+    assert!(!recorder.arm(
+        path,
+        48_000,
+        2,
+        RecordSource::ExtraOutput(0),
+        None,
+        TakeStart::Now
+    ));
     let status = recorder.status();
     assert_eq!(status.phase, RecordPhase::Recording);
     assert_eq!(status.rate, 8);
     assert_eq!(status.channels, 1);
     let done = finish(&recorder);
     assert!(done.error.is_none(), "{done:?}");
-    assert!(recorder.arm(temp.wav(), 8, 1, RecordSource::Clock, None));
+    assert!(recorder.arm(temp.wav(), 8, 1, RecordSource::Clock, None, TakeStart::Now));
     wait_phase(&recorder, RecordPhase::Recording);
     finish(&recorder);
 }
@@ -344,7 +379,7 @@ pub fn a_push_while_idle_does_nothing() {
 pub fn a_zero_rate_fails_on_the_writer_and_a_later_arm_works() {
     let temp = TempTake::new("rate");
     let recorder = Recorder::new();
-    assert!(recorder.arm(temp.wav(), 0, 2, RecordSource::Clock, None));
+    assert!(recorder.arm(temp.wav(), 0, 2, RecordSource::Clock, None, TakeStart::Now));
     let failed = wait_until(&recorder, |status| status.phase == RecordPhase::Failed);
     assert_eq!(failed.phase, RecordPhase::Failed);
     assert!(
@@ -356,7 +391,7 @@ pub fn a_zero_rate_fails_on_the_writer_and_a_later_arm_works() {
     );
     assert!(!temp.wav().exists());
 
-    assert!(recorder.arm(temp.wav(), 8, 1, RecordSource::Clock, None));
+    assert!(recorder.arm(temp.wav(), 8, 1, RecordSource::Clock, None, TakeStart::Now));
     wait_phase(&recorder, RecordPhase::Recording);
     recorder.push(RecordSource::Clock, &[0.5], [0.0; 2]);
     let done = finish(&recorder);
@@ -368,7 +403,7 @@ pub fn a_zero_rate_fails_on_the_writer_and_a_later_arm_works() {
 pub fn push_device_frame_writes_the_mapped_channels() {
     let temp = TempTake::new("device");
     let recorder = Recorder::new();
-    assert!(recorder.arm(temp.wav(), 8, 2, RecordSource::Clock, None));
+    assert!(recorder.arm(temp.wav(), 8, 2, RecordSource::Clock, None, TakeStart::Now));
     wait_phase(&recorder, RecordPhase::Recording);
     let mapped = DeviceFrame::from_lanes(&[0.25, -0.5, 0.75], 2);
     push_device_frame(&recorder, RecordSource::ExtraOutput(3), &mapped, 2);
@@ -384,7 +419,7 @@ pub fn push_device_frame_leaves_the_click_out_unless_asked() {
     let temp = TempTake::new("click");
     let recorder = Recorder::new();
     assert!(!recorder.with_click());
-    assert!(recorder.arm(temp.wav(), 8, 2, RecordSource::Clock, None));
+    assert!(recorder.arm(temp.wav(), 8, 2, RecordSource::Clock, None, TakeStart::Now));
     wait_phase(&recorder, RecordPhase::Recording);
     let mapped = DeviceFrame::from_both_lanes(&[0.75, -0.5], &[0.25, -0.5], 2);
     push_device_frame(&recorder, RecordSource::Clock, &mapped, 2);
@@ -405,7 +440,7 @@ pub fn push_device_frame_leaves_the_click_out_unless_asked() {
 pub fn channel_count_is_clamped_and_past_stereo_the_mask_is_zero() {
     let temp = TempTake::new("clamp");
     let recorder = Recorder::new();
-    assert!(recorder.arm(temp.wav(), 8, 0, RecordSource::Clock, None));
+    assert!(recorder.arm(temp.wav(), 8, 0, RecordSource::Clock, None, TakeStart::Now));
     wait_phase(&recorder, RecordPhase::Recording);
     assert_eq!(recorder.status().channels, 1);
     recorder.push(RecordSource::Clock, &[0.5, 0.25], [0.0; 2]);
@@ -416,7 +451,14 @@ pub fn channel_count_is_clamped_and_past_stereo_the_mask_is_zero() {
     assert_eq!(wav.mask, 0x1);
     assert_eq!(wav.samples, vec![0.5]);
 
-    assert!(recorder.arm(temp.wav(), 8, 100, RecordSource::Clock, None));
+    assert!(recorder.arm(
+        temp.wav(),
+        8,
+        100,
+        RecordSource::Clock,
+        None,
+        TakeStart::Now
+    ));
     wait_phase(&recorder, RecordPhase::Recording);
     assert_eq!(recorder.status().channels, 9);
     let frame = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
@@ -427,4 +469,36 @@ pub fn channel_count_is_clamped_and_past_stereo_the_mask_is_zero() {
     assert_eq!(wav.channels, 9);
     assert_eq!(wav.mask, 0);
     assert_eq!(wav.samples, &frame[..9]);
+}
+
+/// A take held for the file input writes nothing until it is released,
+/// and the next take starts unheld.
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_held_take_starts_on_its_release() {
+    let temp = TempTake::new("held");
+    let recorder = Recorder::new();
+    assert!(recorder.arm(
+        temp.wav(),
+        8,
+        1,
+        RecordSource::Clock,
+        None,
+        TakeStart::WithFile
+    ));
+    wait_phase(&recorder, RecordPhase::Recording);
+    assert!(recorder.is_recording());
+    recorder.push(RecordSource::Clock, &[0.25], [0.0; 2]);
+    assert_eq!(recorder.status().frames, 0);
+    recorder.release_hold();
+    recorder.push(RecordSource::Clock, &[0.5], [0.0; 2]);
+    let done = finish(&recorder);
+    assert!(done.error.is_none(), "{done:?}");
+    assert_eq!(read_wav(&temp.wav()).samples, vec![0.5]);
+
+    let next = TempTake::new("held-next");
+    assert!(recorder.arm(next.wav(), 8, 1, RecordSource::Clock, None, TakeStart::Now));
+    wait_phase(&recorder, RecordPhase::Recording);
+    recorder.push(RecordSource::Clock, &[0.75], [0.0; 2]);
+    finish(&recorder);
+    assert_eq!(read_wav(&next.wav()).samples, vec![0.75]);
 }

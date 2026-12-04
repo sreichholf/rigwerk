@@ -51,6 +51,22 @@ code review has landed; that history is in git.
   state value whose body contains URIDs (an `atom:Object` or a sequence)
   is stored opaque and only round-trips in the process that saved it.  A
   top-level `atom:URID` is stored as the URI.
+- A file input at another rate is resampled with the bridge's kernel, so
+  the bridge's resampler limit below holds for it too.  A take started
+  with such a file lines up with the resampled file: ring frame `k` is the
+  file at frame `start + k × file rate / run rate`, with no added delay,
+  so a file sample between two output frames lands as the interpolation
+  of the two.  A file with more than two channels plays its first two.  A bridge restart reopens the file where it stood, paused.
+- Turning *Loop* on while the last second of a file is already queued
+  does not loop that pass; the next play from the start does.
+- A take started with the file input (Rec on a stopped file) is sample
+  exact only where the file reaches the clock output 1:1: a PipeWire
+  duplex graph, or a bridge with drift correction off at one rate.  The
+  drift resampler starts it within half a sample of the file, then the
+  take is the file resampled at the clocks' drift.  A take of the Windows
+  virtual output starts when the clock output plays the file, up to that
+  output's bridge buffer early.  A dropout before the file's first sample
+  plays starts the take on the next frame.
 
 ## Not reproduced
 
@@ -90,12 +106,13 @@ entries below still hold.
   measured on its first eight only.  NAM normalization uses the file's RMS
   figure, not LUFS, and only the last running capture of a Pre or Post
   group is normalized.
-- **Dry take.**  It is the input after the input gain and the In 1 / In 2
-  switches, at the take's rate.  A take of the Windows virtual output
-  records it at that output's rate, through its resampler, which can
-  differ from the clock output's.  The inputs it writes are fixed when the
-  take starts; one switched off mid-take writes silence.  Like the take's
-  own path, the Rec menu forgets it when the bridge restarts.
+- **Dry take.**  It is the input after the In 1 / In 2 switches and before
+  the input gain, at the take's rate, so playing it back applies that gain
+  once.  A take of the Windows virtual output records it at that output's
+  rate, through its resampler, which can differ from the clock output's.
+  The inputs it writes are fixed when the take starts; one switched off
+  mid-take writes silence.  The copy-path lines go away when the bridge
+  restarts.  *Reamp this take* keeps the last dry file.
 - **Cabinet IR.**  A cabinet impulse response is truncated to 50 ms at
   rates up to 192 kHz, and to 9600 taps above that.  The first 128 taps
   are direct; the rest is partitioned FFT convolution.

@@ -277,6 +277,7 @@ impl RigWerkApp {
         let output_muted = self.mute || self.tuner.auto_muted(self.page, self.engine.state);
         self.engine
             .set_master(output_muted, self.input_channels, self.drift);
+        self.publish_input_file();
         // The click skips the master mute, but not the tuner's layer.
         self.follow_metronome_audible();
         self.push_paths_to_engine();
