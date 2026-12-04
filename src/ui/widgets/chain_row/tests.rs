@@ -14,6 +14,7 @@ fn row<'a>(name: &'a str, mark: ChainMark<'a>) -> ChainRow<'a> {
         index: 2,
         on: true,
         selected: false,
+        path_colour: None,
         failed: false,
         fail_reason: None,
         paused: false,

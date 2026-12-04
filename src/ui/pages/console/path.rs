@@ -1,5 +1,5 @@
 use eframe::egui;
-use egui::{CornerRadius, Rect, RichText, Sense, Vec2};
+use egui::{CornerRadius, Rect, RichText, Sense, Stroke, Vec2};
 
 use super::{level_block, menu_entry, menu_item, strip_parts, trim_line, LevelBlock, StripLayout};
 use crate::app::chain::ChainStage;
@@ -9,10 +9,10 @@ use crate::app::LogTone;
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::sheets::path::DOUBLE_HINT;
-use crate::ui::theme::{font, palette, TypeRole, PATH_COLOUR_NAMES};
+use crate::ui::theme::{font, palette, with_alpha, TypeRole, PATH_COLOUR_NAMES};
 use crate::ui::widgets::{
-    chip, fit_text, horizontal_meter, popover, row_info, segmented, FaderRange, OutlineButton,
-    TextField,
+    chip, fit_text, horizontal_meter, popover, row_info, segmented, text_width, FaderRange,
+    OutlineButton, TextField,
 };
 use rigwerk_audio::{PATH_LEVEL_MAX_DB, PATH_LEVEL_MIN_DB};
 
@@ -30,6 +30,22 @@ impl RigWerkApp {
         };
         let colour = colours.path[path.colour as usize % colours.path.len()];
         let (strip, mut top, mut bottom) = strip_parts(ui, rect, layout, Sense::click());
+        // A path carries its own colour into hover and selection; teal stays
+        // the accent for everything that is not a path.
+        let selected = self.chrome.sheet.and_then(Sheet::path) == Some(slot);
+        let hovered = strip.contains_pointer();
+        if selected {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(4), with_alpha(colour, 26));
+        }
+        if selected || hovered {
+            ui.painter().rect_stroke(
+                rect,
+                CornerRadius::same(4),
+                Stroke::new(if selected { 1.5 } else { 1.0 }, colour),
+                egui::StrokeKind::Inside,
+            );
+        }
         let cap = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 3.0));
         ui.painter().rect_filled(
             cap,
@@ -161,17 +177,39 @@ impl RigWerkApp {
             .path_has_issue(slot)
             .then(|| self.anchor_severity(crate::app::issues::Anchor::Path(slot)))
             .flatten();
+        let colour = self
+            .paths
+            .get(slot)
+            .and_then(Option::as_ref)
+            .map_or(colours.path[0], |path| {
+                colours.path[path.colour as usize % colours.path.len()]
+            });
         let response = ui
             .horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let name_font = font(Face::SansMedium, TypeRole::Control);
-                let room = ui.available_width() - if issue.is_some() { 20.0 } else { 0.0 };
+                // The caret is part of the button: a click on it opens the
+                // same menu, and the name reads as a menu before hover.
+                let caret = " ▾";
+                let caret_w = text_width(ui, caret, &name_font);
+                let room =
+                    ui.available_width() - if issue.is_some() { 20.0 } else { 0.0 } - caret_w - 6.0;
                 let shown = fit_text(ui, name, &name_font, room.max(8.0));
                 let response = ui
-                    .add(
-                        egui::Button::new(RichText::new(shown).font(name_font).color(colours.text))
-                            .frame(false),
-                    )
+                    .scope(|ui| {
+                        ui.spacing_mut().button_padding = Vec2::new(3.0, 1.0);
+                        ui.add(
+                            egui::Button::new(
+                                RichText::new(format!("{shown}{caret}"))
+                                    .font(name_font)
+                                    .color(colours.text),
+                            )
+                            .fill(with_alpha(colour, 32))
+                            .corner_radius(CornerRadius::same(4))
+                            .frame_when_inactive(false),
+                        )
+                    })
+                    .inner
                     .on_hover_text(format!("{name}: rename, colour, duplicate, remove"));
                 row_info(&response, egui::Role::Button, true, name, None, None);
                 if let Some(severity) = issue {
@@ -195,19 +233,28 @@ impl RigWerkApp {
             .width(180.0)
             .report_value()
             .show(ui);
-        let commit = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-        if commit || menu_entry(ui, "Rename") {
+        // Enter renames and closes; leaving the field renames in place, so
+        // clicking a stage or colour does not throw the typed name away.
+        let mut keep_draft = true;
+        if field.lost_focus() {
+            let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
             if self.rename_path(slot, &draft) {
                 ui.data_mut(|data| data.remove::<String>(draft_id));
-                ui.close();
-                return;
+                keep_draft = false;
+                if enter {
+                    ui.close();
+                    return;
+                }
+            } else if enter {
+                self.push_log(
+                    format!("Another path is already called {}.", draft.trim()),
+                    LogTone::Amber,
+                );
             }
-            self.push_log(
-                format!("Another path is already called {}.", draft.trim()),
-                LogTone::Amber,
-            );
         }
-        ui.data_mut(|data| data.insert_temp(draft_id, draft));
+        if keep_draft {
+            ui.data_mut(|data| data.insert_temp(draft_id, draft));
+        }
         const STAGES: [ChainStage; 7] = [
             ChainStage::Double,
             ChainStage::Pitch,

@@ -146,6 +146,14 @@ struct NamRow {
 }
 
 impl RigWerkApp {
+    fn chain_colour(&self, ui: &egui::Ui, slot: usize) -> Option<egui::Color32> {
+        let colours = palette(ui.ctx());
+        self.paths
+            .get(slot)
+            .and_then(Option::as_ref)
+            .map(|path| colours.path[path.colour as usize % colours.path.len()])
+    }
+
     pub(super) fn chain_column(
         &mut self,
         ui: &mut egui::Ui,
@@ -541,6 +549,7 @@ impl RigWerkApp {
                     index: row.index,
                     on,
                     selected,
+                    path_colour: self.chain_colour(ui, slot),
                     failed: row.failed,
                     fail_reason: row.reason.as_deref(),
                     paused: false,
@@ -604,6 +613,7 @@ impl RigWerkApp {
                 index: 0,
                 on,
                 selected,
+                path_colour: self.chain_colour(ui, slot),
                 failed,
                 fail_reason,
                 paused: false,
@@ -646,6 +656,7 @@ impl RigWerkApp {
             return;
         }
         let colours = palette(ui.ctx());
+        let path_colour = self.chain_colour(ui, slot);
         let follow_stage = self.chrome.follow_stage;
         let mut events = Vec::new();
         let mut moved = None;
@@ -666,6 +677,7 @@ impl RigWerkApp {
                             index,
                             on: !view.bypass,
                             selected: open == Some(Sheet::Effect { path: slot, index }),
+                            path_colour,
                             failed: view.error.is_some(),
                             fail_reason: view.error.as_deref(),
                             paused: view.paused,

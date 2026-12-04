@@ -313,13 +313,17 @@ on paths, then the pan), so the faders line up across the screen.
 
 **Path strip** (one per path, in path order)
 
-- A 3 pt cap in the path colour, then the name.  An issue marker follows
-  the name when an issue points at this path.  The name's menu: *Rename*
-  (names are unique), *Stages ▸* (a checkbox per built-in: *Double*,
+- A 3 pt cap in the path colour, then the name with a `▾` and its menu:
+  a name field (Enter, or leaving the field, renames; names are unique),
+  *Stages ▸* (a checkbox per built-in: *Double*,
   *Pitch*, *Compressor*, *Gate*, *Cab*, *Pre EQ*, *Post EQ*), *Colour ▸*,
   *Duplicate (muted)*, *Duplicate as double* (disabled on a return or when
   no path can be added, the reason on hover), *Apply layout ▸*, *Remove*
-  (two-click confirm: it drops the path's effects).
+  (two-click confirm: it drops the path's effects).  An issue marker
+  follows the name when an issue points at this path.
+- Hovering the strip draws a 1 pt edge in the path colour; while a sheet
+  on the path is open the edge is 1.5 pt and the strip carries a light
+  tint of that colour.
 - *Source* button: `In 1 · mono`.  It opens the source popover: a 2 × 2
   grid (In 1, In 2 → L, R) and *Stereo* / *Mono*.  When the path outputs
   are not both on, the button adds `· L only` or `· R only`.
@@ -381,6 +385,9 @@ is not saved.
 
 - A card with 4 pt corners, a 3 pt cap in the path colour along its top
   edge, and a 40 pt header.  Rows are 16 pt apart.
+- Hovering the card draws a 1 pt edge in the path colour; while a sheet on
+  the path is open the edge is 1.5 pt and the card carries a light tint of
+  that colour.
 - The content under the header is the floor: `well`, a `line` hairline
   under the header, and a rail every 23 pt (`text3` at 7 %).  On a row whose
   middle drops into a well, the lower tier is `floor_low`, starts 8 pt above
@@ -436,9 +443,10 @@ is not saved.
   or off; on an effect that is its bypass.  It has a 2 pt `line2` border, a
   4 pt `slot` ring, and a radial face (`line2` → `strip` in dark, `sheet` →
   `line2` in light) lit from 40 % / 35 % over a soft `shadow` drop.
-  Hovering adds an accent halo; pressing sinks it 1.5 pt.  *Pitch* has the
+  Hovering adds a halo in the path colour; the keyboard focus ring stays
+  the accent.  Pressing sinks it 1.5 pt.  *Pitch* has the
   three-way *On* / *Bypass* / *Off* instead.
-- Selected: the accent outline, as on a selected chain row.
+- Selected: the path-colour outline, as on a selected chain row.
 - *+ Add effect* is the dashed pedal at the end of the middle.  A click opens
   the browser at the end of the chain; at 32 effects it is disabled with *32
   effects is the most*.
@@ -617,7 +625,8 @@ Right: time and preferences.
   (EQ), the threshold (Gate), the ratio (*Comp*: `4:1`), the delay
   (*Double*: `20 ms`, *Off*), the shift (*Pitch*: `−2 st`, `−1.95 st` with
   cents, *Bypass*, *Off*) or the latency (effect).
-- Selected: accent outline and `accent_bg`.  Failed to load: the name in
+- Selected: the path's colour outline and a tint of that colour.  Failed to
+  load: the name in
   `error_text` with an icon, *Didn't load* and the reason on hover.  Paused
   while restarting: a pause glyph.
 - Click selects and opens its sheet.  Click the LED to bypass; on the

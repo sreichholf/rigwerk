@@ -16,7 +16,7 @@ use crate::app::paths::PathInfo;
 use crate::app::screen::{format_ms, Sheet};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, Palette, TypeRole};
+use crate::ui::theme::{font, palette, with_alpha, Palette, TypeRole};
 use crate::ui::widgets::{
     format_db, horizontal_meter, popover, row_info, styled_slider, OutlineButton, SliderStyle,
 };
@@ -504,7 +504,21 @@ impl RigWerkApp {
             colours.strip
         };
         let path_colour = colours.path[snap.colour as usize % colours.path.len()];
+        let selected = self.chrome.sheet.and_then(Sheet::path) == Some(snap.slot);
+        let hovered = ui.rect_contains_pointer(row.rect);
         paint::card(ui, row.rect, fill, colours.line, 4);
+        if selected {
+            ui.painter()
+                .rect_filled(row.rect, CornerRadius::same(4), with_alpha(path_colour, 26));
+        }
+        if selected || hovered {
+            ui.painter().rect_stroke(
+                row.rect,
+                CornerRadius::same(4),
+                Stroke::new(if selected { 1.5 } else { 1.0 }, path_colour),
+                egui::StrokeKind::Inside,
+            );
+        }
         paint_cap(ui, row, path_colour);
 
         if row.tier != Tier::Collapsed {

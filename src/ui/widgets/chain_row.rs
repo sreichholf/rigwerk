@@ -5,7 +5,7 @@ use eframe::egui;
 use egui::{CornerRadius, Rect, Sense, Stroke, Vec2};
 
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, TypeRole};
+use crate::ui::theme::{font, palette, with_alpha, TypeRole};
 use crate::ui::widgets::{palette_focus, row_info};
 use rigwerk_audio::EqSettings;
 
@@ -65,6 +65,9 @@ pub(crate) struct ChainRow<'a> {
     pub index: usize,
     pub on: bool,
     pub selected: bool,
+    /// The path's identity colour, for the selected row.  `None` keeps the
+    /// global accent, as the tests and a colourless caller use.
+    pub path_colour: Option<egui::Color32>,
     pub failed: bool,
     pub fail_reason: Option<&'a str>,
     pub paused: bool,
@@ -338,24 +341,20 @@ fn effect_menu(ui: &mut egui::Ui, event: &mut Option<ChainEvent>) {
 
 fn menu_item(ui: &mut egui::Ui, label: &str) -> bool {
     let colours = palette(ui.ctx());
-    ui.add(
-        egui::Button::new(
-            egui::RichText::new(label)
-                .font(font(Face::Sans, TypeRole::Body))
-                .color(colours.text),
-        )
-        .fill(colours.sheet)
-        .stroke(Stroke::NONE)
-        .frame(false),
-    )
+    ui.add(egui::Button::new(
+        egui::RichText::new(label)
+            .font(font(Face::Sans, TypeRole::Body))
+            .color(colours.text),
+    ))
     .clicked()
 }
 
 fn paint(ui: &egui::Ui, row: &ChainRow<'_>, rect: Rect, led: Rect) {
     let colours = palette(ui.ctx());
+    let selected_colour = row.path_colour.unwrap_or(colours.accent);
     let painter = ui.painter();
     let fill = if row.selected {
-        colours.accent_bg
+        with_alpha(selected_colour, 40)
     } else {
         colours.slot
     };
@@ -364,7 +363,7 @@ fn paint(ui: &egui::Ui, row: &ChainRow<'_>, rect: Rect, led: Rect) {
         painter.rect_stroke(
             rect,
             CornerRadius::same(3),
-            Stroke::new(1.5, colours.accent),
+            Stroke::new(1.5, selected_colour),
             egui::StrokeKind::Inside,
         );
     }
@@ -599,16 +598,20 @@ pub(crate) fn add_effect_row(ui: &mut egui::Ui, enabled: bool) -> egui::Response
     };
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, CHAIN_ROW_H), sense);
     let colours = palette(ui.ctx());
+    if enabled && response.hovered() {
+        ui.painter()
+            .rect_filled(rect.shrink(1.0), CornerRadius::same(3), colours.line);
+    }
     dashed_rect(ui.painter(), rect.shrink(1.0), colours.line2);
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         "+ Add effect",
         font(Face::Sans, TypeRole::Body),
-        if enabled {
-            colours.text2
-        } else {
-            colours.text3
+        match (enabled, response.hovered()) {
+            (false, _) => colours.text3,
+            (true, false) => colours.text2,
+            (true, true) => colours.text,
         },
     );
     if !enabled {
