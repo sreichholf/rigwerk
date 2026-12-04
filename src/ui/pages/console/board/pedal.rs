@@ -7,7 +7,9 @@ use egui::{pos2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, Vec2};
 use super::paint;
 use crate::app::chain::ChainStage;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, with_alpha, Palette, TypeRole};
+use crate::ui::theme::{
+    dash_colour, font, led_colour, palette, row_fill, with_alpha, Palette, TypeRole,
+};
 use crate::ui::widgets::{
     arrows, dashed_rect, fit_text, palette_focus, row_info, row_menu, ChainEvent, EffectDrag,
     NamDrag, RowMenu,
@@ -155,14 +157,30 @@ pub(super) fn paint_pedal(
         CornerRadius::same(8)
     };
     let path = colours.path[snap.colour as usize % colours.path.len()];
+    // The fill and the dash read hover off this response.
+    let sense = if snap.drag_index().is_some() {
+        Sense::click_and_drag()
+    } else {
+        Sense::click()
+    };
+    let mut body = ui.interact(visible, id, sense);
     paint::pedal_shadow(&painter, rect, colours, radius);
-    painter.rect_filled(
-        rect,
-        radius,
-        if snap.off { colours.bg } else { colours.slot },
-    );
+    // Hover only lifts an unselected pedal.  Selection is the path stroke,
+    // so a hovered selected pedal stays `slot`.
+    let fill = if snap.off {
+        colours.bg
+    } else if snap.selected {
+        colours.slot
+    } else {
+        row_fill(colours, false, body.hovered())
+    };
+    painter.rect_filled(rect, radius, fill);
     if snap.off {
-        dashed_rect(&painter, rect.shrink(2.0), colours.line2);
+        dashed_rect(
+            &painter,
+            rect.shrink(2.0),
+            dash_colour(colours, true, body.hovered()),
+        );
     } else {
         painter.rect_stroke(
             rect,
@@ -205,18 +223,26 @@ pub(super) fn paint_pedal(
         painter.rect_filled(jack, CornerRadius::same(2), colours.line2);
     }
 
-    let led = pos2(rect.left() + 14.0, rect.top() + 16.0);
+    let led_centre = pos2(rect.left() + 14.0, rect.top() + 16.0);
+    let led_hit = Rect::from_center_size(led_centre, Vec2::splat(16.0)).intersect(clip);
+    let led = led_hit
+        .is_positive()
+        .then(|| ui.interact(led_hit, id.with("led"), Sense::click()));
+    let led_hovered = led.as_ref().is_some_and(|led| led.hovered());
+    // A failed load stays the error colour.  `led_colour` has no failure case.
     if snap.failed {
-        painter.circle_stroke(led, LED_R, Stroke::new(1.5, colours.error));
+        painter.circle_stroke(led_centre, LED_R, Stroke::new(1.5, colours.error));
     } else if snap.on {
-        painter.circle_filled(led, LED_R, colours.accent);
+        painter.circle_filled(led_centre, LED_R, led_colour(colours, true, led_hovered));
     } else {
+        // Bypass stays the amber ring.  Hover only recolours the on fill and
+        // the off ring.
         let ring = if snap.bypass {
             colours.warn
         } else {
-            colours.led_off
+            led_colour(colours, false, led_hovered)
         };
-        painter.circle_stroke(led, LED_R - 0.5, Stroke::new(1.5, ring));
+        painter.circle_stroke(led_centre, LED_R - 0.5, Stroke::new(1.5, ring));
     }
     painter.text(
         pos2(rect.right() - 9.0, rect.top() + 16.0),
@@ -271,12 +297,6 @@ pub(super) fn paint_pedal(
         && ui.input(|input| input.focused)
         && ui.memory(|memory| memory.has_focus(id))
         && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
-    let sense = if snap.drag_index().is_some() {
-        Sense::click_and_drag()
-    } else {
-        Sense::click()
-    };
-    let mut body = ui.interact(visible, id, sense);
     palette_focus(ui, &body, visible);
     if body.dragged() {
         body = body.on_hover_and_drag_cursor(egui::CursorIcon::Grabbing);
@@ -293,11 +313,6 @@ pub(super) fn paint_pedal(
         body = body.on_hover_text(reason);
     }
 
-    let led_centre = pos2(rect.left() + 14.0, rect.top() + 16.0);
-    let led_hit = Rect::from_center_size(led_centre, Vec2::splat(16.0)).intersect(clip);
-    let led = led_hit
-        .is_positive()
-        .then(|| ui.interact(led_hit, id.with("led"), Sense::click()));
     let menu_on = snap.menu_on();
     if let Some(led) = &led {
         let (name, on) = match snap.stage {
@@ -516,7 +531,11 @@ pub(super) fn paint_add(
     if enabled && response.hovered() {
         painter.rect_filled(rect.shrink(2.0), CornerRadius::same(4), colours.line);
     }
-    dashed_rect(&painter, rect.shrink(2.0), colours.line2);
+    dashed_rect(
+        &painter,
+        rect.shrink(2.0),
+        dash_colour(colours, enabled, response.hovered()),
+    );
     let ink = match (enabled, response.hovered()) {
         (false, _) => colours.text3,
         (true, false) => colours.text2,

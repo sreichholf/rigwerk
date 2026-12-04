@@ -7,7 +7,9 @@ use egui::{Align2, CornerRadius, FontId, Rect, RichText, Sense, Stroke, Vec2};
 use crate::app::screen::format_ms;
 use crate::app::settings::rate_label;
 use crate::app::RigWerkApp;
-use crate::ui::theme::{font, palette, with_alpha, Face, TypeRole};
+use crate::ui::theme::{
+    control_face, font, palette, tune_button_visuals, with_alpha, Face, TypeRole,
+};
 use crate::ui::widgets::{fit_text, palette_focus, row_info, OutlineButton, TextField};
 
 /// Allocated height of one row, including the gap under it.
@@ -155,18 +157,22 @@ pub(crate) fn session_row(
     let delete = ui.interact(delete_rect, response.id.with("delete"), Sense::click());
 
     let colours = palette(ui.ctx());
-    let fill = if selected {
-        colours.accent_bg
+    let hovered = response.hovered();
+    let pressed = response.is_pointer_button_down_on();
+    // At rest the card border is the quiet `line`, one step under a control.
+    let (fill, border, _) = if !selected && !hovered && !pressed {
+        (colours.slot, colours.line, colours.text)
     } else {
-        colours.slot
+        control_face(
+            colours,
+            selected,
+            hovered,
+            pressed,
+            colours.slot,
+            colours.text,
+        )
     };
-    let stroke = if selected {
-        Stroke::new(1.0, colours.accent)
-    } else if response.hovered() {
-        Stroke::new(1.0, colours.line2)
-    } else {
-        Stroke::new(1.0, colours.line)
-    };
+    let stroke = Stroke::new(1.0, border);
     let painter = ui.painter();
     painter.rect_filled(card, CornerRadius::same(4), fill);
     painter.rect_stroke(
@@ -229,6 +235,8 @@ pub(crate) fn session_row(
         colours.text2,
     );
 
+    // Confirm stays the error wash.  An unconfirmed delete is the clear
+    // face, so hover is the accent border.
     let (delete_fill, delete_stroke, delete_ink) = if confirming_delete {
         (
             with_alpha(colours.error, 48),
@@ -236,11 +244,15 @@ pub(crate) fn session_row(
             colours.error_text,
         )
     } else {
-        (
+        let (fill, border, ink) = control_face(
+            colours,
+            false,
+            delete.hovered(),
+            delete.is_pointer_button_down_on(),
             egui::Color32::TRANSPARENT,
-            Stroke::new(1.0, colours.line2),
             colours.text,
-        )
+        );
+        (fill, Stroke::new(1.0, border), ink)
     };
     painter.rect_filled(delete_rect, CornerRadius::same(4), delete_fill);
     painter.rect_stroke(
@@ -340,20 +352,23 @@ impl RigWerkApp {
         } else {
             name
         };
-        let button = ui.add(
-            egui::Button::new(
-                RichText::new(label)
-                    .font(crate::ui::theme::font(
-                        crate::ui::theme::Face::Sans,
-                        crate::ui::theme::TypeRole::Control,
-                    ))
-                    .color(colours.text),
-            )
-            .fill(egui::Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.0, colours.line2))
-            .corner_radius(CornerRadius::same(4))
-            .min_size(Vec2::new(32.0, 32.0)),
-        );
+        let button = ui
+            .scope(|ui| {
+                tune_button_visuals(ui, false, egui::Color32::TRANSPARENT, colours.text);
+                ui.add(
+                    egui::Button::new(
+                        RichText::new(label)
+                            .font(crate::ui::theme::font(
+                                crate::ui::theme::Face::Sans,
+                                crate::ui::theme::TypeRole::Control,
+                            ))
+                            .color(colours.text),
+                    )
+                    .corner_radius(CornerRadius::same(4))
+                    .min_size(Vec2::new(32.0, 32.0)),
+                )
+            })
+            .inner;
         if self.chrome.open_session_menu {
             egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&button));
         }

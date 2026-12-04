@@ -250,11 +250,14 @@ pub(super) fn metronome_toggle(ui: &mut egui::Ui, on: bool, mini: bool) -> egui:
     let text_font = font(Face::Sans, TypeRole::Secondary);
     let width = if mini { 28.0 } else { ui.available_width() };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click());
-    let (fill, stroke, ink) = if on {
-        (colours.accent_bg, colours.accent, colours.accent_text)
-    } else {
-        (colours.slot, colours.line2, colours.text2)
-    };
+    let (fill, stroke, ink) = crate::ui::theme::control_face(
+        colours,
+        on,
+        response.hovered(),
+        response.is_pointer_button_down_on(),
+        colours.slot,
+        colours.text2,
+    );
     ui.painter().rect_filled(rect, CornerRadius::same(3), fill);
     ui.painter().rect_stroke(
         rect,

@@ -1,13 +1,15 @@
-//! What the driver really runs at.  A reading only: no amber and no button.
-//! A click on the output line asks again without opening audio.  "Output
-//! driver not checked yet" and the quantum fit are issues rows, not this line.
+//! What the driver really runs at.  A reading only: no amber.
+//! A click on the output line asks again without opening audio.  That
+//! click is a ghost button, so hover has a face.  A line that cannot
+//! recheck stays a label.  "Output driver not checked yet" and the
+//! quantum fit are issues rows, not this line.
 
 use eframe::egui;
 use egui::{Align, Color32, Layout, RichText, Sense};
 
 use crate::app::driver_check::{DriverActual, DriverTone};
 use crate::app::settings::rate_label;
-use crate::ui::theme::{font, palette, Face, TypeRole};
+use crate::ui::theme::{font, palette, tune_ghost_visuals, Face, TypeRole};
 
 fn reading(text: impl Into<String>, colour: Color32) -> RichText {
     RichText::new(text)
@@ -70,12 +72,20 @@ pub(crate) fn driver_line(
             };
             (idle.to_owned(), colours.text2, hover)
         };
-        let sense = if checking.is_some() {
-            Sense::click()
+        let response = if checking == Some(false) {
+            ui.scope(|ui| {
+                tune_ghost_visuals(ui);
+                ui.add(egui::Button::new(reading(text, color)).frame_when_inactive(false))
+            })
+            .inner
         } else {
-            Sense::hover()
+            let sense = if checking.is_some() {
+                Sense::click()
+            } else {
+                Sense::hover()
+            };
+            ui.add(egui::Label::new(reading(text, color)).sense(sense))
         };
-        let response = ui.add(egui::Label::new(reading(text, color)).sense(sense));
         let response = if hover.is_empty() {
             response
         } else {

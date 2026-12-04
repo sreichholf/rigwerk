@@ -3,7 +3,7 @@ use egui::{CornerRadius, RichText, Stroke};
 
 use crate::app::record::{lost_samples_label, record_source};
 use crate::app::RigWerkApp;
-use crate::ui::theme::{font, palette, Face, TypeRole};
+use crate::ui::theme::{font, palette, tune_button_visuals, tune_ghost_visuals, Face, TypeRole};
 use rigwerk_audio::{EngineState, RecordPhase, RecordSource};
 
 impl RigWerkApp {
@@ -27,22 +27,27 @@ impl RigWerkApp {
             colours.text
         };
         let button = ui
-            .add_enabled(
-                running,
-                egui::Button::new(
-                    RichText::new(label)
-                        .font(font(Face::Sans, TypeRole::Control))
-                        .color(text),
+            .scope(|ui| {
+                tune_button_visuals(ui, recording, egui::Color32::TRANSPARENT, text);
+                // The on-face hover is accent.  A take in progress stays red.
+                if recording {
+                    let stroke = Stroke::new(1.0, colours.error);
+                    let widgets = &mut ui.visuals_mut().widgets;
+                    widgets.hovered.bg_stroke = stroke;
+                    widgets.active.bg_stroke = stroke;
+                }
+                ui.add_enabled(
+                    running,
+                    egui::Button::new(
+                        RichText::new(label)
+                            .font(font(Face::Sans, TypeRole::Control))
+                            .color(text),
+                    )
+                    .corner_radius(CornerRadius::same(4))
+                    .min_size(egui::vec2(32.0, 32.0)),
                 )
-                .fill(if recording {
-                    colours.accent_bg
-                } else {
-                    egui::Color32::TRANSPARENT
-                })
-                .stroke(Stroke::new(1.0, colours.line2))
-                .corner_radius(CornerRadius::same(4))
-                .min_size(egui::vec2(32.0, 32.0)),
-            )
+            })
+            .inner
             .on_hover_text(if recording {
                 "Stop and close the take."
             } else if running {
@@ -58,16 +63,19 @@ impl RigWerkApp {
             }
         }
         let arrow = ui
-            .add(
-                egui::Button::new(
-                    RichText::new("▾")
-                        .font(font(Face::Sans, TypeRole::Control))
-                        .color(colours.text2),
+            .scope(|ui| {
+                tune_ghost_visuals(ui);
+                ui.add(
+                    egui::Button::new(
+                        RichText::new("▾")
+                            .font(font(Face::Sans, TypeRole::Control))
+                            .color(colours.text2),
+                    )
+                    .frame_when_inactive(false)
+                    .min_size(egui::vec2(22.0, 32.0)),
                 )
-                .fill(egui::Color32::TRANSPARENT)
-                .stroke(Stroke::NONE)
-                .min_size(egui::vec2(22.0, 32.0)),
-            )
+            })
+            .inner
             .on_hover_text("What the take records");
         egui::Popup::menu(&arrow)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)

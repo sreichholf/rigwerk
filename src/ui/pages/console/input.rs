@@ -26,14 +26,19 @@ impl RigWerkApp {
                 let room = ui.available_width() - if marked.is_some() { 18.0 } else { 0.0 };
                 let shown = fit_text(ui, &device.name, &name_font, room.max(8.0));
                 let name = ui
-                    .add(
-                        egui::Button::new(
-                            egui::RichText::new(shown)
-                                .font(name_font.clone())
-                                .color(colours.text),
+                    .scope(|ui| {
+                        ui.spacing_mut().button_padding = Vec2::new(3.0, 1.0);
+                        crate::ui::theme::tune_ghost_visuals(ui);
+                        ui.add(
+                            egui::Button::new(
+                                egui::RichText::new(shown)
+                                    .font(name_font.clone())
+                                    .color(colours.text),
+                            )
+                            .frame_when_inactive(false),
                         )
-                        .frame(false),
-                    )
+                    })
+                    .inner
                     .on_hover_text(format!("{}: open Setup › Devices", device.name));
                 if let Some(severity) = marked {
                     issue_marker(ui, severity, "The input has an issue");
@@ -112,6 +117,14 @@ impl RigWerkApp {
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, SCOPE_H), Sense::click());
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, CornerRadius::same(3), colours.well);
+        if response.hovered() || response.is_pointer_button_down_on() {
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(3),
+                Stroke::new(1.0, colours.accent),
+                egui::StrokeKind::Inside,
+            );
+        }
         painter.hline(
             rect.x_range(),
             rect.center().y,

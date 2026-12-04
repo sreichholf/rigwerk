@@ -411,6 +411,7 @@ impl RigWerkApp {
                                 .color(colours.bar),
                         )
                         .fill(colours.error)
+                        .stroke(Stroke::new(1.0, colours.error))
                         .corner_radius(CornerRadius::same(4))
                         .min_size(Vec2::new(column_w.min(320.0), ROW_H))
                     } else {
@@ -419,8 +420,6 @@ impl RigWerkApp {
                                 .font(font(Face::Sans, TypeRole::Body))
                                 .color(colours.error_text),
                         )
-                        .fill(colours.slot)
-                        .stroke(Stroke::new(1.0, colours.line2))
                         .corner_radius(CornerRadius::same(4))
                         .min_size(Vec2::new(column_w.min(320.0), ROW_H))
                     };
@@ -511,6 +510,15 @@ fn colour_row(
                     rect,
                     CornerRadius::same(3),
                     Stroke::new(1.0, current_colour),
+                    egui::StrokeKind::Inside,
+                );
+            } else if response.hovered() {
+                // A path chip is identified by its own colour, so the hover
+                // stroke is that swatch.
+                ui.painter().rect_stroke(
+                    rect,
+                    CornerRadius::same(3),
+                    Stroke::new(1.0, swatch),
                     egui::StrokeKind::Inside,
                 );
             }

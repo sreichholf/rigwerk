@@ -4,7 +4,7 @@ use eframe::egui;
 use egui::{CornerRadius, Sense, Stroke, Vec2};
 
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, TypeRole};
+use crate::ui::theme::{control_face, font, palette, TypeRole};
 use crate::ui::widgets::{palette_focus, row_info};
 
 pub(crate) fn chip(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
@@ -17,13 +17,14 @@ pub(crate) fn chip(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Respo
         .x;
     let (rect, mut response) =
         ui.allocate_exact_size(Vec2::new(text_w + 20.0, 32.0), Sense::click());
-    let fill = if *on { colours.accent_bg } else { colours.slot };
-    let stroke = if *on { colours.accent } else { colours.line2 };
-    let ink = if *on {
-        colours.accent_text
-    } else {
-        colours.text
-    };
+    let (fill, stroke, ink) = control_face(
+        colours,
+        *on,
+        response.hovered(),
+        response.is_pointer_button_down_on(),
+        colours.slot,
+        colours.text,
+    );
     ui.painter().rect_filled(rect, CornerRadius::same(3), fill);
     ui.painter().rect_stroke(
         rect,

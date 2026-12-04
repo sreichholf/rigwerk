@@ -87,11 +87,35 @@ fn paint(
             Sense::click(),
         );
         let on = index == *selected;
-        if on {
+        let pressed = response.is_pointer_button_down_on();
+        let hovered = response.hovered();
+        // The accent fill is the choice, or the press that selects it.
+        // Hover only lights that segment's border, so the group does not
+        // look chosen.
+        if on || pressed {
             ui.painter().rect_filled(
                 segment.shrink(1.0),
                 CornerRadius::same(3),
                 colours.accent_bg,
+            );
+        }
+        let border = if pressed {
+            Some(colours.accent)
+        } else if hovered {
+            Some(if on {
+                colours.accent_text
+            } else {
+                colours.accent
+            })
+        } else {
+            None
+        };
+        if let Some(border) = border {
+            ui.painter().rect_stroke(
+                segment.shrink(1.0),
+                CornerRadius::same(3),
+                Stroke::new(1.0, border),
+                egui::StrokeKind::Inside,
             );
         }
         if index > 0 {

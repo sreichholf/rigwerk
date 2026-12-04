@@ -9,7 +9,7 @@ use crate::app::paths::EffectKey;
 use crate::app::screen::format_ms;
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, Palette, TypeRole};
+use crate::ui::theme::{control_face, font, palette, Palette, TypeRole};
 use crate::ui::widgets::{row_info, styled_slider, SliderStyle, TextField, CONTROL_H};
 use rigwerk_audio::{PluginParamView, PluginView};
 
@@ -357,14 +357,17 @@ fn control_row(ui: &mut egui::Ui, parameter: &PluginParamView, colours: &Palette
             );
             if parameter.step_count == 1 {
                 let on = parameter.value >= 0.5;
-                let (fill, stroke, ink) = if on {
-                    (colours.accent_bg, colours.accent, colours.accent_text)
-                } else {
-                    (colours.slot, colours.line2, colours.text2)
-                };
                 let width = (ui.available_width() - VALUE_W - 8.0).max(40.0);
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::click());
+                let (fill, stroke, ink) = control_face(
+                    colours,
+                    on,
+                    response.hovered(),
+                    response.is_pointer_button_down_on(),
+                    colours.slot,
+                    colours.text2,
+                );
                 ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
                 ui.painter().rect_stroke(
                     rect,

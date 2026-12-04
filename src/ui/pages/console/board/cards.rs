@@ -9,7 +9,7 @@ use crate::app::screen::{SetupSection, Sheet};
 use crate::app::settings::{INPUT_GAIN_MAX_DB, INPUT_GAIN_MIN_DB};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, TypeRole};
+use crate::ui::theme::{font, palette, tune_ghost_visuals, TypeRole};
 use crate::ui::widgets::{
     format_db, horizontal_meter, row_info, styled_slider, FaderRange, SliderStyle,
 };
@@ -39,15 +39,22 @@ pub(super) fn input(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
             ui.spacing_mut().item_spacing.x = 4.0;
             let room = ui.available_width() - if marked.is_some() { 18.0 } else { 0.0 };
             let shown = crate::ui::widgets::fit_text(ui, &device.name, &name_font, room.max(8.0));
+            // `frame(false)` drops the hover frame along with the rest frame.  The
+            // padding keeps the slot highlight on the name.
             let name = ui
-                .add(
-                    egui::Button::new(
-                        egui::RichText::new(shown)
-                            .font(name_font.clone())
-                            .color(colours.text),
+                .scope(|ui| {
+                    ui.spacing_mut().button_padding = Vec2::new(3.0, 1.0);
+                    tune_ghost_visuals(ui);
+                    ui.add(
+                        egui::Button::new(
+                            egui::RichText::new(shown)
+                                .font(name_font.clone())
+                                .color(colours.text),
+                        )
+                        .frame_when_inactive(false),
                     )
-                    .frame(false),
-                )
+                })
+                .inner
                 .on_hover_text(format!("{}: open Setup › Devices", device.name));
             if let Some(severity) = marked {
                 super::super::input::issue_marker(ui, severity, "The input has an issue");

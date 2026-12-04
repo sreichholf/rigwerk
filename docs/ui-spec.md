@@ -676,6 +676,17 @@ the effect browser and the issues.  Esc or a click on the scrim closes it.
 - Buttons 32 pt high (28 inside sheets), 4 pt corners: *outline*
   (default), *ghost* (title bar), *primary* (one per screen: *Done*,
   *Measure*), *danger* (only the second click of a confirm).
+- Hover lights the border and leaves the fill. An outline control's
+  border becomes `accent`. A toggle that is on keeps its fill and
+  brightens the border and the letter to `accent_text`. A segmented
+  choice does the same for the segment under the pointer: an unchosen
+  one lights its border, the chosen one brightens that border, and a
+  press fills `accent_bg`. A list row (a chain row, a browser row)
+  lifts its fill to `line`; selection keeps the accent fill and stroke.
+  A control
+  with no border, such as a name or a menu row, fills `slot` on hover.
+  A dashed add target turns its dashes `accent`. A path-coloured
+  control (a Plays dot, a colour swatch) hovers in that path colour.
 - Segmented controls for exclusive choices; toggle chips for
   independent switches.
 - Dropdowns show the value and a chevron; from 8 items they have a filter.

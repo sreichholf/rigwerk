@@ -186,16 +186,18 @@ impl eframe::App for RigWerkApp {
                     );
                     ui.add_space(8.0);
                     if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new("Close")
-                                    .font(font(Face::Sans, TypeRole::Control))
-                                    .color(colours.accent_text),
+                        .scope(|ui| {
+                            wash_visuals(ui, 14, 45);
+                            ui.add(
+                                egui::Button::new(
+                                    RichText::new("Close")
+                                        .font(font(Face::Sans, TypeRole::Control))
+                                        .color(colours.accent_text),
+                                )
+                                .corner_radius(egui::CornerRadius::same(7)),
                             )
-                            .fill(with_alpha(colours.accent, 14))
-                            .stroke(egui::Stroke::new(1.0, with_alpha(colours.accent, 45)))
-                            .corner_radius(egui::CornerRadius::same(7)),
-                        )
+                        })
+                        .inner
                         .clicked()
                     {
                         self.show_about = false;
@@ -417,19 +419,21 @@ impl RigWerkApp {
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new(format!(
-                                        "Restart at {} frames",
-                                        prompt.target_frames
-                                    ))
-                                    .font(font(Face::Sans, TypeRole::Control))
-                                    .color(colours.accent_text),
+                            .scope(|ui| {
+                                wash_visuals(ui, 18, 55);
+                                ui.add(
+                                    egui::Button::new(
+                                        RichText::new(format!(
+                                            "Restart at {} frames",
+                                            prompt.target_frames
+                                        ))
+                                        .font(font(Face::Sans, TypeRole::Control))
+                                        .color(colours.accent_text),
+                                    )
+                                    .corner_radius(egui::CornerRadius::same(7)),
                                 )
-                                .fill(with_alpha(colours.accent, 18))
-                                .stroke(egui::Stroke::new(1.0, with_alpha(colours.accent, 55)))
-                                .corner_radius(egui::CornerRadius::same(7)),
-                            )
+                            })
+                            .inner
                             .clicked()
                         {
                             restart = true;
@@ -444,8 +448,6 @@ impl RigWerkApp {
                                     .font(font(Face::Sans, TypeRole::Secondary))
                                     .color(colours.text),
                                 )
-                                .fill(colours.slot)
-                                .stroke(egui::Stroke::new(1.0, colours.line2))
                                 .corner_radius(egui::CornerRadius::same(7)),
                             )
                             .clicked()
@@ -461,6 +463,26 @@ impl RigWerkApp {
             self.dsp_restart = None;
             self.issue_state.dsp_restart_declined = true;
         }
+    }
+}
+
+/// The wash stays on hover.  Only the border goes solid, so the button
+/// does not fall back to the outline face.
+fn wash_visuals(ui: &mut egui::Ui, fill_alpha: u8, rest_alpha: u8) {
+    let colours = palette(ui.ctx());
+    let fill = with_alpha(colours.accent, fill_alpha);
+    let rest = egui::Stroke::new(1.0, with_alpha(colours.accent, rest_alpha));
+    let hover = egui::Stroke::new(1.0, colours.accent);
+    let widgets = &mut ui.visuals_mut().widgets;
+    for widget in [&mut widgets.inactive, &mut widgets.noninteractive] {
+        widget.bg_fill = fill;
+        widget.weak_bg_fill = fill;
+        widget.bg_stroke = rest;
+    }
+    for widget in [&mut widgets.hovered, &mut widgets.active, &mut widgets.open] {
+        widget.bg_fill = fill;
+        widget.weak_bg_fill = fill;
+        widget.bg_stroke = hover;
     }
 }
 

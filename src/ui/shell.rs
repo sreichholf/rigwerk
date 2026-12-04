@@ -11,7 +11,7 @@ use crate::app::screen::{format_ms, Drawer, SetupSection, Sheet, SHEET_MIN};
 use crate::app::settings::rate_label;
 use crate::app::{Page, RigWerkApp};
 use crate::ui::brand;
-use crate::ui::theme::{font, palette, Face, TypeRole};
+use crate::ui::theme::{font, palette, tune_button_visuals, tune_ghost_visuals, Face, TypeRole};
 use crate::ui::widgets::{engine_state_label, segmented};
 use rigwerk_audio::EngineState;
 
@@ -36,19 +36,15 @@ impl RigWerkApp {
             if response.clicked() {
                 self.open_about();
             }
-            if ui
-                .add(
-                    egui::Button::new(
-                        RichText::new("RigWerk")
-                            .font(font(Face::Sans, TypeRole::Title))
-                            .color(colours.text)
-                            .strong(),
-                    )
-                    .fill(egui::Color32::TRANSPARENT)
-                    .stroke(Stroke::NONE),
-                )
-                .on_hover_text("About RigWerk")
-                .clicked()
+            if ghost_button(
+                ui,
+                RichText::new("RigWerk")
+                    .font(font(Face::Sans, TypeRole::Title))
+                    .color(colours.text)
+                    .strong(),
+            )
+            .on_hover_text("About RigWerk")
+            .clicked()
             {
                 self.open_about();
             }
@@ -71,8 +67,10 @@ impl RigWerkApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 self.mute_button(ui);
                 let on_setup = self.page == Page::Setup;
-                let setup = bar_button(ui.ctx(), "Setup", on_setup);
-                if ui.add(setup).on_hover_text("Setup").clicked() {
+                if bar_button(ui, "Setup", on_setup)
+                    .on_hover_text("Setup")
+                    .clicked()
+                {
                     if on_setup {
                         self.close_setup();
                     } else {
@@ -85,8 +83,7 @@ impl RigWerkApp {
     }
 
     fn screen_button(&mut self, ui: &mut egui::Ui, label: &str, on: bool, page: Page) {
-        let widget = bar_button(ui.ctx(), label, on);
-        if ui.add(widget).clicked() {
+        if bar_button(ui, label, on).clicked() {
             self.page = if on { Page::Console } else { page };
         }
     }
@@ -114,8 +111,11 @@ impl RigWerkApp {
         let stopping = self.engine_state() == EngineState::Stopping;
         let active = self.is_active();
         let verb = if active { "Stop" } else { "Start" };
-        let start = bar_button(ui.ctx(), verb, active);
-        if ui.add_enabled(!stopping, start).clicked() {
+        if ui
+            .add_enabled_ui(!stopping, |ui| bar_button(ui, verb, active))
+            .inner
+            .clicked()
+        {
             if active {
                 self.stop_bridge();
             } else {
@@ -141,8 +141,10 @@ impl RigWerkApp {
         } else {
             ("Mute", false)
         };
-        let mute = bar_button(ui.ctx(), label, on);
-        if ui.add(mute).on_hover_text("Mute the master").clicked() {
+        if bar_button(ui, label, on)
+            .on_hover_text("Mute the master")
+            .clicked()
+        {
             self.toggle_mute();
         }
     }
@@ -250,7 +252,7 @@ impl RigWerkApp {
         ui.spacing_mut().item_spacing.x = 14.0;
         ui.spacing_mut().button_padding = egui::vec2(4.0, 0.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.add(status_label(ui.ctx(), "Log ▴")).clicked() {
+            if status_label(ui, "Log ▴").clicked() {
                 if self.chrome.sheet == Some(Sheet::Diagnostics) {
                     self.close_sheet();
                 } else {
@@ -261,18 +263,15 @@ impl RigWerkApp {
             let count = issue_count_label(&view.visible);
             self.note_issue_count(view.visible.len(), now);
             let pulse = self.issue_count_pulsing(now);
-            let response = ui.add(
-                egui::Button::new(
-                    RichText::new(count)
-                        .font(font(Face::Mono, TypeRole::Secondary))
-                        .color(if pulse {
-                            colours.accent_text
-                        } else {
-                            colours.text
-                        }),
-                )
-                .fill(egui::Color32::TRANSPARENT)
-                .stroke(Stroke::NONE),
+            let response = ghost_button(
+                ui,
+                RichText::new(count)
+                    .font(font(Face::Mono, TypeRole::Secondary))
+                    .color(if pulse {
+                        colours.accent_text
+                    } else {
+                        colours.text
+                    }),
             );
             if response.clicked() {
                 if self.chrome.drawer == Some(Drawer::Issues) {
@@ -283,30 +282,25 @@ impl RigWerkApp {
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let drivers = self.drivers_line();
-                let drivers_button = status_label(ui.ctx(), &drivers);
-                if ui
-                    .add(drivers_button)
+                if status_label(ui, &drivers)
                     .on_hover_text("Input, then the clock output")
                     .clicked()
                 {
                     self.open_setup(SetupSection::Devices);
                 }
                 let buffers = self.buffers_line();
-                let buffers_button = status_label(ui.ctx(), &buffers);
-                if ui
-                    .add(buffers_button)
+                if status_label(ui, &buffers)
                     .on_hover_text("Input buffer, then the clock output")
                     .clicked()
                 {
                     self.open_setup(SetupSection::Devices);
                 }
                 let latency = self.status_latency();
-                let latency_button = status_label(ui.ctx(), &latency);
+                let latency_response = status_label(ui, &latency);
                 let stale = self
                     .measured_latency
                     .as_ref()
                     .and_then(|measured| measured.stale_reason(&self.latency_conditions()));
-                let latency_response = ui.add(latency_button);
                 if let Some(reason) = &stale {
                     latency_response.clone().on_hover_text(reason);
                 }
@@ -314,8 +308,7 @@ impl RigWerkApp {
                     self.open_setup(SetupSection::Latency);
                 }
                 let drift = format!("{:+.1} ppm", self.snapshot.drift_ppm);
-                let drift_button = status_label(ui.ctx(), &drift);
-                if ui.add(drift_button).clicked() {
+                if status_label(ui, &drift).clicked() {
                     self.open_setup(SetupSection::Clock);
                 }
                 let dropouts = dropout_line(self.snapshot.dropouts);
@@ -596,25 +589,36 @@ fn banner_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     )
 }
 
-fn bar_button<'a>(ctx: &egui::Context, label: &'a str, on: bool) -> egui::Button<'a> {
-    let colours = palette(ctx);
-    let (fill, text) = if on {
-        (colours.accent_bg, colours.accent_text)
+/// Sits on the bar, so the rest fill is clear. `on` is the accent face.
+fn bar_button(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
+    let colours = palette(ui.ctx());
+    let text = if on {
+        colours.accent_text
     } else {
-        (egui::Color32::TRANSPARENT, colours.text)
+        colours.text
     };
-    egui::Button::new(
-        RichText::new(label)
-            .font(font(Face::Sans, TypeRole::Control))
-            .color(text),
-    )
-    .fill(fill)
-    .stroke(Stroke::new(
-        1.0,
-        if on { colours.accent } else { colours.line2 },
-    ))
-    .corner_radius(CornerRadius::same(4))
-    .min_size(Vec2::new(32.0, 32.0))
+    ui.scope(|ui| {
+        tune_button_visuals(ui, on, egui::Color32::TRANSPARENT, text);
+        ui.add(
+            egui::Button::new(
+                RichText::new(label)
+                    .font(font(Face::Sans, TypeRole::Control))
+                    .color(text),
+            )
+            .corner_radius(CornerRadius::same(4))
+            .min_size(Vec2::new(32.0, 32.0)),
+        )
+    })
+    .inner
+}
+
+/// No border.  Hover fills the slot; the rest stays clear on the bar.
+fn ghost_button(ui: &mut egui::Ui, text: RichText) -> egui::Response {
+    ui.scope(|ui| {
+        tune_ghost_visuals(ui);
+        ui.add(egui::Button::new(text).frame_when_inactive(false))
+    })
+    .inner
 }
 
 fn status_text(ctx: &egui::Context, text: &str) -> RichText {
@@ -623,10 +627,8 @@ fn status_text(ctx: &egui::Context, text: &str) -> RichText {
         .color(palette(ctx).text2)
 }
 
-fn status_label<'a>(ctx: &egui::Context, text: &'a str) -> egui::Button<'a> {
-    egui::Button::new(status_text(ctx, text))
-        .fill(egui::Color32::TRANSPARENT)
-        .stroke(Stroke::NONE)
+fn status_label(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ghost_button(ui, status_text(ui.ctx(), text))
 }
 
 fn dropout_line(count: u64) -> String {

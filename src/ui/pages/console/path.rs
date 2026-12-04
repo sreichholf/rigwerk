@@ -198,15 +198,25 @@ impl RigWerkApp {
                 let response = ui
                     .scope(|ui| {
                         ui.spacing_mut().button_padding = Vec2::new(3.0, 1.0);
+                        // The frame stays up at rest: hiding it would drop the tint.
+                        let tint = with_alpha(colour, 32);
+                        let widgets = &mut ui.visuals_mut().widgets;
+                        widgets.inactive.bg_fill = tint;
+                        widgets.inactive.weak_bg_fill = tint;
+                        widgets.inactive.bg_stroke = Stroke::NONE;
+                        widgets.hovered.bg_fill = tint;
+                        widgets.hovered.weak_bg_fill = tint;
+                        widgets.hovered.bg_stroke = Stroke::new(1.0, colour);
+                        widgets.active.bg_fill = tint;
+                        widgets.active.weak_bg_fill = tint;
+                        widgets.active.bg_stroke = Stroke::new(1.0, colour);
                         ui.add(
                             egui::Button::new(
                                 RichText::new(format!("{shown}{caret}"))
                                     .font(name_font)
                                     .color(colours.text),
                             )
-                            .fill(with_alpha(colour, 32))
-                            .corner_radius(CornerRadius::same(4))
-                            .frame_when_inactive(false),
+                            .corner_radius(CornerRadius::same(4)),
                         )
                     })
                     .inner
@@ -346,22 +356,39 @@ impl RigWerkApp {
         } else {
             "Remove"
         };
-        let button = if armed {
-            egui::Button::new(
-                RichText::new(label)
-                    .font(font(Face::SansMedium, TypeRole::Body))
-                    .color(colours.bar),
-            )
-            .fill(colours.error)
+        let response = if armed {
+            // The on-face hover is accent.  A confirmed remove stays red.
+            ui.scope(|ui| {
+                let stroke = Stroke::new(1.0, colours.error);
+                let widgets = &mut ui.visuals_mut().widgets;
+                widgets.hovered.bg_stroke = stroke;
+                widgets.active.bg_stroke = stroke;
+                ui.add_enabled(
+                    can_remove,
+                    egui::Button::new(
+                        RichText::new(label)
+                            .font(font(Face::SansMedium, TypeRole::Body))
+                            .color(colours.bar),
+                    )
+                    .fill(colours.error),
+                )
+            })
+            .inner
         } else {
-            egui::Button::new(
-                RichText::new(label)
-                    .font(font(Face::Sans, TypeRole::Body))
-                    .color(colours.error_text),
-            )
-            .frame(false)
+            ui.scope(|ui| {
+                crate::ui::theme::tune_ghost_visuals(ui);
+                ui.add_enabled(
+                    can_remove,
+                    egui::Button::new(
+                        RichText::new(label)
+                            .font(font(Face::Sans, TypeRole::Body))
+                            .color(colours.error_text),
+                    )
+                    .frame_when_inactive(false),
+                )
+            })
+            .inner
         };
-        let response = ui.add_enabled(can_remove, button);
         let response = if can_remove {
             response.on_hover_text("Removes the path and its effects")
         } else {

@@ -6,7 +6,7 @@ use egui::{Align, Layout, RichText, Vec2};
 use crate::app::match_paths::{MatchPathReason, MATCH_PATHS_SECONDS};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, Palette, TypeRole};
+use crate::ui::theme::{font, palette, tune_button_visuals, Palette, TypeRole};
 use crate::ui::widgets::{
     format_db, heading, row_info, segmented, styled_slider, OutlineButton, SliderStyle,
 };
@@ -363,26 +363,21 @@ impl RigWerkApp {
 fn accent_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> egui::Response {
     let colours = palette(ui.ctx());
     let text_font = font(Face::SansMedium, TypeRole::Body);
-    let button = egui::Button::new(RichText::new(label).font(text_font).color(if enabled {
+    let ink = if enabled {
         colours.accent_text
     } else {
         colours.text3
-    }))
-    .fill(if enabled {
-        colours.accent_bg
-    } else {
-        colours.slot
-    })
-    .stroke(egui::Stroke::new(
-        1.0,
-        if enabled {
-            colours.accent
-        } else {
-            colours.line2
-        },
-    ))
-    .min_size(Vec2::new(80.0, 28.0));
-    let response = ui.add_enabled(enabled, button);
+    };
+    let response = ui
+        .scope(|ui| {
+            tune_button_visuals(ui, enabled, colours.slot, ink);
+            ui.add_enabled(
+                enabled,
+                egui::Button::new(RichText::new(label).font(text_font).color(ink))
+                    .min_size(Vec2::new(80.0, 28.0)),
+            )
+        })
+        .inner;
     row_info(&response, egui::Role::Button, enabled, label, None, None);
     response
 }

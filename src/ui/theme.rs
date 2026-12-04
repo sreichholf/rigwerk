@@ -175,6 +175,126 @@ pub(crate) fn palette(ctx: &egui::Context) -> &'static Palette {
     Palette::of(ctx.theme())
 }
 
+/// Fill, border and letter for a hand-painted bordered control.
+///
+/// Hover lights the border and leaves the fill. An on control keeps its
+/// fill and brightens the border and the letter. Pressed is the fill
+/// change, so it stays distinct from hover. `rest_fill` is `slot`, or
+/// transparent where the control sits on a bar.
+pub(crate) fn control_face(
+    colours: &Palette,
+    on: bool,
+    hovered: bool,
+    pressed: bool,
+    rest_fill: Color32,
+    rest_ink: Color32,
+) -> (Color32, Color32, Color32) {
+    if pressed {
+        let ink = if on { colours.accent_text } else { rest_ink };
+        (colours.accent_bg, colours.accent, ink)
+    } else if on {
+        let stroke = if hovered {
+            colours.accent_text
+        } else {
+            colours.accent
+        };
+        (colours.accent_bg, stroke, colours.accent_text)
+    } else {
+        let stroke = if hovered {
+            colours.accent
+        } else {
+            colours.line2
+        };
+        (rest_fill, stroke, rest_ink)
+    }
+}
+
+/// A list row. Selection keeps the teal wash. Hover only lifts the fill,
+/// so a hovered row does not read as the selected one.
+pub(crate) fn row_fill(colours: &Palette, selected: bool, hovered: bool) -> Color32 {
+    if selected {
+        colours.accent_bg
+    } else if hovered {
+        colours.line
+    } else {
+        colours.slot
+    }
+}
+
+/// Dashes of an add target. Disabled stays quiet while the pointer is there.
+pub(crate) fn dash_colour(colours: &Palette, enabled: bool, hovered: bool) -> Color32 {
+    if enabled && hovered {
+        colours.accent
+    } else {
+        colours.line2
+    }
+}
+
+/// A bypass LED. A failed LED stays `error`; the caller keeps that case.
+pub(crate) fn led_colour(colours: &Palette, lit: bool, hovered: bool) -> Color32 {
+    if lit {
+        if hovered {
+            colours.accent_text
+        } else {
+            colours.accent
+        }
+    } else if hovered {
+        colours.text2
+    } else {
+        colours.led_off
+    }
+}
+
+fn paint_visual(
+    widget: &mut egui::style::WidgetVisuals,
+    fill: Color32,
+    stroke: Color32,
+    ink: Color32,
+) {
+    widget.bg_fill = fill;
+    widget.weak_bg_fill = fill;
+    widget.bg_stroke = Stroke::new(1.0, stroke);
+    widget.fg_stroke = Stroke::new(1.0, ink);
+}
+
+/// Point an egui button at [`control_face`]. The button must not call
+/// `fill` or `stroke`: either one replaces the hover frame.
+pub(crate) fn tune_button_visuals(
+    ui: &mut egui::Ui,
+    on: bool,
+    rest_fill: Color32,
+    rest_ink: Color32,
+) {
+    let colours = palette(ui.ctx());
+    let widgets = &mut ui.visuals_mut().widgets;
+    let (fill, stroke, ink) = control_face(colours, on, false, false, rest_fill, rest_ink);
+    paint_visual(&mut widgets.inactive, fill, stroke, ink);
+    paint_visual(&mut widgets.noninteractive, fill, stroke, colours.text3);
+    // Active is also keyboard focus, so it keeps the hover face. A press
+    // fill would stay on screen after the click, until focus moved.
+    let (fill, stroke, ink) = control_face(colours, on, true, false, rest_fill, rest_ink);
+    paint_visual(&mut widgets.hovered, fill, stroke, ink);
+    paint_visual(&mut widgets.active, fill, stroke, ink);
+    paint_visual(&mut widgets.open, fill, stroke, ink);
+}
+
+/// A control with no border. Hover fills `slot`. Pair with
+/// `Button::frame_when_inactive(false)`, not `frame(false)`, so the
+/// highlight has the button's padding and the rest state stays clear.
+pub(crate) fn tune_ghost_visuals(ui: &mut egui::Ui) {
+    let colours = palette(ui.ctx());
+    let widgets = &mut ui.visuals_mut().widgets;
+    widgets.hovered.bg_fill = colours.slot;
+    widgets.hovered.weak_bg_fill = colours.slot;
+    widgets.hovered.bg_stroke = Stroke::NONE;
+    widgets.active.bg_fill = colours.line;
+    widgets.active.weak_bg_fill = colours.line;
+    widgets.active.bg_stroke = Stroke::NONE;
+    widgets.open.bg_fill = colours.slot;
+    widgets.open.weak_bg_fill = colours.slot;
+    widgets.open.bg_stroke = Stroke::NONE;
+}
+
 /// Installs both themes.  `app` picks which one is drawn.
 pub(crate) fn configure_style(ctx: &egui::Context) {
     crate::ui::fonts::install(ctx);
@@ -249,12 +369,16 @@ fn style(theme: Theme) -> egui::Style {
     widgets.inactive.weak_bg_fill = p.slot;
     widgets.inactive.bg_stroke = Stroke::new(1.0, p.line2);
     widgets.inactive.fg_stroke = Stroke::new(1.0, p.text);
-    widgets.hovered.bg_fill = p.line;
-    widgets.hovered.weak_bg_fill = p.line;
-    widgets.hovered.bg_stroke = Stroke::new(1.0, p.led_off);
+    // Hover and the active state share this face. egui reports keyboard
+    // focus as active, so a fill here would look chosen for as long as
+    // the control has focus. A hand-painted control can still fill on
+    // a pointer press, because it reads the button itself.
+    widgets.hovered.bg_fill = p.slot;
+    widgets.hovered.weak_bg_fill = p.slot;
+    widgets.hovered.bg_stroke = Stroke::new(1.0, p.accent);
     widgets.hovered.fg_stroke = Stroke::new(1.0, p.text);
-    widgets.active.bg_fill = p.accent_bg;
-    widgets.active.weak_bg_fill = p.accent_bg;
+    widgets.active.bg_fill = p.slot;
+    widgets.active.weak_bg_fill = p.slot;
     widgets.active.bg_stroke = Stroke::new(1.0, p.accent);
     widgets.active.fg_stroke = Stroke::new(1.0, p.text);
     widgets.open.bg_fill = p.slot;

@@ -22,6 +22,10 @@ pub(crate) fn path_dot(
         ui.painter()
             .circle_stroke(rect.center(), 3.5, Stroke::new(1.5, colour));
     }
+    if response.hovered() {
+        ui.painter()
+            .circle_stroke(rect.center(), 6.0, Stroke::new(1.0, colour));
+    }
     row_info(
         &response,
         egui::Role::Button,

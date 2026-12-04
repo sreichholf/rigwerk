@@ -13,7 +13,7 @@ use crate::app::settings::{
 };
 use crate::app::{LogTone, RigWerkApp};
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, Palette, TypeRole};
+use crate::ui::theme::{control_face, font, palette, Palette, TypeRole};
 use crate::ui::widgets::{
     asio_panel_chip, chip, format_db, heading, horizontal_meter, level_row, row_info, segmented,
     styled_slider, SliderStyle, ROW_H, VALUE_W,
@@ -851,15 +851,19 @@ fn limiter(ui: &mut egui::Ui, reduction_db: f32, colours: &Palette) {
 
 fn map_cell(ui: &mut egui::Ui, on: bool, colours: &Palette) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(CELL), Sense::click());
-    ui.painter().rect_filled(
-        rect,
-        CornerRadius::same(3),
-        if on { colours.accent_bg } else { colours.slot },
+    let (fill, stroke, _) = control_face(
+        colours,
+        on,
+        response.hovered(),
+        response.is_pointer_button_down_on(),
+        colours.slot,
+        colours.text,
     );
+    ui.painter().rect_filled(rect, CornerRadius::same(3), fill);
     ui.painter().rect_stroke(
         rect,
         CornerRadius::same(3),
-        Stroke::new(1.0, if on { colours.accent } else { colours.line2 }),
+        Stroke::new(1.0, stroke),
         egui::StrokeKind::Inside,
     );
     if on {

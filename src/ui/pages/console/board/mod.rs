@@ -16,7 +16,7 @@ use crate::app::paths::PathInfo;
 use crate::app::screen::{format_ms, Sheet};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, with_alpha, Palette, TypeRole};
+use crate::ui::theme::{control_face, font, palette, with_alpha, Palette, TypeRole};
 use crate::ui::widgets::{
     format_db, horizontal_meter, popover, row_info, styled_slider, OutlineButton, SliderStyle,
 };
@@ -841,12 +841,19 @@ fn header_button(
         Vec2::new(width, 22.0),
     );
     let response = ui.allocate_rect(rect, Sense::click());
-    ui.painter()
-        .rect_filled(rect, CornerRadius::same(3), colours.slot);
+    let (fill, stroke, ink) = control_face(
+        colours,
+        false,
+        response.hovered(),
+        response.is_pointer_button_down_on(),
+        colours.slot,
+        colours.text2,
+    );
+    ui.painter().rect_filled(rect, CornerRadius::same(3), fill);
     ui.painter().rect_stroke(
         rect,
         CornerRadius::same(3),
-        Stroke::new(1.0, colours.line2),
+        Stroke::new(1.0, stroke),
         egui::StrokeKind::Inside,
     );
     ui.painter().text(
@@ -854,7 +861,7 @@ fn header_button(
         egui::Align2::CENTER_CENTER,
         label,
         text_font,
-        colours.text2,
+        ink,
     );
     row_info(&response, egui::Role::Button, true, label, None, None);
     crate::ui::widgets::palette_focus(ui, &response, rect);
@@ -904,6 +911,15 @@ fn dsp_label(ui: &mut egui::Ui, colours: &Palette, snap: &PathSnap) {
 fn chevron(ui: &mut egui::Ui, expanded: bool, name: &str) -> egui::Response {
     let colours = palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+    // Pressed is also hovered, so the line fill has to win.  Rest is the
+    // glyph alone.
+    if response.is_pointer_button_down_on() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(4), colours.line);
+    } else if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(4), colours.slot);
+    }
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,

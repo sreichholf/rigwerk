@@ -135,10 +135,17 @@ pub(crate) fn device_row(
     };
     let radius = CornerRadius::same(5);
     ui.painter().rect_filled(card, radius, fill);
+    let stroke = if selected {
+        accent
+    } else if response.hovered() {
+        colours.accent
+    } else {
+        colours.line
+    };
     ui.painter().rect_stroke(
         card,
         radius,
-        Stroke::new(1.0, if selected { accent } else { colours.line }),
+        Stroke::new(1.0, stroke),
         egui::StrokeKind::Inside,
     );
     let radio = egui::pos2(card.left() + 12.0, card.center().y);
