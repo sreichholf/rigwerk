@@ -8,7 +8,7 @@ use crate::app::chain::ChainStage;
 use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
 use crate::ui::theme::{configure_style, palette};
-use crate::ui::widgets::{node_named, run_frame};
+use crate::ui::widgets::{node_named, run_frame, RowMenu};
 use rigwerk_audio::{PluginPref, StagePlacement};
 
 fn board_frame(app: &mut RigWerkApp) -> eframe::egui::accesskit::TreeUpdate {
@@ -226,6 +226,36 @@ fn a_path_snapshot_has_every_stage() {
     assert!(snaps_labels.contains(&"Pitch"));
     assert!(snaps_labels.contains(&"NAM"));
     assert!(snaps_labels.contains(&"Post EQ"));
+}
+
+fn nam_pedal(app: &RigWerkApp) -> super::pedal::StageSnap {
+    let infos = app.path_infos();
+    let context = super::SnapContext {
+        any_solo: false,
+        infos: &infos,
+        marker: None,
+        sheet: None,
+        rate: 48_000,
+    };
+    app.path_snap(0, &context, 0.0)
+        .expect("the first path")
+        .stages
+        .into_iter()
+        .find(|stage| stage.stage == ChainStage::Nam(0))
+        .expect("a NAM pedal")
+}
+
+#[test]
+fn the_empty_nam_pedal_has_no_menu_and_does_not_drag() {
+    let mut app = blank_app();
+    let empty = nam_pedal(&app);
+    assert_eq!(empty.menu(), RowMenu::None);
+    assert_eq!(empty.drag_index(), None);
+
+    app.add_nam_block(0).expect("a NAM block");
+    let block = nam_pedal(&app);
+    assert_eq!(block.menu(), RowMenu::Nam);
+    assert_eq!(block.drag_index(), Some(0));
 }
 
 fn three_effects() -> RigWerkApp {
@@ -532,6 +562,7 @@ fn effect_snap() -> super::pedal::StageSnap {
         selected: false,
         paused: false,
         pitch: None,
+        empty: false,
     }
 }
 

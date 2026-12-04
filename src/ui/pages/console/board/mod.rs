@@ -225,6 +225,7 @@ impl RigWerkApp {
                     selected: context.sheet == Some(Sheet::Double { path: slot }),
                     paused: false,
                     pitch: None,
+                    empty: false,
                 },
                 ChainStage::Pitch => StageSnap {
                     stage,
@@ -240,6 +241,7 @@ impl RigWerkApp {
                     selected: context.sheet == Some(Sheet::Pitch { path: slot }),
                     paused: false,
                     pitch: Some(path.mix.pitch),
+                    empty: false,
                 },
                 ChainStage::Comp => StageSnap {
                     stage,
@@ -255,6 +257,7 @@ impl RigWerkApp {
                     selected: context.sheet == Some(Sheet::Compressor { path: slot }),
                     paused: false,
                     pitch: None,
+                    empty: false,
                 },
                 ChainStage::PreEq => StageSnap {
                     stage,
@@ -274,6 +277,7 @@ impl RigWerkApp {
                         }),
                     paused: false,
                     pitch: None,
+                    empty: false,
                 },
                 ChainStage::Gate => StageSnap {
                     stage,
@@ -289,6 +293,7 @@ impl RigWerkApp {
                     selected: context.sheet == Some(Sheet::Gate { path: slot }),
                     paused: false,
                     pitch: None,
+                    empty: false,
                 },
                 ChainStage::Nam(index) => {
                     let block = path.nam.get(index);
@@ -322,6 +327,7 @@ impl RigWerkApp {
                         selected: context.sheet == Some(Sheet::Nam { path: slot, index }),
                         paused: false,
                         pitch: None,
+                        empty: block.is_none(),
                     }
                 }
                 ChainStage::Effect(index) => {
@@ -343,6 +349,7 @@ impl RigWerkApp {
                         selected: context.sheet == Some(Sheet::Effect { path: slot, index }),
                         paused: view.is_some_and(|view| view.paused),
                         pitch: None,
+                        empty: false,
                     }
                 }
                 ChainStage::Cab => {
@@ -367,6 +374,7 @@ impl RigWerkApp {
                         selected: context.sheet == Some(Sheet::Cab { path: slot }),
                         paused: false,
                         pitch: None,
+                        empty: false,
                     }
                 }
                 ChainStage::PostEq => StageSnap {
@@ -387,6 +395,7 @@ impl RigWerkApp {
                         }),
                     paused: false,
                     pitch: None,
+                    empty: false,
                 },
             })
             .collect();
