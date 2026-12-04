@@ -19,7 +19,7 @@ use crate::ui::widgets::{
     add_effect_row, chain_event, chain_row, effects_header, format_db, ChainEvent, ChainMark,
     ChainRow, EffectDrag, NamDrag, CHAIN_ROW_H,
 };
-use rigwerk_audio::{GateSlot, NamPosition, MAX_EFFECTS};
+use rigwerk_audio::{NamPosition, StagePlacement, MAX_EFFECTS};
 
 /// Includes the gap under the row.
 const ROW_PITCH: f32 = CHAIN_ROW_H + 4.0;
@@ -52,6 +52,7 @@ enum ChainFit {
 fn rows_above(
     double: bool,
     pitch: bool,
+    comp_input: bool,
     pre_eq: bool,
     gate_pre: bool,
     pre_nam: usize,
@@ -59,15 +60,26 @@ fn rows_above(
 ) -> usize {
     usize::from(double)
         + usize::from(pitch)
+        + usize::from(comp_input)
         + usize::from(pre_eq)
         + usize::from(gate_pre)
         + if nam_empty { 1 } else { pre_nam }
 }
 
-/// *+ Add effect*, the NAM rows after the effects, *Cab*, *Gate* when it
-/// sits there, and *Post EQ*.
-fn rows_tail(post_nam: usize, gate_post: bool, cab: bool, post_eq: bool) -> usize {
-    1 + usize::from(cab) + usize::from(gate_post) + usize::from(post_eq) + post_nam
+/// *+ Add effect*, the NAM rows after the effects, *Cab*, *Comp* when it
+/// sits there, *Gate* when it sits there, and *Post EQ*.
+fn rows_tail(
+    post_nam: usize,
+    comp_output: bool,
+    gate_post: bool,
+    cab: bool,
+    post_eq: bool,
+) -> usize {
+    1 + usize::from(cab)
+        + usize::from(comp_output)
+        + usize::from(gate_post)
+        + usize::from(post_eq)
+        + post_nam
 }
 
 /// Cursor advance of the rows above the effects, including the header and
@@ -144,7 +156,7 @@ impl RigWerkApp {
         // A NAM row shows its capture across the row, like an effect shows
         // its plugin; a block with none reads "Off".  The cabinet row does
         // the same for the impulse response.
-        let Some((mix, nam, nam_empty, cab_shown, cab_mark, cab_failed, cab_reason)) =
+        let Some((mix, shown, nam, nam_empty, cab_shown, cab_mark, cab_failed, cab_reason)) =
             self.paths[slot].as_ref().map(|path| {
                 let nam_empty = path.nam.is_empty();
                 let nam: Vec<NamRow> = path
@@ -171,6 +183,7 @@ impl RigWerkApp {
                 let cab_mark = if cab_none { "Off" } else { "" };
                 (
                     path.mix,
+                    path.shown,
                     nam,
                     nam_empty,
                     cab_shown,
@@ -189,6 +202,7 @@ impl RigWerkApp {
         let show_curve = matches!(step, DensityStep::Normal | DensityStep::CompactOutputs);
         let open = self.chrome.sheet;
         let gate_text = format_db(mix.gate.threshold_db, 0);
+        let comp_text = crate::ui::sheets::compressor::row_mark(mix.compressor);
         let double_text = crate::ui::sheets::double::row_mark(mix.double);
         let pitch_text = crate::ui::sheets::pitch::row_mark(mix.pitch);
         let views = self.engine_plugin_views(slot);
@@ -213,18 +227,33 @@ impl RigWerkApp {
         let overloaded =
             self.issue_state.dsp.severity() == Some(crate::app::issues::IssueSeverity::Error);
         let gap = ui.spacing().item_spacing.y;
-        let double_on = !mix.is_return() && self.stage_visible(slot, ChainStage::Double);
-        let pitch_on = !mix.is_return() && self.stage_visible(slot, ChainStage::Pitch);
-        let pre_eq_on = self.stage_visible(slot, ChainStage::PreEq);
-        let gate_pre = mix.gate.slot == GateSlot::Pre && self.stage_visible(slot, ChainStage::Gate);
-        let cab_on = self.stage_visible(slot, ChainStage::Cab);
-        let gate_post =
-            mix.gate.slot == GateSlot::Post && self.stage_visible(slot, ChainStage::Gate);
-        let post_eq_on = self.stage_visible(slot, ChainStage::PostEq);
+        let double_on =
+            !mix.is_return() && shown.double && self.stage_visible(slot, ChainStage::Double);
+        let pitch_on =
+            !mix.is_return() && shown.pitch && self.stage_visible(slot, ChainStage::Pitch);
+        let comp_input = mix.compressor.slot == StagePlacement::Input
+            && shown.compressor
+            && self.stage_visible(slot, ChainStage::Comp);
+        let comp_after_effects = mix.compressor.slot == StagePlacement::AfterEffects
+            && shown.compressor
+            && self.stage_visible(slot, ChainStage::Comp);
+        let pre_eq_on = shown.pre_eq && self.stage_visible(slot, ChainStage::PreEq);
+        let gate_pre = mix.gate.slot == StagePlacement::BeforeEffects
+            && shown.gate
+            && self.stage_visible(slot, ChainStage::Gate);
+        let cab_on = shown.cab && self.stage_visible(slot, ChainStage::Cab);
+        let comp_output = mix.compressor.slot == StagePlacement::Output
+            && shown.compressor
+            && self.stage_visible(slot, ChainStage::Comp);
+        let gate_post = mix.gate.slot == StagePlacement::Output
+            && shown.gate
+            && self.stage_visible(slot, ChainStage::Gate);
+        let post_eq_on = shown.post_eq && self.stage_visible(slot, ChainStage::PostEq);
         let above = above_advance(
             rows_above(
                 double_on,
                 pitch_on,
+                comp_input,
                 pre_eq_on,
                 gate_pre,
                 pre.len(),
@@ -232,8 +261,14 @@ impl RigWerkApp {
             ),
             gap,
         );
-        let tail = tail_advance(rows_tail(post.len(), gate_post, cab_on, post_eq_on), gap);
-        let fit = chain_fit(above, tail, gap, height, count);
+        let tail = tail_advance(
+            rows_tail(post.len(), comp_output, gate_post, cab_on, post_eq_on),
+            gap,
+        );
+        // The group the effects scroll in holds the compressor row too when
+        // it sits after them.
+        let group_rows = count + usize::from(comp_after_effects);
+        let fit = chain_fit(above, tail, gap, height, group_rows);
         let follow = match (self.chrome.follow_stage, open) {
             (true, Some(Sheet::Effect { path, index })) if path == slot => {
                 visible.iter().position(|&visible| visible == index)
@@ -265,6 +300,20 @@ impl RigWerkApp {
                     "Pitch",
                     None,
                     ChainMark::Label(&pitch_text),
+                    false,
+                    None,
+                    show_curve,
+                    rate,
+                );
+            }
+            if comp_input {
+                self.builtin_row(
+                    ui,
+                    slot,
+                    ChainStage::Comp,
+                    "Comp",
+                    None,
+                    ChainMark::Label(&comp_text),
                     false,
                     None,
                     show_curve,
@@ -334,7 +383,15 @@ impl RigWerkApp {
                 "rows above the effects measured {used}, estimated {above}"
             );
 
-            self.effect_rows(ui, slot, effects, show_curve, rate, open);
+            self.effect_rows(
+                ui,
+                slot,
+                effects,
+                comp_after_effects.then_some(comp_text.as_str()),
+                show_curve,
+                rate,
+                open,
+            );
 
             let add = add_effect_row(ui, total < MAX_EFFECTS);
             if add.clicked() {
@@ -351,6 +408,20 @@ impl RigWerkApp {
                     ChainMark::Label(cab_mark),
                     cab_failed,
                     cab_reason.as_deref(),
+                    show_curve,
+                    rate,
+                );
+            }
+            if comp_output {
+                self.builtin_row(
+                    ui,
+                    slot,
+                    ChainStage::Comp,
+                    "Comp",
+                    None,
+                    ChainMark::Label(&comp_text),
+                    false,
+                    None,
                     show_curve,
                     rate,
                 );
@@ -539,10 +610,11 @@ impl RigWerkApp {
                 mark,
                 show_curve,
                 sample_rate: rate,
-                menu: if matches!(stage, ChainStage::Double | ChainStage::Pitch) {
-                    crate::ui::widgets::RowMenu::Switch
-                } else {
-                    crate::ui::widgets::RowMenu::Builtin
+                menu: match stage {
+                    ChainStage::Double | ChainStage::Pitch => crate::ui::widgets::RowMenu::Switch,
+                    // Only the empty stack's add row is drawn here.
+                    ChainStage::Nam(_) => crate::ui::widgets::RowMenu::None,
+                    _ => crate::ui::widgets::RowMenu::Builtin,
                 },
                 warn: false,
             },
@@ -550,11 +622,13 @@ impl RigWerkApp {
         self.chain_row_event(slot, stage, chain_event(&response), on);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn effect_rows(
         &mut self,
         ui: &mut egui::Ui,
         slot: usize,
         mode: EffectRows,
+        comp_after: Option<&str>,
         show_curve: bool,
         rate: u32,
         open: Option<Sheet>,
@@ -567,10 +641,12 @@ impl RigWerkApp {
             .map(|(index, _)| index)
             .collect();
         let count = visible.len();
-        if count == 0 {
+        let rows = count + usize::from(comp_after.is_some());
+        if rows == 0 {
             return;
         }
         let colours = palette(ui.ctx());
+        let follow_stage = self.chrome.follow_stage;
         let mut events = Vec::new();
         let mut moved = None;
         {
@@ -623,6 +699,20 @@ impl RigWerkApp {
                         events.push((index, event, !view.bypass));
                     }
                 }
+                if let Some(text) = comp_after {
+                    self.builtin_row(
+                        ui,
+                        slot,
+                        ChainStage::Comp,
+                        "Comp",
+                        None,
+                        ChainMark::Label(text),
+                        false,
+                        None,
+                        show_curve,
+                        rate,
+                    );
+                }
                 if egui::DragAndDrop::has_payload_of_type::<EffectDrag>(ui.ctx()) {
                     if let Some(pointer) = ui.ctx().pointer_hover_pos() {
                         let clip = ui.clip_rect();
@@ -637,7 +727,7 @@ impl RigWerkApp {
                 }
             };
             if let EffectRows::Scroll(height) = mode {
-                let content = count as f32 * ROW_PITCH;
+                let content = rows as f32 * ROW_PITCH;
                 let viewport = content.min(height);
                 let offset_id = egui::Id::unique(("console_chain_offset", slot));
                 let offset: f32 = ui.data(|data| data.get_temp(offset_id)).unwrap_or(0.0);
@@ -648,21 +738,28 @@ impl RigWerkApp {
                     // short group would push the tail out of the strip.
                     .min_scrolled_height(0.0)
                     .auto_shrink([false, true]);
-                if self.chrome.follow_stage {
-                    if let Some(Sheet::Effect { path, index }) = open {
-                        if path == slot {
-                            if let Some(ordinal) =
-                                visible.iter().position(|&visible| visible == index)
-                            {
-                                let top = ordinal as f32 * ROW_PITCH;
-                                scroll = scroll.vertical_scroll_offset(offset_to_show(
-                                    top,
-                                    top + CHAIN_ROW_H,
-                                    offset,
-                                    viewport,
-                                ));
-                            }
+                if follow_stage {
+                    let ordinal = match open {
+                        Some(Sheet::Effect { path, index }) if path == slot => {
+                            visible.iter().position(|&visible| visible == index)
                         }
+                        // The compressor after the effects is the last row in
+                        // this group.
+                        Some(Sheet::Compressor { path })
+                            if path == slot && comp_after.is_some() =>
+                        {
+                            Some(visible.len())
+                        }
+                        _ => None,
+                    };
+                    if let Some(ordinal) = ordinal {
+                        let top = ordinal as f32 * ROW_PITCH;
+                        scroll = scroll.vertical_scroll_offset(offset_to_show(
+                            top,
+                            top + CHAIN_ROW_H,
+                            offset,
+                            viewport,
+                        ));
                     }
                 }
                 let output = ui
@@ -731,6 +828,7 @@ impl RigWerkApp {
             (ChainEvent::Remove, ChainStage::Nam(index)) => {
                 self.remove_nam_block(slot, index);
             }
+            (ChainEvent::Remove, stage) => self.set_path_presence(slot, stage, false),
             _ => {}
         }
     }

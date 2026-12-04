@@ -2,6 +2,8 @@ use eframe::egui;
 use egui::{CornerRadius, Rect, RichText, Sense, Vec2};
 
 use super::{level_block, menu_entry, menu_item, strip_parts, trim_line, LevelBlock, StripLayout};
+use crate::app::chain::ChainStage;
+use crate::app::presence::StagePresence;
 use crate::app::screen::{format_ms, Sheet};
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
@@ -206,6 +208,53 @@ impl RigWerkApp {
             );
         }
         ui.data_mut(|data| data.insert_temp(draft_id, draft));
+        const STAGES: [ChainStage; 7] = [
+            ChainStage::Double,
+            ChainStage::Pitch,
+            ChainStage::Comp,
+            ChainStage::Gate,
+            ChainStage::Cab,
+            ChainStage::PreEq,
+            ChainStage::PostEq,
+        ];
+        let is_return = self
+            .paths
+            .get(slot)
+            .and_then(Option::as_ref)
+            .is_some_and(|path| path.mix.is_return());
+        let before = self
+            .paths
+            .get(slot)
+            .and_then(Option::as_ref)
+            .map_or_else(StagePresence::default, |path| path.shown);
+        let mut shown = before;
+        ui.menu_button("Stages ▸", |ui| {
+            for stage in STAGES {
+                let Some(label) = stage.label() else {
+                    continue;
+                };
+                let unavailable =
+                    is_return && matches!(stage, ChainStage::Double | ChainStage::Pitch);
+                let response = ui
+                    .add_enabled_ui(!unavailable, |ui| {
+                        let mut on = shown.shows(stage);
+                        let response = ui.checkbox(&mut on, label);
+                        if response.changed() {
+                            shown.set(stage, on);
+                        }
+                        response
+                    })
+                    .inner;
+                if unavailable {
+                    response.on_disabled_hover_text("A return has no Double or Pitch.");
+                }
+            }
+        });
+        for stage in STAGES {
+            if before.shows(stage) != shown.shows(stage) {
+                self.set_path_presence(slot, stage, shown.shows(stage));
+            }
+        }
         ui.menu_button("Colour ▸", |ui| {
             for (index, colour_name) in PATH_COLOUR_NAMES.iter().enumerate() {
                 let swatch = colours.path[index];

@@ -475,6 +475,17 @@ fn the_gate_reduction_reads_the_snapshot_only_while_the_bridge_runs() {
 }
 
 #[test]
+fn the_compressor_reduction_reads_the_snapshot_only_while_the_bridge_runs() {
+    let mut app = crate::app::blank_app();
+    app.snapshot.compressor_reduction_db[1] = 12.0;
+    assert_eq!(app.compressor_reduction_db(1), 0.0);
+    app.engine.state = rigwerk_audio::EngineState::Running;
+    assert_eq!(app.compressor_reduction_db(1), 12.0);
+    assert_eq!(app.compressor_reduction_db(0), 0.0);
+    assert_eq!(app.compressor_reduction_db(rigwerk_audio::MAX_PATHS), 0.0);
+}
+
+#[test]
 fn the_source_button_names_the_inputs_and_the_mode() {
     let mut app = blank_app();
     assert_eq!(app.source_label(0), "In 1 + In 2 · stereo");
@@ -976,6 +987,18 @@ fn a_return_or_a_full_rack_blocks_a_double() {
 }
 
 #[test]
+fn a_hidden_stage_does_not_count_even_when_enabled() {
+    use crate::app::chain::ChainStage;
+    let mut app = blank_app();
+    app.path_mut().mix.eqs[0].enabled = true;
+    app.path_mut().mix.eqs[0].bands[0].gain_db = 3.0;
+    assert_eq!(app.path_infos()[0].stages, 1);
+    app.set_path_presence(0, ChainStage::PreEq, false);
+    app.path_mut().mix.eqs[0].enabled = true;
+    assert_eq!(app.path_infos()[0].stages, 0, "shown gates the count");
+}
+
+#[test]
 fn a_removed_slot_does_not_collapse_the_next_path() {
     let mut app = blank_app();
     let second = app.add_path().expect("a free slot");
@@ -985,4 +1008,154 @@ fn a_removed_slot_does_not_collapse_the_next_path() {
     let again = app.add_path().expect("the free slot is reused");
     assert_eq!(again, second);
     assert!(!app.path_collapsed(again));
+}
+
+#[test]
+fn a_hidden_stage_is_cleared_off_and_stays_off_when_shown() {
+    use crate::app::chain::ChainStage;
+    let mut app = blank_app();
+    app.path_mut().mix.eqs[0].enabled = true;
+    app.path_mut().mix.eqs[0].bands[0].gain_db = 3.0;
+    assert_eq!(app.path_infos()[0].stages, 1);
+
+    app.set_path_presence(0, ChainStage::PreEq, false);
+    let path = app.paths[0].as_ref().unwrap();
+    assert!(!path.shown.pre_eq);
+    assert!(!path.mix.eqs[0].enabled, "hidden is off");
+    assert_eq!(app.path_infos()[0].stages, 0);
+    assert!(!app.saved_paths().0[0].shown.pre_eq, "the removal is saved");
+
+    app.set_path_presence(0, ChainStage::PreEq, true);
+    let path = app.paths[0].as_ref().unwrap();
+    assert!(path.shown.pre_eq);
+    assert!(!path.mix.eqs[0].enabled, "showing leaves it off");
+    assert_eq!(app.path_infos()[0].stages, 0);
+    app.set_stage_on(0, ChainStage::PreEq, true);
+    assert_eq!(app.path_infos()[0].stages, 1);
+}
+
+#[test]
+fn a_hidden_stage_loads_off_from_a_pref() {
+    use crate::app::presence::StagePresence;
+    use crate::app::settings::PathPref;
+    let mut pref = PathPref {
+        shown: StagePresence {
+            pre_eq: false,
+            ..StagePresence::default()
+        },
+        ..PathPref::default()
+    };
+    assert!(pref.eq.enabled);
+    pref.sanitize(0);
+    assert!(!pref.eq.enabled, "hidden never loads enabled");
+    let path = SignalPath::from_pref(&pref, 0);
+    assert!(!path.shown.pre_eq);
+    assert!(!path.mix.eqs[0].enabled);
+}
+
+#[test]
+fn a_duplicated_path_shows_every_stage() {
+    use crate::app::chain::ChainStage;
+    let mut app = blank_app();
+    app.set_path_presence(0, ChainStage::Cab, false);
+    let copy = app.duplicate_path(0).expect("a free slot");
+    assert!(app.paths[copy].as_ref().unwrap().shown.cab);
+}
+
+#[test]
+fn applying_the_gate_logs_the_change_and_reaches_the_engine() {
+    use rigwerk_audio::{GateKey, GateSettings, StagePlacement};
+    let mut app = blank_app();
+    app.select_path(0);
+    let current = app.path().mix.gate;
+    let logged = app.log.len();
+    app.apply_gate(current, current, false, Some("unused".to_owned()));
+    assert_eq!(app.log.len(), logged, "no change logs nothing");
+
+    let moved = GateSettings {
+        slot: StagePlacement::BeforeEffects,
+        ..current
+    };
+    app.apply_gate(
+        current,
+        moved,
+        false,
+        Some("Gate now sits before NAM.".to_owned()),
+    );
+    assert_eq!(app.log.last().unwrap().text, "Gate now sits before NAM.");
+    assert_eq!(
+        app.engine.shared.path(0).mix().gate.slot,
+        StagePlacement::BeforeEffects
+    );
+
+    let keyed = GateSettings {
+        key: GateKey::Input,
+        ..moved
+    };
+    app.apply_gate(moved, keyed, false, None);
+    assert_eq!(
+        app.log.last().unwrap().text,
+        "Gate listens to the dry input."
+    );
+
+    let on = GateSettings {
+        enabled: true,
+        ..keyed
+    };
+    app.apply_gate(keyed, on, false, None);
+    assert_eq!(app.log.last().unwrap().text, "Gate on.");
+
+    let reset = GateSettings {
+        enabled: true,
+        ..GateSettings::default()
+    };
+    app.apply_gate(on, reset, true, None);
+    assert_eq!(app.log.last().unwrap().text, "Gate reset to defaults.");
+    assert_eq!(app.path().mix.gate, reset);
+}
+
+#[test]
+fn applying_the_compressor_clamps_logs_and_reaches_the_engine() {
+    use rigwerk_audio::{CompressorSettings, StagePlacement, COMP_MAX_RATIO};
+    let mut app = blank_app();
+    app.select_path(0);
+    let current = app.path().mix.compressor;
+    let moved = CompressorSettings {
+        slot: StagePlacement::Output,
+        ..current
+    };
+    app.apply_compressor(
+        current,
+        moved,
+        false,
+        Some("Compressor now sits after the cab.".to_owned()),
+    );
+    assert_eq!(
+        app.log.last().unwrap().text,
+        "Compressor now sits after the cab."
+    );
+    assert_eq!(
+        app.engine.shared.path(0).mix().compressor.slot,
+        StagePlacement::Output
+    );
+
+    let on = CompressorSettings {
+        enabled: true,
+        ratio: COMP_MAX_RATIO * 10.0,
+        ..moved
+    };
+    app.apply_compressor(moved, on, false, None);
+    assert_eq!(app.log.last().unwrap().text, "Compressor on.");
+    assert_eq!(app.path().mix.compressor.ratio, COMP_MAX_RATIO);
+
+    let reset = CompressorSettings {
+        enabled: true,
+        ..CompressorSettings::default()
+    };
+    app.apply_compressor(app.path().mix.compressor, reset, true, None);
+    assert_eq!(
+        app.log.last().unwrap().text,
+        "Compressor reset to defaults."
+    );
+    assert_eq!(app.path().mix.compressor, reset);
 }

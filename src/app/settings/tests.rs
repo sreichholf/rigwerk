@@ -3,12 +3,13 @@ use std::collections::HashMap;
 use super::*;
 use crate::app::appearance::ThemeChoice;
 use crate::app::latency::{LoopbackKind, MeasuredLatency};
+use crate::app::presence::StagePresence;
 use crate::app::Page;
 use rigwerk_audio::{
-    ChannelMap, EqSettings, GateKey, GateSettings, GateSlot, LegacyNamSettings, MixSide,
-    NamPosition, OutputDeviceSettings, PluginFormat, PluginPref, UnusedChannels, WasapiOutputMode,
-    MAX_EXTRA_OUTPUTS, MAX_NAM_BLOCKS, MAX_OUTPUT_CHANNELS, MAX_PATHS, VIRTUAL_OUTPUT_ID,
-    VIRTUAL_OUTPUT_NAME,
+    ChannelMap, CompressorSettings, EqSettings, GateKey, GateSettings, LegacyNamSettings, MixSide,
+    NamPosition, OutputDeviceSettings, PluginFormat, PluginPref, StagePlacement, UnusedChannels,
+    WasapiOutputMode, MAX_EXTRA_OUTPUTS, MAX_NAM_BLOCKS, MAX_OUTPUT_CHANNELS, MAX_PATHS,
+    VIRTUAL_OUTPUT_ID, VIRTUAL_OUTPUT_NAME,
 };
 
 const BACKUP: &str = PREFERENCES_BACKUP_KEY;
@@ -288,7 +289,7 @@ fn a_stored_session_name_survives_a_skipped_session_before_it() {
 fn gate_round_trips_in_preferences_and_sessions() {
     let gate = GateSettings {
         enabled: true,
-        slot: GateSlot::Pre,
+        slot: StagePlacement::BeforeEffects,
         key: GateKey::Input,
         threshold_db: -42.5,
         range_db: -55.0,
@@ -311,6 +312,100 @@ fn gate_round_trips_in_preferences_and_sessions() {
     assert_eq!(back.paths[0].gate, gate);
     assert_eq!(back.sessions[0].paths[0].gate, gate);
     assert_eq!(back.sessions[0].paths[0].eq_post, EqSettings::default());
+}
+
+#[test]
+fn compressor_round_trips_in_paths() {
+    let compressor = CompressorSettings {
+        enabled: true,
+        slot: StagePlacement::AfterEffects,
+        threshold_db: -28.5,
+        ratio: 6.0,
+        attack_ms: 4.0,
+        release_ms: 350.0,
+        knee_db: 9.0,
+        makeup_db: 3.5,
+    };
+    let pref = PathPref {
+        compressor,
+        ..PathPref::default()
+    };
+    let saved = ron::to_string(&pref).expect("saved");
+    assert!(saved.contains("compressor:"), "{saved}");
+    let back: PathPref = ron::from_str(&saved).expect("loaded");
+    assert_eq!(back.compressor, compressor);
+    assert_eq!(back.mix().compressor, compressor);
+    // A default compressor is not written.
+    let saved = ron::to_string(&PathPref::default()).expect("saved");
+    assert!(!saved.contains("compressor:"), "{saved}");
+}
+
+#[test]
+fn compressor_missing_from_old_saves_loads_off_at_the_input() {
+    let pref: PathPref = ron::from_str(r#"(name:"Main",level_db:-3.0)"#).expect("old path");
+    assert_eq!(pref.compressor, CompressorSettings::default());
+    assert_eq!(pref.compressor.slot, StagePlacement::Input);
+    assert!(!pref.compressor.enabled);
+    assert!(pref.compressor.is_unset());
+}
+
+#[test]
+fn an_old_path_save_shows_every_stage() {
+    let pref: PathPref = ron::from_str(r#"(name:"Main",level_db:-3.0)"#).expect("old path");
+    assert_eq!(pref.shown, StagePresence::default());
+    let saved = ron::to_string(&pref).expect("saved");
+    assert!(
+        !saved.contains("shown"),
+        "an untouched path writes none: {saved}"
+    );
+    let back: PathPref = ron::from_str(&saved).expect("loaded");
+    assert_eq!(back.shown, StagePresence::default());
+}
+
+#[test]
+fn a_hidden_stage_loads_off_and_stays_hidden() {
+    let raw = r#"(
+        name:"Main",
+        eq:(enabled:true),
+        eq_post:(enabled:true),
+        gate:(enabled:true),
+        compressor:(enabled:true,ratio:8.0),
+        double:(enabled:true),
+        pitch:(enabled:true),
+        cab:(enabled:true),
+        shown:(
+            double:false,pitch:false,compressor:false,gate:false,
+            cab:false,pre_eq:false,post_eq:false
+        )
+    )"#;
+    let mut pref: PathPref = ron::from_str(raw).expect("hidden path");
+    pref.sanitize(0);
+    assert!(!pref.eq.enabled && !pref.eq_post.enabled);
+    assert!(!pref.gate.enabled && !pref.compressor.enabled);
+    assert!(!pref.double.enabled && !pref.pitch.enabled && !pref.cab.enabled);
+    assert_eq!(pref.compressor.ratio, 8.0, "the settings stay");
+    let mix = pref.mix();
+    assert!(!mix.eqs[0].enabled && !mix.eqs[1].enabled);
+    assert!(!mix.gate.enabled && !mix.compressor.enabled && !mix.cab.enabled);
+
+    let saved = ron::to_string(&pref).expect("saved");
+    assert!(saved.contains("shown:("), "{saved}");
+    let back: PathPref = ron::from_str(&saved).expect("loaded");
+    assert_eq!(back.shown, pref.shown);
+    assert!(!back.shown.all_shown());
+}
+
+#[test]
+fn an_illegal_compressor_placement_clamps_on_load() {
+    let raw = r#"(paths:[(compressor:(
+        enabled:true,slot:before_effects,ratio:99.0,release_ms:20.0
+    ))])"#;
+    let loaded = load_preferences(Some(raw), BACKUP);
+    let compressor = loaded.preferences.expect("readable").paths[0].compressor;
+    assert!(compressor.enabled);
+    assert_eq!(compressor.slot, StagePlacement::Input);
+    assert_eq!(compressor.ratio, rigwerk_audio::COMP_MAX_RATIO);
+    assert_eq!(compressor.release_ms, 50.0);
 }
 
 #[test]
@@ -401,7 +496,7 @@ fn gate_missing_from_old_saves_uses_defaults() {
     let preferences = loaded.preferences.expect("readable");
     let gate = preferences.paths[0].gate;
     assert_eq!(gate, GateSettings::default());
-    assert_eq!(gate.slot, GateSlot::Post);
+    assert_eq!(gate.slot, StagePlacement::Output);
     assert!(!gate.enabled);
 }
 
@@ -427,7 +522,7 @@ fn a_gate_saved_before_the_key_listens_to_its_signal() {
         .expect("readable");
     let gate = preferences.paths[0].gate;
     assert!(gate.enabled);
-    assert_eq!(gate.slot, GateSlot::Pre);
+    assert_eq!(gate.slot, StagePlacement::BeforeEffects);
     assert_eq!(gate.key, GateKey::Signal);
 }
 
@@ -476,7 +571,7 @@ fn gate_knobs_are_sanitized_on_load() {
     let defaults = GateSettings::default();
     let gate = preferences.paths[0].gate;
     assert!(gate.enabled);
-    assert_eq!(gate.slot, GateSlot::Pre);
+    assert_eq!(gate.slot, StagePlacement::BeforeEffects);
     assert_eq!(gate.threshold_db, rigwerk_audio::GATE_MIN_THRESHOLD_DB);
     assert_eq!(gate.range_db, rigwerk_audio::GATE_MAX_RANGE_DB);
     assert_eq!(gate.hysteresis_db, defaults.hysteresis_db);
@@ -2339,7 +2434,7 @@ fn golden_path(name: &str) -> PathPref {
         eq_post,
         gate: GateSettings {
             enabled: true,
-            slot: GateSlot::Pre,
+            slot: StagePlacement::BeforeEffects,
             key: GateKey::Input,
             threshold_db: -45.0,
             range_db: -60.0,
@@ -2348,6 +2443,7 @@ fn golden_path(name: &str) -> PathPref {
             release_ms: 150.0,
             hold_ms: 20.0,
         },
+        compressor: rigwerk_audio::CompressorSettings::default(),
         plugins: vec![
             PluginPref {
                 path: "/usr/lib/vst3/Amp.vst3".to_owned(),
@@ -2379,6 +2475,7 @@ fn golden_path(name: &str) -> PathPref {
         pitch: rigwerk_audio::PitchSettings::default(),
         nam_blocks: Vec::new(),
         amp: rigwerk_audio::LegacyNamSettings::default(),
+        shown: Default::default(),
         cab: rigwerk_audio::CabSettings::default(),
         level_db: -4.0,
         match_db: 0.0,
@@ -2630,6 +2727,16 @@ fn pitch_missing_from_old_saves_is_off_and_an_unset_one_is_not_written() {
 }
 
 #[test]
+fn a_hidden_stage_writes_its_shown_key() {
+    let mut pref = PathPref::default();
+    pref.shown.pre_eq = false;
+    let saved = ron::to_string(&pref).expect("save");
+    assert!(saved.contains("pre_eq:false"), "{saved}");
+    let read: PathPref = ron::from_str(&saved).expect("load");
+    assert!(!read.shown.pre_eq);
+}
+
+#[test]
 fn pitch_engine_and_mode_load_from_a_save() {
     let raw = r#"(
             paths:[
@@ -2707,6 +2814,37 @@ fn a_session_from_before_paths_keeps_the_current_pitch() {
     old.paths.clear();
     old.migrate_paths(&current);
     assert_eq!(old.paths[0].pitch, shifted());
+}
+
+#[test]
+fn a_session_from_before_paths_shows_every_stage_whatever_the_live_path_hides() {
+    let mut current = PathPref::default();
+    current.shown.pre_eq = false;
+    current.shown.gate = false;
+    let eq = EqSettings {
+        enabled: true,
+        ..EqSettings::default()
+    };
+    let gate = GateSettings {
+        enabled: true,
+        ..GateSettings::default()
+    };
+    let mut old = session("Old");
+    old.paths.clear();
+    old.eq = Some(eq);
+    old.gate = Some(gate);
+    let mut preferences = Preferences {
+        paths: vec![current],
+        sessions: vec![old],
+        ..Preferences::default()
+    };
+    super::preferences::sanitize_preferences(&mut preferences);
+    let path = &preferences.sessions[0].paths[0];
+    assert!(path.shown.all_shown());
+    assert!(path.eq.enabled, "the stored EQ stays on");
+    assert!(path.gate.enabled, "the stored gate stays on");
+    let saved = ron::ser::to_string(&preferences.sessions[0]).expect("serialize");
+    assert!(!saved.contains("shown"), "{saved}");
 }
 
 #[test]

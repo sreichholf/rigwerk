@@ -362,6 +362,28 @@ pub fn a_pan_is_clamped_and_a_nan_is_centre() {
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn the_compressor_copies_with_the_path_mix() {
+    use crate::compressor::CompressorSettings;
+    let path = PathControls::new(48_000);
+    let before = path.compressor_version();
+    let mut mix = path.mix();
+    mix.compressor = CompressorSettings {
+        enabled: true,
+        ratio: 8.0,
+        ..CompressorSettings::default()
+    };
+    path.set_mix(&mix);
+    assert_eq!(path.mix().compressor, mix.compressor);
+    assert!(path.compressor_version() > before, "the version moved");
+    path.set_compressor(CompressorSettings::default());
+    assert_eq!(path.mix().compressor, CompressorSettings::default());
+
+    let next = PathControls::new(48_000);
+    next.adopt_settings_from(&path);
+    assert_eq!(next.mix().compressor, CompressorSettings::default());
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn the_pan_law_keeps_a_mono_paths_power() {
     assert_eq!(pan_gains(0.0), [1.0, 1.0], "centre is exact unity");
     for step in -10..=10 {

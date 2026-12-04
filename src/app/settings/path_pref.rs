@@ -2,10 +2,11 @@
 //! in `install_paths`.
 
 use super::serde_util::skip_unreadable;
+use crate::app::presence::StagePresence;
 use rigwerk_audio::{
-    sanitize_send, CabSettings, DoubleSettings, EqSettings, GateSettings, LegacyNamSettings,
-    NamBlockSettings, PathFeed, PathMix, PitchSettings, PluginPref, MAX_NAM_BLOCKS, MAX_PATHS,
-    SEND_OFF_DB,
+    sanitize_send, CabSettings, CompressorSettings, DoubleSettings, EqSettings, GateSettings,
+    LegacyNamSettings, NamBlockSettings, PathFeed, PathMix, PitchSettings, PluginPref,
+    MAX_NAM_BLOCKS, MAX_PATHS, SEND_OFF_DB,
 };
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -20,6 +21,8 @@ pub(crate) struct PathPref {
     pub(crate) eq: EqSettings,
     pub(crate) eq_post: EqSettings,
     pub(crate) gate: GateSettings,
+    #[serde(default, skip_serializing_if = "CompressorSettings::is_unset")]
+    pub(crate) compressor: CompressorSettings,
     #[serde(default, skip_serializing_if = "DoubleSettings::is_unset")]
     pub(crate) double: DoubleSettings,
     #[serde(default, skip_serializing_if = "PitchSettings::is_unset")]
@@ -30,6 +33,10 @@ pub(crate) struct PathPref {
     /// into `nam_blocks` and clears it, so a save never writes it again.
     #[serde(default, skip_serializing_if = "LegacyNamSettings::is_unset")]
     pub(crate) amp: LegacyNamSettings,
+    /// Which built-in stages the path's chain shows.  A hidden stage is
+    /// cleared off by [`Self::sanitize`].
+    #[serde(default, skip_serializing_if = "StagePresence::all_shown")]
+    pub(crate) shown: StagePresence,
     #[serde(default, skip_serializing_if = "CabSettings::is_unset")]
     pub(crate) cab: CabSettings,
     #[serde(deserialize_with = "skip_unreadable")]
@@ -117,10 +124,12 @@ impl PathPref {
             eq: mix.eqs[0],
             eq_post: mix.eqs[1],
             gate: mix.gate,
+            compressor: mix.compressor,
             double: mix.double,
             pitch: mix.pitch,
             nam_blocks,
             amp: LegacyNamSettings::default(),
+            shown: StagePresence::default(),
             cab: CabSettings::from_controls(mix.cab, cab_file.trim().to_owned()),
             plugins,
             chain_bypass: mix.chain_bypass,
@@ -167,6 +176,7 @@ impl PathPref {
             output_enabled: self.output_channels,
             eqs: [self.eq, self.eq_post],
             gate: self.gate,
+            compressor: self.compressor,
             double: self.double,
             pitch: self.pitch,
             cab: self.cab.controls(),
@@ -193,10 +203,12 @@ impl PathPref {
         for block in &mut self.nam_blocks {
             *block = block.sanitized();
         }
-        let mix = self.mix();
+        let mut mix = self.mix();
+        self.shown.disable_hidden(&mut mix);
         self.eq = mix.eqs[0];
         self.eq_post = mix.eqs[1];
         self.gate = mix.gate;
+        self.compressor = mix.compressor;
         self.double = mix.double;
         self.pitch = mix.pitch;
         self.cab = CabSettings::from_controls(mix.cab, self.cab.file.clone()).sanitized();

@@ -7,6 +7,7 @@
 use egui::{pos2, Pos2, Rect, Vec2};
 
 use crate::app::chain::ChainStage;
+use rigwerk_audio::StagePlacement;
 
 /// Pedal size. The jack sits on the vertical centre of this rect.
 const PEDAL_W: f32 = 96.0;
@@ -53,6 +54,10 @@ pub(crate) struct Input {
 
 pub(crate) struct PathInput {
     pub stages: Vec<ChainStage>,
+    /// The gate's and the compressor's slots, so a tier never depends on which
+    /// neighbouring rows *Hide disabled* left in `stages`.
+    pub gate: StagePlacement,
+    pub compressor: StagePlacement,
     pub width: f32,
     pub collapsed: bool,
     /// `routes[input][0] || routes[input][1]`, one flag per input channel.
@@ -243,21 +248,29 @@ struct Groups {
 
 /// Front and back stay on the upper tier. The middle, including a post
 /// NAM and *+ Add effect*, drops as one group when the row is too narrow.
-fn split_stages(stages: &[ChainStage]) -> Groups {
+fn split_stages(stages: &[ChainStage], gate: StagePlacement, compressor: StagePlacement) -> Groups {
     let mut front = Vec::new();
     let mut middle = Vec::new();
     let mut back = Vec::new();
-    let mut seen_middle = false;
     for stage in stages {
         match stage {
             // Double sits ahead of Pitch. A return's list has neither.
             ChainStage::Double | ChainStage::Pitch | ChainStage::PreEq => front.push(*stage),
-            ChainStage::Gate if !seen_middle => front.push(*stage),
-            ChainStage::Nam(_) | ChainStage::Effect(_) => {
-                seen_middle = true;
-                middle.push(*stage);
-            }
-            ChainStage::Cab | ChainStage::PostEq | ChainStage::Gate => back.push(*stage),
+            // The slot decides the tier, not the neighbours: *Hide disabled*
+            // can take the pre EQ or the cab out of the list.
+            ChainStage::Comp => match compressor {
+                StagePlacement::Input | StagePlacement::BeforeEffects => front.push(*stage),
+                StagePlacement::AfterEffects => middle.push(*stage),
+                StagePlacement::Output => back.push(*stage),
+            },
+            ChainStage::Gate => match gate {
+                StagePlacement::BeforeEffects => front.push(*stage),
+                StagePlacement::Output | StagePlacement::Input | StagePlacement::AfterEffects => {
+                    back.push(*stage)
+                }
+            },
+            ChainStage::Nam(_) | ChainStage::Effect(_) => middle.push(*stage),
+            ChainStage::Cab | ChainStage::PostEq => back.push(*stage),
         }
     }
     Groups {
@@ -1246,7 +1259,7 @@ pub(crate) fn layout(input: &Input) -> Board {
     let mut y = input.origin.y;
     let mut rows = Vec::with_capacity(input.paths.len());
     for path in &input.paths {
-        let split = split_stages(&path.stages);
+        let split = split_stages(&path.stages, path.gate, path.compressor);
         let middle = split.middle.len() + usize::from(!path.collapsed);
         let tier = if path.collapsed {
             Tier::Collapsed

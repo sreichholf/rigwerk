@@ -216,6 +216,83 @@ fn the_effect_menu_removes_and_alt_up_moves() {
 }
 
 #[test]
+fn the_builtin_menu_removes() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let sample = row("Pre EQ", ChainMark::Latency(""));
+    let output = run_frame(&ctx, test_input(None), |ui| {
+        chain_row(ui, &sample);
+    });
+    let tree = output.platform_output.accesskit_update.expect("tree");
+    let mut input = test_input(None);
+    click(
+        &mut input,
+        center(&tree, "Pre EQ"),
+        egui::PointerButton::Secondary,
+    );
+    let _ = run_frame(&ctx, input, |ui| {
+        chain_row(ui, &sample);
+    });
+    let output = run_frame(&ctx, test_input(None), |ui| {
+        chain_row(ui, &sample);
+    });
+    let tree = output.platform_output.accesskit_update.expect("tree");
+    let _ = node_named(&tree, "Bypass");
+    let mut input = test_input(None);
+    click(
+        &mut input,
+        center(&tree, "Remove"),
+        egui::PointerButton::Primary,
+    );
+    let mut event = None;
+    let _ = run_frame(&ctx, input, |ui| {
+        let response = chain_row(ui, &sample);
+        event = chain_event(&response);
+    });
+    assert_eq!(event, Some(ChainEvent::Remove));
+}
+
+#[test]
+fn the_switch_menu_removes() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let sample = ChainRow {
+        menu: RowMenu::Switch,
+        ..row("Pitch", ChainMark::Latency(""))
+    };
+    let output = run_frame(&ctx, test_input(None), |ui| {
+        chain_row(ui, &sample);
+    });
+    let tree = output.platform_output.accesskit_update.expect("tree");
+    let mut input = test_input(None);
+    click(
+        &mut input,
+        center(&tree, "Pitch"),
+        egui::PointerButton::Secondary,
+    );
+    let _ = run_frame(&ctx, input, |ui| {
+        chain_row(ui, &sample);
+    });
+    let output = run_frame(&ctx, test_input(None), |ui| {
+        chain_row(ui, &sample);
+    });
+    let tree = output.platform_output.accesskit_update.expect("tree");
+    let _ = node_named(&tree, "Turn off");
+    let mut input = test_input(None);
+    click(
+        &mut input,
+        center(&tree, "Remove"),
+        egui::PointerButton::Primary,
+    );
+    let mut event = None;
+    let _ = run_frame(&ctx, input, |ui| {
+        let response = chain_row(ui, &sample);
+        event = chain_event(&response);
+    });
+    assert_eq!(event, Some(ChainEvent::Remove));
+}
+
+#[test]
 fn ctrl_enter_opens_the_focused_effect_editor() {
     let ctx = egui::Context::default();
     let sample = effect_row("Room", ChainMark::Latency("5.0 ms"));

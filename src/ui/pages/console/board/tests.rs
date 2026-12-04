@@ -8,8 +8,8 @@ use crate::app::chain::ChainStage;
 use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
 use crate::ui::theme::{configure_style, palette};
-use crate::ui::widgets::{node_named, run_frame};
-use rigwerk_audio::PluginPref;
+use crate::ui::widgets::{node_named, run_frame, RowMenu};
+use rigwerk_audio::{PluginPref, StagePlacement};
 
 fn board_frame(app: &mut RigWerkApp) -> eframe::egui::accesskit::TreeUpdate {
     app.chrome.board = true;
@@ -78,6 +78,7 @@ fn the_board_names_every_stage_and_its_toggles() {
         "NAM",
         "Add effect",
         "Cab",
+        "Comp",
         "Gate",
         "Post EQ",
         "Mute Main",
@@ -122,6 +123,8 @@ fn long_chain() -> Vec<ChainStage> {
 fn path(stages: Vec<ChainStage>, width: f32, scroll: f32) -> PathInput {
     PathInput {
         stages,
+        gate: StagePlacement::BeforeEffects,
+        compressor: StagePlacement::Input,
         width,
         collapsed: false,
         feeds: [true, false],
@@ -223,6 +226,36 @@ fn a_path_snapshot_has_every_stage() {
     assert!(snaps_labels.contains(&"Pitch"));
     assert!(snaps_labels.contains(&"NAM"));
     assert!(snaps_labels.contains(&"Post EQ"));
+}
+
+fn nam_pedal(app: &RigWerkApp) -> super::pedal::StageSnap {
+    let infos = app.path_infos();
+    let context = super::SnapContext {
+        any_solo: false,
+        infos: &infos,
+        marker: None,
+        sheet: None,
+        rate: 48_000,
+    };
+    app.path_snap(0, &context, 0.0)
+        .expect("the first path")
+        .stages
+        .into_iter()
+        .find(|stage| stage.stage == ChainStage::Nam(0))
+        .expect("a NAM pedal")
+}
+
+#[test]
+fn the_empty_nam_pedal_has_no_menu_and_does_not_drag() {
+    let mut app = blank_app();
+    let empty = nam_pedal(&app);
+    assert_eq!(empty.menu(), RowMenu::None);
+    assert_eq!(empty.drag_index(), None);
+
+    app.add_nam_block(0).expect("a NAM block");
+    let block = nam_pedal(&app);
+    assert_eq!(block.menu(), RowMenu::Nam);
+    assert_eq!(block.drag_index(), Some(0));
 }
 
 fn three_effects() -> RigWerkApp {
@@ -409,7 +442,7 @@ fn the_effect_menu_moves_the_pedal_with_the_mixers_command() {
 }
 
 #[test]
-fn a_builtin_pedal_menu_only_offers_bypass() {
+fn a_builtin_pedal_menu_offers_bypass_and_remove() {
     let mut app = blank_app();
     app.chrome.board = true;
     let ctx = board_ctx();
@@ -427,6 +460,7 @@ fn a_builtin_pedal_menu_only_offers_bypass() {
         .accesskit_update
         .expect("accesskit tree");
     let _ = node_named(&tree, "Bypass");
+    let _ = node_named(&tree, "Remove");
     assert!(!labels(&tree).iter().any(|label| label == "Editor"));
     let at = center(&tree, "Bypass");
     let before = app.stage_on(0, ChainStage::Gate);
@@ -434,6 +468,36 @@ fn a_builtin_pedal_menu_only_offers_bypass() {
     click(&mut input, at, eframe::egui::PointerButton::Primary);
     let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
     assert_eq!(app.stage_on(0, ChainStage::Gate), !before);
+}
+
+#[test]
+fn a_builtin_pedal_menu_removes_the_stage() {
+    let mut app = blank_app();
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "Gate");
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Secondary);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    let _ = run_frame(&ctx, board_input(), |ui| app.console_page(ui));
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "Remove");
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    assert!(!app.paths[0].as_ref().unwrap().shown.gate);
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    assert!(!labels(&tree).iter().any(|label| label == "Gate"));
 }
 
 #[test]
@@ -498,6 +562,7 @@ fn effect_snap() -> super::pedal::StageSnap {
         selected: false,
         paused: false,
         pitch: None,
+        empty: false,
     }
 }
 

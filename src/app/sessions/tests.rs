@@ -287,12 +287,12 @@ fn an_old_session_output_buffer_follows_the_input_buffer() {
 
 #[test]
 fn applying_a_session_restores_gate_settings() {
-    use rigwerk_audio::{GateKey, GateSettings, GateSlot};
+    use rigwerk_audio::{GateKey, GateSettings, StagePlacement};
 
     let mut app = test_app();
     let gate = GateSettings {
         enabled: true,
-        slot: GateSlot::Pre,
+        slot: StagePlacement::BeforeEffects,
         key: GateKey::Input,
         threshold_db: -36.0,
         range_db: -72.0,
@@ -467,7 +467,7 @@ fn the_click_mask_follows_the_device_when_a_session_swaps_clock_and_extra_output
 
 #[test]
 fn saving_a_session_writes_current_gate() {
-    use rigwerk_audio::{GateKey, GateSettings, GateSlot};
+    use rigwerk_audio::{GateKey, GateSettings, StagePlacement};
 
     let mut app = test_app();
     app.session_name = "Mine".to_owned();
@@ -476,7 +476,7 @@ fn saving_a_session_writes_current_gate() {
     app.devices.use_asio_input = true;
     app.path_mut().mix.gate = GateSettings {
         enabled: true,
-        slot: GateSlot::Pre,
+        slot: StagePlacement::BeforeEffects,
         key: GateKey::Input,
         threshold_db: -40.0,
         range_db: -50.0,
@@ -525,4 +525,50 @@ fn applying_a_session_adopts_a_reenumerated_extra_output_id() {
     app.apply_session(0);
     assert_eq!(app.extra_outputs[0].id, "hw:Monitor-new");
     assert_eq!(app.extra_outputs[0].backend, "ALSA");
+}
+
+/// The live setup saved before sessions stored `paths`, with the pre EQ
+/// and the gate on.
+fn old_session(app: &RigWerkApp) -> crate::app::settings::Session {
+    let mut session = app.capture_session();
+    session.name = "Old".to_owned();
+    session.paths.clear();
+    session.eq = Some(rigwerk_audio::EqSettings {
+        enabled: true,
+        ..Default::default()
+    });
+    session.gate = Some(rigwerk_audio::GateSettings {
+        enabled: true,
+        ..Default::default()
+    });
+    session
+}
+
+#[test]
+fn an_old_session_shows_the_stages_the_live_path_hid() {
+    use crate::app::chain::ChainStage;
+    let mut app = test_app();
+    app.set_path_presence(0, ChainStage::PreEq, false);
+    app.set_path_presence(0, ChainStage::Gate, false);
+    app.sessions.push(old_session(&app));
+    app.apply_session(0);
+    let path = app.path();
+    assert!(
+        path.shown.all_shown(),
+        "nothing was hidden when it was saved"
+    );
+    assert!(path.mix.eqs[0].enabled && path.mix.gate.enabled);
+    let stored = &app.sessions[0].paths[0];
+    assert!(stored.shown.all_shown() && stored.eq.enabled && stored.gate.enabled);
+    assert!(!app.session_edited());
+}
+
+#[test]
+fn an_old_session_on_an_all_shown_path_is_not_edited() {
+    let mut app = test_app();
+    app.sessions.push(old_session(&app));
+    app.apply_session(0);
+    assert!(!app.session_edited());
+    let stored = &app.sessions[0].paths[0];
+    assert!(stored.shown.all_shown() && stored.eq.enabled && stored.gate.enabled);
 }

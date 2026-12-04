@@ -537,7 +537,7 @@ pub fn a_removed_path_plays_out_its_alignment_delay_before_it_stops() {
 /// input in `slot`: fast, deep, no hold.
 pub fn keyed_gate_mixer(
     latency: u32,
-    slot: super::super::gate::GateSlot,
+    slot: super::super::placement::StagePlacement,
 ) -> (OutputMixer, Shared, super::super::gate::GateSettings) {
     use super::super::gate::{GateKey, GateSettings};
     let shared = Shared::new(RATE);
@@ -598,12 +598,12 @@ pub fn run_left(
 /// so it opens and closes with the effects' output, not before it.
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn a_gate_keyed_on_the_input_lines_up_with_the_chain() {
-    use super::super::gate::GateSlot;
+    use super::super::placement::StagePlacement;
     const LATENCY: usize = 4_800;
     const START: usize = 2_048;
     const BURST: usize = 2_048;
     const BLOCKS: usize = (START + LATENCY + BURST) / BLOCK + 8;
-    let (mut mixer, shared, _) = keyed_gate_mixer(LATENCY as u32, GateSlot::Post);
+    let (mut mixer, shared, _) = keyed_gate_mixer(LATENCY as u32, StagePlacement::Output);
     let input = |n: usize| {
         if (START..START + BURST).contains(&n) {
             0.25
@@ -633,13 +633,13 @@ pub fn a_gate_keyed_on_the_input_lines_up_with_the_chain() {
 /// latency of the input, so it stays open instead of hearing silence.
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn a_keyed_gate_moved_after_the_effects_keeps_hearing_the_note() {
-    use super::super::gate::GateSlot;
+    use super::super::placement::StagePlacement;
     const LATENCY: usize = 4_800;
-    let (mut mixer, shared, gate) = keyed_gate_mixer(LATENCY as u32, GateSlot::Pre);
+    let (mut mixer, shared, gate) = keyed_gate_mixer(LATENCY as u32, StagePlacement::BeforeEffects);
     let mut clock = 0;
     let _ = run_left(&mut mixer, &shared, &mut clock, 40, |_| 0.25);
     shared.paths[0].set_gate(super::super::gate::GateSettings {
-        slot: GateSlot::Post,
+        slot: StagePlacement::Output,
         ..gate
     });
     // Past one latency: the old empty line would have closed it by then.
@@ -901,9 +901,9 @@ pub fn hash_samples(samples: &[f32]) -> u64 {
 /// A keyed gate, shifter off, matches the recorded hashes.
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn a_keyed_gate_with_the_pitch_shifter_off_is_bit_identical() {
-    use super::super::gate::GateSlot;
+    use super::super::placement::StagePlacement;
     let mut hashes = Vec::new();
-    for slot in [GateSlot::Pre, GateSlot::Post] {
+    for slot in [StagePlacement::BeforeEffects, StagePlacement::Output] {
         let (mut mixer, shared, _) = keyed_gate_mixer(300, slot);
         let mut clock = 0;
         let out = run_left(&mut mixer, &shared, &mut clock, 40, bursts);
@@ -1063,7 +1063,7 @@ pub fn a_return_never_runs_the_pitch_shifter() {
 /// input delayed by the shifter's latency, the gate's opening included.
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn a_keyed_gate_behind_the_pitch_shifter_opens_on_the_delayed_note() {
-    use super::super::gate::GateSlot;
+    use super::super::placement::StagePlacement;
     const CHAIN: u32 = 300;
     // The tone is near its peak where the burst starts, so a gate already
     // open when the note arrives would pass it at once.
@@ -1078,7 +1078,7 @@ pub fn a_keyed_gate_behind_the_pitch_shifter_opens_on_the_delayed_note() {
             0.0
         }
     };
-    for slot in [GateSlot::Pre, GateSlot::Post] {
+    for slot in [StagePlacement::BeforeEffects, StagePlacement::Output] {
         let (mut mixer, shared, _) = keyed_gate_mixer(CHAIN, slot);
         let mut mix = shared.paths[0].mix();
         mix.pitch = pitch_on();
@@ -1156,10 +1156,10 @@ pub fn a_return_does_not_double() {
 /// late copy's tail.
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn a_keyed_gate_hears_the_doubled_signal() {
-    use super::super::gate::GateSlot;
+    use super::super::placement::StagePlacement;
     const BURST: usize = 4_800;
     let delay = (0.06 * RATE as f32) as usize;
-    let (mut mixer, shared, gate) = keyed_gate_mixer(0, GateSlot::Pre);
+    let (mut mixer, shared, gate) = keyed_gate_mixer(0, StagePlacement::BeforeEffects);
     let mut mix = shared.paths[0].mix();
     mix.double = super::super::double::DoubleSettings {
         delay_ms: 60.0,

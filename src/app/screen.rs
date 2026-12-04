@@ -28,6 +28,9 @@ pub(crate) enum Sheet {
     Gate {
         path: usize,
     },
+    Compressor {
+        path: usize,
+    },
     /// The NAM block at `index` of the path's stack; the add view when the
     /// stack has no such block.
     Nam {
@@ -61,6 +64,7 @@ impl Sheet {
         match stage {
             ChainStage::Double => Self::Double { path },
             ChainStage::Pitch => Self::Pitch { path },
+            ChainStage::Comp => Self::Compressor { path },
             ChainStage::PreEq => Self::Eq { path, post: false },
             ChainStage::Gate => Self::Gate { path },
             ChainStage::Nam(index) => Self::Nam { path, index },
@@ -78,6 +82,7 @@ impl Sheet {
             Self::Eq { path, post: false } => Some((path, ChainStage::PreEq)),
             Self::Eq { path, post: true } => Some((path, ChainStage::PostEq)),
             Self::Gate { path } => Some((path, ChainStage::Gate)),
+            Self::Compressor { path } => Some((path, ChainStage::Comp)),
             Self::Nam { path, index } => Some((path, ChainStage::Nam(index))),
             Self::Cab { path } => Some((path, ChainStage::Cab)),
             Self::Effect { path, index } => Some((path, ChainStage::Effect(index))),
@@ -102,6 +107,7 @@ impl Sheet {
             "pitch" => Self::Pitch { path },
             "eq" => Self::Eq { path, post: false },
             "gate" => Self::Gate { path },
+            "comp" => Self::Compressor { path },
             "nam" | "amp" => Self::Nam { path, index: 0 },
             "cab" => Self::Cab { path },
             "effect" => Self::Effect { path, index: 0 },
@@ -340,9 +346,9 @@ impl RigWerkApp {
         neighbour_stage(
             stage,
             effects,
-            path.mix.gate.slot,
+            &path.mix,
             &path.nam_stack(),
-            path.mix.is_return(),
+            &path.shown,
             forward,
         )
         .map(|next| Sheet::for_stage(slot, next))
@@ -361,9 +367,9 @@ impl RigWerkApp {
     }
 
     /// Closes a sheet whose subject has gone: a removed path, an effect
-    /// index past the chain, an extra output that was removed, the double or
-    /// pitch stage of a path that became a return.  The host calls this
-    /// before it draws.
+    /// index past the chain, an extra output that was removed, a stage the
+    /// path no longer shows, the double or pitch stage of a path that
+    /// became a return.  The host calls this before it draws.
     pub(crate) fn tidy_sheet(&mut self) {
         let Some(sheet) = self.chrome.sheet else {
             return;
@@ -375,15 +381,21 @@ impl RigWerkApp {
                 self.paths.get(path).is_none_or(Option::is_none)
                     || index >= self.engine.plugin_views(path).len()
             }
-            // A return has no double or pitch stage.
-            Sheet::Double { path } | Sheet::Pitch { path } => self
-                .paths
-                .get(path)
-                .and_then(Option::as_ref)
-                .is_none_or(|path| path.mix.is_return()),
-            other => other
-                .path()
-                .is_none_or(|path| self.paths.get(path).is_none_or(Option::is_none)),
+            other => match other.stage() {
+                Some((path, stage)) => {
+                    self.paths
+                        .get(path)
+                        .and_then(Option::as_ref)
+                        .is_none_or(|path| {
+                            !path.shown.shows(stage)
+                                || (matches!(stage, ChainStage::Double | ChainStage::Pitch)
+                                    && path.mix.is_return())
+                        })
+                }
+                None => other
+                    .path()
+                    .is_none_or(|path| self.paths.get(path).is_none_or(Option::is_none)),
+            },
         };
         if gone {
             self.chrome.sheet = None;

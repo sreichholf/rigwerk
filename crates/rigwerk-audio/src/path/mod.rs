@@ -1,8 +1,8 @@
 //! Fixed path slots.  Adding one never allocates on the callback, and a
 //! slot keeps its index, so removing a path does not move the others.
 //!
-//! The audio side `try_lock`s the EQ, gate, double, pitch, NAM and
-//! cabinet.  A
+//! The audio side `try_lock`s the EQ, gate, compressor, double, pitch, NAM
+//! and cabinet.  A
 //! busy lock keeps the last settings.  Sends are taken after level,
 //! match and pan.  A return does not send.  Chain latency always counts, including
 //! a bypassed effect; the cabinet adds none.
@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use super::cab::{CabCommand, CabControls, CabKernel, CabPark};
+use super::compressor::CompressorSettings;
 use super::double::DoubleSettings;
 use super::eq::{EqSettings, EqSlot};
 use super::gate::GateSettings;
@@ -118,6 +119,8 @@ pub struct PathMix {
     /// The EQs before and after the effects, indexed by [`EqSlot`].
     pub eqs: [EqSettings; 2],
     pub gate: GateSettings,
+    /// Adds no latency at any placement.
+    pub compressor: CompressorSettings,
     /// Before the pitch shifter and the gate key.  Never runs on a return,
     /// and its delay is not path latency.
     pub double: DoubleSettings,
@@ -149,6 +152,7 @@ impl Default for PathMix {
             output_enabled: [true, true],
             eqs: [EqSettings::default(), EqSettings::default()],
             gate: GateSettings::default(),
+            compressor: CompressorSettings::default(),
             double: DoubleSettings::default(),
             pitch: PitchSettings::default(),
             cab: CabControls::default(),
@@ -165,14 +169,15 @@ impl Default for PathMix {
 }
 
 impl PathMix {
-    /// Every value in range (EQ, gate, double, pitch, level, match, pan
-    /// and sends).  A NaN
+    /// Every value in range (EQ, gate, compressor, double, pitch, level,
+    /// match, pan and sends).  A NaN
     /// send is off, not 0 dB.  A return has no solo and no sends of its own.
     pub fn sanitized(self) -> Self {
         let is_return = self.is_return();
         Self {
             eqs: self.eqs.map(EqSettings::sanitized),
             gate: self.gate.sanitized(),
+            compressor: self.compressor.sanitized(),
             double: self.double.sanitized(),
             pitch: self.pitch.sanitized(),
             cab: self.cab.sanitized(),
@@ -413,6 +418,9 @@ pub struct PathControls {
     eq_version: [AtomicU64; 2],
     gate: Mutex<GateSettings>,
     gate_version: AtomicU64,
+    compressor_reduction_db: AtomicU32,
+    compressor: Mutex<CompressorSettings>,
+    compressor_version: AtomicU64,
     double: Mutex<DoubleSettings>,
     double_version: AtomicU64,
     pitch: Mutex<PitchSettings>,
@@ -517,6 +525,9 @@ impl PathControls {
             eq_version: [AtomicU64::new(1), AtomicU64::new(1)],
             gate: Mutex::new(GateSettings::default()),
             gate_version: AtomicU64::new(1),
+            compressor_reduction_db: AtomicU32::new(0.0f32.to_bits()),
+            compressor: Mutex::new(CompressorSettings::default()),
+            compressor_version: AtomicU64::new(1),
             double: Mutex::new(DoubleSettings::default()),
             double_version: AtomicU64::new(1),
             pitch: Mutex::new(PitchSettings::default()),
@@ -570,6 +581,13 @@ impl PathControls {
         {
             let settings = previous.gate.lock().unwrap_or_else(PoisonError::into_inner);
             self.set_gate(*settings);
+        }
+        {
+            let settings = previous
+                .compressor
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            self.set_compressor(*settings);
         }
         {
             let settings = previous
@@ -708,6 +726,7 @@ impl PathControls {
             self.set_eq(slot, mix.eqs[slot.index()]);
         }
         self.set_gate(mix.gate);
+        self.set_compressor(mix.compressor);
         self.set_double(mix.double);
         self.set_pitch(mix.pitch);
         self.set_cab(mix.cab);
@@ -742,6 +761,10 @@ impl PathControls {
             ],
             eqs: [eq(EqSlot::Pre), eq(EqSlot::Post)],
             gate: *self.gate.lock().unwrap_or_else(PoisonError::into_inner),
+            compressor: *self
+                .compressor
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
             double: *self.double.lock().unwrap_or_else(PoisonError::into_inner),
             pitch: *self.pitch.lock().unwrap_or_else(PoisonError::into_inner),
             cab: *self.cab.lock().unwrap_or_else(PoisonError::into_inner),
@@ -943,9 +966,20 @@ impl PathControls {
             .store(db.to_bits(), Ordering::Relaxed);
     }
 
+    /// Deepest gain reduction in the last block, dB.  0 while off.
+    pub fn compressor_reduction_db(&self) -> f32 {
+        f32::from_bits(self.compressor_reduction_db.load(Ordering::Relaxed))
+    }
+
+    pub fn store_compressor_reduction(&self, db: f32) {
+        self.compressor_reduction_db
+            .store(db.to_bits(), Ordering::Relaxed);
+    }
+
     pub fn reset_meters(&self) {
         self.store_meters(0.0, 0.0);
         self.store_gate_reduction(0.0);
+        self.store_compressor_reduction(0.0);
         self.store_dsp_time(DspTime::default());
     }
 
@@ -997,6 +1031,31 @@ impl PathControls {
 
     pub fn try_gate(&self) -> Option<GateSettings> {
         self.gate.try_lock().ok().map(|settings| *settings)
+    }
+
+    pub fn set_compressor(&self, settings: CompressorSettings) {
+        if let Ok(mut current) = self.compressor.lock() {
+            if *current != settings {
+                *current = settings;
+                self.compressor_version.fetch_add(1, Ordering::Release);
+            }
+        }
+    }
+
+    pub fn compressor_version(&self) -> u64 {
+        self.compressor_version.load(Ordering::Acquire)
+    }
+
+    pub fn try_compressor(&self) -> Option<CompressorSettings> {
+        self.compressor.try_lock().ok().map(|settings| *settings)
+    }
+
+    /// Holds the compressor lock, so the audio side finds it busy.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn hold_compressor(&self) -> std::sync::MutexGuard<'_, CompressorSettings> {
+        self.compressor
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn set_double(&self, settings: DoubleSettings) {

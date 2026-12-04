@@ -2,6 +2,7 @@
 
 pub(crate) mod cab;
 pub(crate) mod catalog;
+pub(crate) mod compressor;
 pub(crate) mod diagnostics;
 pub(crate) mod double;
 pub(crate) mod effect;
@@ -34,6 +35,7 @@ impl RigWerkApp {
             Sheet::Eq { post: false, .. } => "Pre EQ".to_owned(),
             Sheet::Eq { post: true, .. } => "Post EQ".to_owned(),
             Sheet::Gate { .. } => "Gate".to_owned(),
+            Sheet::Compressor { .. } => "Compressor".to_owned(),
             Sheet::Nam { .. } => "NAM".to_owned(),
             Sheet::Cab { .. } => "Cab".to_owned(),
             Sheet::Path { .. } => "Path".to_owned(),
@@ -211,6 +213,7 @@ impl RigWerkApp {
                 Sheet::Diagnostics => self.diagnostics_page(ui),
                 Sheet::Eq { path, post } => self.eq_sheet(ui, path, post),
                 Sheet::Gate { path } => self.gate_sheet(ui, path),
+                Sheet::Compressor { path } => self.compressor_sheet(ui, path),
                 Sheet::Double { path } => self.double_sheet(ui, path),
                 Sheet::Pitch { path } => self.pitch_sheet(ui, path),
                 Sheet::Effect { path, index } => self.effect_sheet(ui, path, index),

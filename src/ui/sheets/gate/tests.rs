@@ -2,11 +2,14 @@ use eframe::egui;
 use egui::accesskit::Toggled;
 use egui::{pos2, Event, Modifiers, Pos2};
 
-use super::{reduction_fraction, slot_hint, GateUnit, GATE_CONTROLS};
+use super::{gate_position_hint, gate_positions, GATE_CONTROLS};
 use crate::app::chain::{chain_stages, ChainStage};
+use crate::app::presence::StagePresence;
 use crate::app::{blank_app, RigWerkApp};
-use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
-use rigwerk_audio::{EngineState, GateKey, GateSettings, GateSlot};
+use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input, StageUnit};
+use rigwerk_audio::{
+    EngineState, GateKey, GateSettings, NamBlockControls, NamPosition, NamStack, StagePlacement,
+};
 
 fn gate(app: &RigWerkApp) -> GateSettings {
     app.paths[0].as_ref().expect("path 0").mix.gate
@@ -66,9 +69,14 @@ fn every_control_has_a_name() {
     for control in &GATE_CONTROLS {
         let _ = node_named(&tree, control.name);
     }
-    for name in ["Reset", "Before effects", "After effects", "Reduction"] {
+    for name in ["Reset", "Stage position", "Reduction"] {
         let _ = node_named(&tree, name);
     }
+    assert_eq!(
+        node_named(&tree, "Stage position").value(),
+        Some("After the cab"),
+        "the current position is the value"
+    );
     assert_eq!(
         node_named(&tree, "Threshold").value(),
         Some("−48.0 dB"),
@@ -96,36 +104,43 @@ fn clicking_a_track_sets_its_value_through_the_path() {
     let tree = frame(&ctx, &mut app, Vec::new());
     assert_eq!(
         node_named(&tree, "Threshold").value(),
-        Some(GateUnit::Db.format(after.threshold_db).as_str())
+        Some(StageUnit::Db.format(after.threshold_db).as_str())
     );
 }
 
 #[test]
 fn the_position_moves_the_gate_and_its_chain_row() {
     let mut app = blank_app();
-    assert_eq!(gate(&app).slot, GateSlot::Post);
+    assert_eq!(gate(&app).slot, StagePlacement::Output);
     let ctx = sheet_context();
     let tree = frame(&ctx, &mut app, Vec::new());
     assert_eq!(
-        node_named(&tree, "After effects").toggled(),
-        Some(Toggled::True)
+        node_named(&tree, "Stage position").value(),
+        Some("After the cab")
     );
-    click(&ctx, &mut app, centre(&tree, "Before effects"));
+    click(&ctx, &mut app, centre(&tree, "Stage position"));
+    let tree = frame(&ctx, &mut app, Vec::new());
+    click(&ctx, &mut app, centre(&tree, "Before NAM"));
 
-    assert_eq!(gate(&app).slot, GateSlot::Pre);
+    assert_eq!(gate(&app).slot, StagePlacement::BeforeEffects);
+    let path = app.paths[0].as_ref().unwrap();
+    let stages = chain_stages(
+        1,
+        gate(&app).slot,
+        path.mix.compressor.slot,
+        &path.nam_stack(),
+        false,
+        &path.shown,
+    );
     assert_eq!(
-        chain_stages(
-            1,
-            gate(&app).slot,
-            &app.paths[0].as_ref().unwrap().nam_stack(),
-            false
-        )[3],
-        ChainStage::Gate
+        stages.iter().position(|stage| *stage == ChainStage::Gate),
+        Some(4),
+        "the gate follows Pre EQ"
     );
     let tree = frame(&ctx, &mut app, Vec::new());
     assert_eq!(
-        node_named(&tree, "Before effects").toggled(),
-        Some(Toggled::True)
+        node_named(&tree, "Stage position").value(),
+        Some("Before NAM")
     );
 }
 
@@ -163,7 +178,7 @@ fn reset_restores_the_defaults_and_keeps_on_off() {
         app.select_path(0);
         let edited = GateSettings {
             enabled,
-            slot: GateSlot::Pre,
+            slot: StagePlacement::BeforeEffects,
             key: GateKey::Input,
             threshold_db: -30.0,
             range_db: -20.0,
@@ -226,34 +241,65 @@ fn a_missing_path_draws_nothing() {
 }
 
 #[test]
-fn the_meter_fills_against_the_range() {
-    assert_eq!(reduction_fraction(0.0, -60.0), 0.0);
-    assert_eq!(reduction_fraction(30.0, -60.0), 0.5);
-    assert_eq!(reduction_fraction(90.0, -60.0), 1.0);
-    assert_eq!(reduction_fraction(f32::NAN, -60.0), 0.0);
-    assert_eq!(
-        reduction_fraction(0.5, 0.0),
-        0.5,
-        "a 0 dB range cannot divide by zero"
-    );
-}
-
-#[test]
-fn values_read_like_the_rest_of_the_ui() {
-    assert_eq!(GateUnit::Db.format(-48.0), "−48.0 dB");
-    assert_eq!(GateUnit::Db.format(-6.0), "−6.0 dB");
-    assert_eq!(GateUnit::Db.format(6.0), "+6.0 dB");
-    assert_eq!(GateUnit::Db.format(-0.01), "0.0 dB");
-    assert_eq!(GateUnit::Ms.format(1.2), "1.2 ms");
-    assert_eq!(GateUnit::Ms.format(120.0), "120 ms");
-}
-
-#[test]
 fn hover_texts_keep_the_cards_explanations() {
-    assert!(slot_hint(GateSlot::Pre).starts_with("Before effects"));
-    assert!(slot_hint(GateSlot::Post).starts_with("After effects"));
+    assert!(gate_position_hint(StagePlacement::BeforeEffects).contains("single-coil"));
+    assert!(gate_position_hint(StagePlacement::Output).contains("idle roar"));
     let hints: Vec<&str> = GATE_CONTROLS.iter().map(|control| control.hint).collect();
     assert!(hints[0].starts_with("Open threshold"));
     assert!(hints[2].contains("Stops chatter"));
     assert!(hints[5].contains("close threshold"));
+}
+
+#[test]
+fn labels_follow_the_rows_the_path_shows() {
+    let all = StagePresence::default();
+    let labels = |nam: &NamStack, shown: StagePresence| {
+        gate_positions(nam, false, &shown).map(|option| option.label)
+    };
+    let empty = NamStack::default();
+    assert_eq!(labels(&empty, all), ["Before NAM", "After the cab"]);
+    let mut post = NamStack::default();
+    post.push(NamBlockControls {
+        position: NamPosition::Post,
+        ..NamBlockControls::default()
+    });
+    assert_eq!(labels(&post, all), ["Before effects", "After the cab"]);
+    assert_eq!(
+        labels(&post, StagePresence { cab: false, ..all }),
+        ["Before effects", "After NAM"]
+    );
+    assert_eq!(
+        labels(&empty, StagePresence { cab: false, ..all }),
+        ["Before NAM", "Before the post EQ"]
+    );
+    assert_eq!(
+        labels(
+            &empty,
+            StagePresence {
+                pre_eq: false,
+                ..all
+            }
+        ),
+        ["Before NAM", "After the cab"]
+    );
+}
+
+#[test]
+fn a_move_logs_the_label_the_picker_shows() {
+    let mut app = blank_app();
+    let ctx = sheet_context();
+    for target in ["Before NAM", "After the cab"] {
+        let tree = frame(&ctx, &mut app, Vec::new());
+        click(&ctx, &mut app, centre(&tree, "Stage position"));
+        let tree = frame(&ctx, &mut app, Vec::new());
+        click(&ctx, &mut app, centre(&tree, target));
+        let tree = frame(&ctx, &mut app, Vec::new());
+        let label = node_named(&tree, "Stage position").value().expect("label");
+        assert_eq!(label, target);
+        let (first, rest) = label.split_at(1);
+        assert_eq!(
+            app.log.last().map(|entry| entry.text.as_str()),
+            Some(format!("Gate now sits {}{rest}.", first.to_lowercase()).as_str())
+        );
+    }
 }

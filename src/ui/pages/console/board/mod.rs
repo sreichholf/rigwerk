@@ -23,7 +23,7 @@ use crate::ui::widgets::{
 use geom::{layout, Band, Board, Input, PathInput, PathRow, Port, Side, Stroke as Cable, Tier};
 use pedal::{PedalEvent, StageSnap};
 use rigwerk_audio::path_level_gain;
-use rigwerk_audio::{MAX_EFFECTS, MAX_PATHS};
+use rigwerk_audio::{StagePlacement, MAX_EFFECTS, MAX_PATHS};
 
 const INPUT_W: f32 = 184.0;
 const GUTTER: f32 = 96.0;
@@ -67,6 +67,8 @@ struct PathSnap {
     dsp_peak: Option<f32>,
     dsp_marker: bool,
     source: String,
+    gate: StagePlacement,
+    compressor: StagePlacement,
     scroll: f32,
 }
 
@@ -193,11 +195,17 @@ impl RigWerkApp {
         let path = self.paths.get(slot)?.as_ref()?;
         let views = self.engine_plugin_views(slot);
         let nam = path.nam_stack();
-        let stages: Vec<ChainStage> =
-            chain_stages(views.len(), path.mix.gate.slot, &nam, path.mix.is_return())
-                .into_iter()
-                .filter(|stage| self.stage_visible(slot, *stage))
-                .collect();
+        let stages: Vec<ChainStage> = chain_stages(
+            views.len(),
+            path.mix.gate.slot,
+            path.mix.compressor.slot,
+            &nam,
+            path.mix.is_return(),
+            &path.shown,
+        )
+        .into_iter()
+        .filter(|stage| self.stage_visible(slot, *stage))
+        .collect();
         let infos = context.infos.iter().find(|info| info.slot == slot);
         let time = self.engine_path_dsp_time(slot);
         let stage_snaps = stages
@@ -217,6 +225,7 @@ impl RigWerkApp {
                     selected: context.sheet == Some(Sheet::Double { path: slot }),
                     paused: false,
                     pitch: None,
+                    empty: false,
                 },
                 ChainStage::Pitch => StageSnap {
                     stage,
@@ -232,6 +241,23 @@ impl RigWerkApp {
                     selected: context.sheet == Some(Sheet::Pitch { path: slot }),
                     paused: false,
                     pitch: Some(path.mix.pitch),
+                    empty: false,
+                },
+                ChainStage::Comp => StageSnap {
+                    stage,
+                    colour: path.colour,
+                    name: "Comp".to_owned(),
+                    title: "Comp".to_owned(),
+                    readout: crate::ui::sheets::compressor::row_mark(path.mix.compressor),
+                    on: path.mix.compressor.enabled,
+                    off: !path.mix.compressor.enabled,
+                    bypass: false,
+                    failed: false,
+                    reason: None,
+                    selected: context.sheet == Some(Sheet::Compressor { path: slot }),
+                    paused: false,
+                    pitch: None,
+                    empty: false,
                 },
                 ChainStage::PreEq => StageSnap {
                     stage,
@@ -251,6 +277,7 @@ impl RigWerkApp {
                         }),
                     paused: false,
                     pitch: None,
+                    empty: false,
                 },
                 ChainStage::Gate => StageSnap {
                     stage,
@@ -266,6 +293,7 @@ impl RigWerkApp {
                     selected: context.sheet == Some(Sheet::Gate { path: slot }),
                     paused: false,
                     pitch: None,
+                    empty: false,
                 },
                 ChainStage::Nam(index) => {
                     let block = path.nam.get(index);
@@ -299,6 +327,7 @@ impl RigWerkApp {
                         selected: context.sheet == Some(Sheet::Nam { path: slot, index }),
                         paused: false,
                         pitch: None,
+                        empty: block.is_none(),
                     }
                 }
                 ChainStage::Effect(index) => {
@@ -320,6 +349,7 @@ impl RigWerkApp {
                         selected: context.sheet == Some(Sheet::Effect { path: slot, index }),
                         paused: view.is_some_and(|view| view.paused),
                         pitch: None,
+                        empty: false,
                     }
                 }
                 ChainStage::Cab => {
@@ -344,6 +374,7 @@ impl RigWerkApp {
                         selected: context.sheet == Some(Sheet::Cab { path: slot }),
                         paused: false,
                         pitch: None,
+                        empty: false,
                     }
                 }
                 ChainStage::PostEq => StageSnap {
@@ -364,6 +395,7 @@ impl RigWerkApp {
                         }),
                     paused: false,
                     pitch: None,
+                    empty: false,
                 },
             })
             .collect();
@@ -392,6 +424,8 @@ impl RigWerkApp {
             dsp_peak: time.map(|time| time.peak_share() * 100.0),
             dsp_marker: context.marker == Some(slot),
             source: self.source_label(slot),
+            gate: path.mix.gate.slot,
+            compressor: path.mix.compressor.slot,
             scroll,
         })
     }
@@ -766,6 +800,8 @@ fn path_inputs(snaps: &[PathSnap], width: f32) -> Vec<PathInput> {
             }
             PathInput {
                 stages: snap.stages.iter().map(|stage| stage.stage).collect(),
+                gate: snap.gate,
+                compressor: snap.compressor,
                 width,
                 collapsed: snap.collapsed,
                 feeds: snap.feeds,

@@ -806,7 +806,8 @@ impl Source {
 /// stage, control changes mid-run, a device map crossfade and an
 /// dropout.  Feeds every device sample and meter into `hash`.
 pub fn golden_ring_render(hash: &mut Fnv) {
-    use super::super::gate::{GateSettings, GateSlot};
+    use super::super::gate::GateSettings;
+    use super::super::placement::StagePlacement;
     let shared = Shared::new(48_000);
     shared.set_source_rate(44_100);
     shared.set_bridge_buffer(BufferMode::Fixed, 5.0);
@@ -820,7 +821,7 @@ pub fn golden_ring_render(hash: &mut Fnv) {
     shared.set_eq(EqSlot::Post, post);
     let mut gate = GateSettings {
         enabled: true,
-        slot: GateSlot::Pre,
+        slot: StagePlacement::BeforeEffects,
         threshold_db: -20.0,
         ..GateSettings::default()
     };
@@ -841,7 +842,7 @@ pub fn golden_ring_render(hash: &mut Fnv) {
             8 => shared.set_mix(false, true, [true, true], [true, true], true),
             12 => shared.set_mix(false, false, [true, true], [false, true], true),
             16 => {
-                gate.slot = GateSlot::Post;
+                gate.slot = StagePlacement::Output;
                 shared.set_gate(gate);
             }
             20 => shared.clock_output.set(&OutputDeviceSettings {
@@ -2676,6 +2677,188 @@ pub fn each_paths_gate_reduction_is_published_in_the_snapshot() {
     assert!(shared.snapshot().gate_reduction_db[0] > 0.0);
     shared.reset();
     assert_eq!(shared.snapshot().gate_reduction_db[0], 0.0);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn the_compressor_runs_at_each_placement() {
+    use super::super::compressor::CompressorSettings;
+    use super::super::placement::StagePlacement;
+    for slot in [
+        StagePlacement::Input,
+        StagePlacement::AfterEffects,
+        StagePlacement::Output,
+    ] {
+        let (mut mixer, shared) = steady_mixer((0.9, 0.9));
+        shared.path(0).set_compressor(CompressorSettings {
+            enabled: true,
+            slot,
+            ..CompressorSettings::default()
+        });
+        assert_eq!(shared.snapshot().compressor_reduction_db[0], 0.0);
+        for _ in 0..4 {
+            render(&mut mixer, &shared, 256);
+        }
+        let reduction = shared.snapshot().compressor_reduction_db[0];
+        assert!(reduction > 1.0, "{slot:?}: {reduction}");
+    }
+    // Off, the same signal passes and reports nothing.
+    let (mut mixer, shared) = steady_mixer((0.9, 0.9));
+    for _ in 0..4 {
+        render(&mut mixer, &shared, 256);
+    }
+    assert_eq!(shared.snapshot().compressor_reduction_db[0], 0.0);
+}
+
+/// Pinned against the EQs and the gate on either side of each placement.
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn the_compressor_sits_where_its_placement_says() {
+    use super::super::compressor::CompressorSettings;
+    use super::super::gate::GateSettings;
+    use super::super::placement::StagePlacement::{AfterEffects, BeforeEffects, Input, Output};
+
+    fn settle(signal: f32, setup: impl Fn(&Shared)) -> f32 {
+        let (mut mixer, shared) = steady_mixer((signal, signal));
+        setup(&shared);
+        let mut out = Vec::new();
+        for _ in 0..80 {
+            for _ in 0..256 {
+                shared.push_frame(signal, signal);
+            }
+            out = render(&mut mixer, &shared, 256);
+        }
+        out[255][0]
+    }
+
+    // A +12 dB shelf is +12 dB at DC.  At -30 dBFS the compressor is 10 dB
+    // under its threshold before the boost and 2 dB over after it.
+    let mut boost = EqSettings::default();
+    boost.bands[0].gain_db = 12.0;
+    let squeeze = |slot| CompressorSettings {
+        enabled: true,
+        slot,
+        threshold_db: -20.0,
+        ratio: 20.0,
+        attack_ms: 1.0,
+        release_ms: 50.0,
+        knee_db: 0.0,
+        ..CompressorSettings::default()
+    };
+    let squeezed = -18.0 - 2.0 * (1.0 - 1.0 / 20.0);
+    for (eq, slot, expected) in [
+        (EqSlot::Pre, Input, -18.0),
+        (EqSlot::Pre, AfterEffects, squeezed),
+        (EqSlot::Pre, Output, squeezed),
+        (EqSlot::Post, Input, -18.0),
+        (EqSlot::Post, AfterEffects, -18.0),
+        (EqSlot::Post, Output, -18.0),
+    ] {
+        let out = settle(10.0f32.powf(-30.0 / 20.0), |shared| {
+            shared.set_eq(eq, boost);
+            shared.path(0).set_compressor(squeeze(slot));
+        });
+        let level = 20.0 * out.log10();
+        assert!(
+            (level - expected).abs() < 0.01,
+            "{eq:?} EQ, {slot:?}: {level} dB, not {expected}"
+        );
+    }
+
+    // Ratio 1 is a plain 20 dB lift, which opens a -30 dB gate on a
+    // -40 dBFS signal only from before it.
+    let lift = |slot| CompressorSettings {
+        enabled: true,
+        slot,
+        ratio: 1.0,
+        makeup_db: 20.0,
+        ..CompressorSettings::default()
+    };
+    let open = 0.1;
+    let shut = 0.01 * 0.001 * 10.0;
+    for (gate, slot, expected) in [
+        (BeforeEffects, Input, open),
+        (BeforeEffects, AfterEffects, shut),
+        (BeforeEffects, Output, shut),
+        (Output, Input, open),
+        (Output, AfterEffects, open),
+        (Output, Output, open),
+    ] {
+        let out = settle(0.01, |shared| {
+            shared.set_gate(GateSettings {
+                enabled: true,
+                slot: gate,
+                threshold_db: -30.0,
+                range_db: -60.0,
+                release_ms: 10.0,
+                hold_ms: 0.0,
+                ..GateSettings::default()
+            });
+            shared.path(0).set_compressor(lift(slot));
+        });
+        assert!(
+            (out / expected - 1.0).abs() < 1.0e-3,
+            "{gate:?} gate, {slot:?}: {out}, not {expected}"
+        );
+    }
+}
+
+/// The plan keeps the compressor running until its fade out lands.
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn turning_the_compressor_off_fades_out() {
+    use super::super::compressor::CompressorSettings;
+    let (mut mixer, shared) = steady_mixer((0.9, 0.9));
+    let on = CompressorSettings {
+        enabled: true,
+        ..CompressorSettings::default()
+    };
+    shared.path(0).set_compressor(on);
+    let mut out = Vec::new();
+    for _ in 0..4 {
+        out = render(&mut mixer, &shared, 256);
+    }
+    let held = out[255][0];
+    assert!(held < 0.5, "held {held}");
+    shared.path(0).set_compressor(CompressorSettings {
+        enabled: false,
+        ..on
+    });
+    let mut previous = held;
+    let mut largest = 0.0f32;
+    for _ in 0..3 {
+        for frame in render(&mut mixer, &shared, 256) {
+            largest = largest.max((frame[0] - previous).abs());
+            previous = frame[0];
+        }
+    }
+    assert!(largest < 0.01, "a step of {largest}");
+    assert!((previous - 0.9).abs() < 1.0e-6, "settled at {previous}");
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_busy_compressor_lock_keeps_the_last_settings() {
+    use super::super::compressor::CompressorSettings;
+    let (mut mixer, shared) = steady_mixer((0.9, 0.9));
+    let path = shared.path(0);
+    let on = CompressorSettings {
+        enabled: true,
+        ..CompressorSettings::default()
+    };
+    path.set_compressor(on);
+    render(&mut mixer, &shared, 256);
+    assert!(shared.snapshot().compressor_reduction_db[0] > 0.0);
+
+    path.set_compressor(CompressorSettings {
+        enabled: false,
+        ..on
+    });
+    let held = path.hold_compressor();
+    render(&mut mixer, &shared, 256);
+    assert!(
+        shared.snapshot().compressor_reduction_db[0] > 0.0,
+        "the busy lock kept the compressor on"
+    );
+    drop(held);
+    render(&mut mixer, &shared, 256);
+    assert_eq!(shared.snapshot().compressor_reduction_db[0], 0.0);
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]

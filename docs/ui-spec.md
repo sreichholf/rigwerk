@@ -22,7 +22,8 @@ The scope below is the plan the rewrite followed; the spec itself is kept.
     classifying mode strings (`app/latency.rs` now reads the output's start
     flags and ASIO id).  This landed before any mode string was renamed, or
     every stored measurement would have read stale;
-  - the gate's gain reduction in the snapshot (for the gate sheet's meter);
+  - the gate's and the compressor's gain reduction in the snapshot (for
+    their sheets' meters);
   - a *paused* flag in `PluginView` (an effect restarting);
   - per extra output: its opened rate, driver buffer size and bridge-buffer
     fill in the snapshot, beside its dropouts, *missing* and *at drift
@@ -78,7 +79,7 @@ reads.
 | **Source** | Which input channels feed a path, and whether it is *Stereo* or *Mono*. | routes, layer 1, mono sum |
 | **Path outputs** | Whether a path's L and R play at all (*L*, *R*), before any output. | OUT 1 / OUT 2 (for this) |
 | **Chain** | A path's stages, in the order the sound passes them. | signal chain, rack |
-| **Stage** | One step of a chain: *Double*, *Pitch*, *Pre EQ*, *Amp*, an effect, *Cab*, *Gate*, *Post EQ*. | slot, block |
+| **Stage** | One step of a chain: *Double*, *Pitch*, *Compressor* (the row reads *Comp*), *Pre EQ*, *Amp*, an effect, *Cab*, *Gate*, *Post EQ*.  A hidden stage has no row and is off. | slot, block |
 | **Double** | The stage that plays a path late and steps that time at each attack, first in an input path's chain; a return has none.  *On* or *Off*.  Its delay is not latency: the other paths do not wait for it.  *Duplicate as double* makes a copy with it on, panned against the original. | doubler |
 | **Pitch** | The built-in pitch shifter, after *Double*; a return has none.  *On*, *Bypass* or *Off*: off takes it and its latency out of the chain.  Low latency, for single notes and power chords; full chords chorus. | harmonizer, Mix (for its wet) |
 | **Delay** | *Pitch*'s reported latency and the wait it plays at, 4–40 ms: shorter for single notes and power chords, longer for full chords (the splices sit further apart).  The read delay still moves around it.  On the *Double* sheet, how late the path plays, 5–60 ms, not latency.  Never an echo. | splice, lookahead |
@@ -314,17 +315,19 @@ on paths, then the pan), so the faders line up across the screen.
 
 - A 3 pt cap in the path colour, then the name.  An issue marker follows
   the name when an issue points at this path.  The name's menu: *Rename*
-  (names are unique), *Colour ▸*, *Duplicate (muted)*, *Duplicate as
-  double* (disabled on a return or when no path can be added, the reason
-  on hover), *Apply layout ▸*, *Remove* (two-click confirm: it drops the
-  path's effects).
+  (names are unique), *Stages ▸* (a checkbox per built-in: *Double*,
+  *Pitch*, *Compressor*, *Gate*, *Cab*, *Pre EQ*, *Post EQ*), *Colour ▸*,
+  *Duplicate (muted)*, *Duplicate as double* (disabled on a return or when
+  no path can be added, the reason on hover), *Apply layout ▸*, *Remove*
+  (two-click confirm: it drops the path's effects).
 - *Source* button: `In 1 · mono`.  It opens the source popover: a 2 × 2
   grid (In 1, In 2 → L, R) and *Stereo* / *Mono*.  When the path outputs
   are not both on, the button adds `· L only` or `· R only`.
 - The chain (§4.2), in signal order: *Double* and *Pitch* (neither on a
-  return), *Pre EQ*,
+  return), *Comp* when it sits before the EQ, *Pre EQ*,
   *Gate* when it sits before the effects, *Amp* when it sits before the
-  effects, the effects group, *Amp* when after, *Cab*, *Gate* when after,
+  effects, the effects group, *Comp* when it sits after the effects, *Amp*
+  when after, *Cab*, *Comp* when it sits after the cab, *Gate* when after,
   *Post EQ*.
 - The chain's latency and the path's DSP load.  The DSP alarm is raised on
   the total (as today, `app::issues`); the strip of the path with the
@@ -390,10 +393,12 @@ is not saved.
   fader and its value, *M* and *S*.  *Bypass all* shows while the row is open
   and the path has an effect.  A narrow column hides the meter and the level
   value, then the DSP load, *Bypass all* and *Source*.
-- In signal order: *Double*, *Pitch* (neither on a return), *Pre EQ* and a
-  *Gate* before the effects on the upper tier; the NAM stages, the effects
-  and *+ Add effect* in the middle; *Cab*, a *Gate* after the effects and
-  *Post EQ* on the upper tier when it fits.
+- In signal order: *Double*, *Pitch* (neither on a return), *Comp* when it
+  sits before the EQ, *Pre EQ* and a *Gate* before the effects on the upper
+  tier; the NAM stages, the effects, *Comp* when it sits after the effects
+  and *+ Add effect* in the middle; *Cab*, *Comp* when it sits after the
+  cab, a *Gate* after the effects and *Post EQ* on the upper tier when it
+  fits.
 - One tier when all of it fits the path column, with a longer wire before
   the back pedals.  Otherwise the front and the back stay on the upper tier
   and the whole middle moves into a lower well that scrolls sideways as one,
@@ -425,8 +430,8 @@ is not saved.
 - The nameplate is the stage's name, or for a NAM stage its model.  Under it
   one mono readout in a `well` box, the value the chain row already shows:
   *Double*'s delay, *Pitch*'s mark (`−2 st`, *Bypass*, *Off*), `EQ` for the
-  two EQs, *Gate*'s threshold, a NAM stage's load or *Off*, an effect's
-  latency, *Cab*'s name or *Off*.  No knob.
+  two EQs, *Gate*'s threshold, *Comp*'s ratio (`4:1`), a NAM stage's load or
+  *Off*, an effect's latency, *Cab*'s name or *Off*.  No knob.
 - The footswitch, a 38 pt circle at the bottom centre, switches the stage on
   or off; on an effect that is its bypass.  It has a 2 pt `line2` border, a
   4 pt `slot` ring, and a radial face (`line2` → `strip` in dark, `sheet` →
@@ -494,8 +499,9 @@ is not saved.
   editor.  Alt+↑ / Alt+↓ moves the focused effect or NAM stage.
 - The context menu is the chain row's: an effect's is *Editor*, *Controls*,
   *Bypass*, *Move up*, *Move down*, *Remove*; a NAM stage's is *Bypass*,
-  *Move up*, *Move down*, *Remove*; *Pre EQ*, *Gate*, *Cab* and *Post EQ*
-  offer *Bypass*; *Double* and *Pitch* read *Turn on* / *Turn off*.
+  *Move up*, *Move down*, *Remove*; *Comp*, *Pre EQ*, *Gate*, *Cab* and
+  *Post EQ* offer *Bypass* and *Remove*; *Double* and *Pitch* read *Turn on* /
+  *Turn off* and *Remove*.
 - The LED switches the stage: it bypasses an effect and switches the other
   stages on or off; on *Pitch* it toggles *Bypass*, and turns the stage on
   when it is off.
@@ -608,9 +614,9 @@ Right: time and preferences.
 
 - 28 pt high, 3 pt corners, `slot` fill.  An LED dot (filled: on; ring:
   bypassed, or off for *Double* and *Pitch*), the name, then a mini curve
-  (EQ), the threshold (Gate), the delay (*Double*: `20 ms`, *Off*), the
-  shift (*Pitch*: `−2 st`, `−1.95 st` with cents, *Bypass*, *Off*) or the
-  latency (effect).
+  (EQ), the threshold (Gate), the ratio (*Comp*: `4:1`), the delay
+  (*Double*: `20 ms`, *Off*), the shift (*Pitch*: `−2 st`, `−1.95 st` with
+  cents, *Bypass*, *Off*) or the latency (effect).
 - Selected: accent outline and `accent_bg`.  Failed to load: the name in
   `error_text` with an icon, *Didn't load* and the reason on hover.  Paused
   while restarting: a pause glyph.
@@ -619,7 +625,9 @@ Right: time and preferences.
   bypass is in its sheet; *Double* has none).
   Double-click an effect opens its editor or its controls (Setup).
   Right-click: *Editor*, *Controls*, *Bypass*, *Move up*, *Move down*,
-  *Remove*; on the *Double* and *Pitch* rows, *Turn on* or *Turn off*.
+  *Remove* on an effect; *Bypass*, *Move up*, *Move down*, *Remove* on a
+  NAM stage; *Bypass* and *Remove* on *Comp*, *Pre EQ*, *Gate*, *Cab* and
+  *Post EQ*; *Turn on* or *Turn off*, then *Remove*, on *Double* and *Pitch*.
 - Drag a row to reorder inside its chain; the list scrolls at its edges.
   Alt+↑/↓ moves the focused row.  Moving an effect closes its open editor,
   as `move_plugin` does today; the hover on the drag handle says so.
@@ -630,6 +638,9 @@ Right: time and preferences.
 - With *Hide disabled* on, the chain lists only stages that pass signal.
   A bypassed effect or pitch stage, a stage switched off, and a disabled
   NAM block leave the list; the empty NAM add row and *+ Add effect* stay.
+- A stage removed from the path's *Stages* list has no row at all, with
+  *Hide disabled* on or off.  Removing is not bypassing: it turns the
+  stage off and keeps its settings, so showing it again brings it back off.
 
 ### 4.3 Sheet
 
@@ -723,11 +734,14 @@ table.
 - The chain column is at most the height the strip gives it.  The latency
   line keeps the 24 pt under that column, and a chain row does not paint
   over the fader.  The latency line and every chain row stay reachable.
+  A hidden stage has no row; the rows below it move up.
 - *Double* and *Pitch* (on or off, like *Pre EQ*; absent on a return),
-  *Pre EQ*, *Gate* when it sits before the effects, and the NAM rows before
-  the effects stay above the effects.  The tail under them is *+ Add
-  effect*, the NAM rows after the effects, *Cab*, *Gate* when it sits
-  there, and *Post EQ*.
+  *Comp* when it sits before the EQ, *Pre EQ*, *Gate* when it sits before
+  the effects, and the NAM rows before the effects stay above the effects.
+  *Comp* when it sits after the effects is the last row of the effects
+  group and scrolls with it.  The tail under the group is *+ Add effect*,
+  the NAM rows after the effects, *Cab*, *Comp* when it sits after the
+  cab, *Gate* when it sits there, and *Post EQ*.
 - When those rows and at least one effect row fit, the effects group gets
   the height left over and scrolls, and the tail stays pinned under it.
   The group has no 64 pt minimum, so a short group is actually short.  It
@@ -768,8 +782,30 @@ pre and post EQ are for, shelf vs bell Q) stay.
 
 **Gate**: threshold, range, hysteresis, attack, release and hold, each with
 its value and today's hover text; a reduction meter (audio addition, §0);
-*Before effects* / *After effects*; *Listens to*: *Gated signal* /
-*Dry input*; *Reset* (keeps on/off).
+a *Position* picker (before the effects / after the cab, named as below),
+with the chosen slot's hint under it; *Listens to*: *Gated signal* / *Dry
+input*; *Reset* (keeps on/off).
+
+**Compressor**: threshold, ratio, attack, release, knee and makeup, each
+with its value and hover text; a *Reduction* bar on a 24 dB full scale;
+a *Position* picker (before the pre EQ / after the effects / after the
+cab), which also moves its chain row, with the chosen slot's hint under it;
+*Reset* (keeps on/off).  The summary says it is causal, adds no latency, and
+the first transient can pass.  At one gap the compressor precedes the gate.
+
+**Position labels** (gate and compressor): a position is named by the row
+the path shows beside it on the effects' side, *Before …* ahead of the
+effects and *After …* past them: *Before the pre EQ*, *Before NAM* (or
+*Before effects* with no NAM row there), *After effects*, *After the cab*
+(or *After NAM*).  The gate and the compressor are never that row, so a
+placement reads the same in both sheets.  When two positions would name
+the same row (nothing shows between them), the one further from the
+effects names its other side: without the pre EQ the compressor's first
+position reads *After Pitch* (or *At the input*); without the cab and a
+NAM row after the effects, the last reads *Before the post EQ* (or *At
+the output*).  A hidden stage is never named.  The hints say what a
+position is for and name no neighbour.  A move's log line repeats the
+label: *Compressor now sits after the cab.*
 
 **Double**: header *On* / *Off* (no bypass); *Delay* (5–60 ms in 1 ms
 steps, default 20 ms, shown as `20 ms`) and *Drift* (0–25 ms, default
@@ -1200,9 +1236,10 @@ src/ui/
                    board)
   pages/tuner.rs   (keeps gauge.rs, rows.rs)
   pages/setup.rs   (+ setup/: devices, latency, clock, appearance, help)
-  sheets/          pitch, eq, gate, effect, path, output, scope, diagnostics
+  sheets/          pitch, eq, gate, compressor, effect, path, output, scope,
+                   diagnostics
   drawers/         browser, issues
-  widgets/         fader, meter, chain_row, segmented, chip, dot, popover
+  widgets/         fader, meter, chain_row, segmented, position_picker, chip, dot, popover
 ```
 
 - Which screen, sheet and drawer are open lives in `app::screen`, as the
@@ -1219,7 +1256,7 @@ The test moves below are history; the screenshot flags are live.
 
 - `RIGWERK_PAGE` takes `console`, `board`, `tuner`, `setup`; `board` opens
   the console on the board (§3.3).  `RIGWERK_SHEET`
-  (`double`, `pitch`, `eq`, `gate`, `nam`, `cab`, `effect`, `path`,
+  (`double`, `pitch`, `comp`, `eq`, `gate`, `nam`, `cab`, `effect`, `path`,
   `output`, `match-paths`, `scope`, `diagnostics`) and `RIGWERK_DRAWER`
   (`browser`, `issues`) replace `RIGWERK_MIXER_STAGE`.
   `RIGWERK_THEME` (`dark`, `light`) overrides the preference.

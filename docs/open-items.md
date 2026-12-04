@@ -11,6 +11,12 @@ code review has landed; that history is in git.
 - A take on an extra output with more than four channels still includes the
   metronome click: only narrower extra outputs carry the click-free lanes
   through their ring.
+- The built-in compressor has no look-ahead, so the first transient passes
+  at the previous gain; it has no sidechain high-pass, no parallel mix and a
+  program-independent release, and there is one instance per path.
+- The compressor's detector is the raw peak, so at short release times
+  the gain can still ripple within a cycle of a low note.  A peak hold
+  or a smoothed detector might keep it steadier.
 - A VST3 editor cannot open in a Wayland session with no X server.
   RigWerk's VST3 host (`audio/vst3`) opens Linux editors as X11 windows
   only and does not implement `IWaylandHost` / `IWaylandFrame`; XWayland

@@ -1,5 +1,5 @@
 //! Causal, no lookahead: the first sample of a transient leaks at the
-//! closed gain.  Physics, not a bug.  Pre and post are the same DSP.
+//! closed gain.  Physics, not a bug.  Every placement runs the same DSP.
 //!
 //! [`GateKey::Input`] is the dry input, delayed by the chain latency so it
 //! lines up with the cut.  After a high-gain amp the processed floor would
@@ -7,15 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum GateSlot {
-    /// Into amp sims: single-coil and interface hiss.
-    Pre,
-    /// After the effects: idle roar and gain-stage hiss.
-    #[default]
-    Post,
-}
+use crate::dynamics::{db_to_amp, finite_or, pole_coeff};
+use crate::placement::StagePlacement;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -48,7 +41,10 @@ const DETECTOR_RELEASE_MS: f32 = 20.0;
 #[serde(default)]
 pub struct GateSettings {
     pub enabled: bool,
-    pub slot: GateSlot,
+    /// Gate's allowed placements: [`StagePlacement::BeforeEffects`] and
+    /// [`StagePlacement::Output`].
+    #[serde(with = "slot_tokens")]
+    pub slot: StagePlacement,
     pub key: GateKey,
     pub threshold_db: f32,
     /// 0 dB passes; -80 dB is near mute.
@@ -64,7 +60,7 @@ impl Default for GateSettings {
     fn default() -> Self {
         Self {
             enabled: false,
-            slot: GateSlot::Post,
+            slot: StagePlacement::Output,
             key: GateKey::Signal,
             threshold_db: -48.0,
             range_db: -60.0,
@@ -81,7 +77,10 @@ impl GateSettings {
         let defaults = Self::default();
         Self {
             enabled: self.enabled,
-            slot: self.slot,
+            slot: match self.slot {
+                StagePlacement::BeforeEffects | StagePlacement::Output => self.slot,
+                _ => defaults.slot,
+            },
             key: self.key,
             threshold_db: finite_or(self.threshold_db, defaults.threshold_db)
                 .clamp(MIN_THRESHOLD_DB, MAX_THRESHOLD_DB),
@@ -101,14 +100,6 @@ impl GateSettings {
     }
 }
 
-fn finite_or(value: f32, fallback: f32) -> f32 {
-    if value.is_finite() {
-        value
-    } else {
-        fallback
-    }
-}
-
 /// Open, close, and floor as linear gain.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Levels {
@@ -125,18 +116,6 @@ impl Levels {
         let floor = db_to_amp(settings.range_db).clamp(0.0, 1.0);
         Self { open, close, floor }
     }
-}
-
-#[inline]
-fn db_to_amp(db: f32) -> f32 {
-    10.0f32.powf(db / 20.0)
-}
-
-/// `exp(-1 / (τ · fs))`.  Knobs are that time constant, not a 10-90% rise.
-#[inline]
-fn pole_coeff(seconds: f32, sample_rate: u32) -> f32 {
-    let samples = (seconds * sample_rate as f32).max(1.0e-6);
-    (-1.0 / samples).exp()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -323,3 +302,46 @@ impl NoiseGate {
 
 #[cfg(test)]
 pub mod tests;
+
+/// Reads the gate's on-disk `pre` / `post` and the enum's own names, and
+/// writes `pre` / `post` so a save stays byte-identical.
+mod slot_tokens {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::StagePlacement;
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Token {
+        Pre,
+        Post,
+        Input,
+        BeforeEffects,
+        AfterEffects,
+        Output,
+    }
+
+    pub(super) fn serialize<S: Serializer>(
+        slot: &StagePlacement,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let token = match slot {
+            StagePlacement::Input => Token::Input,
+            StagePlacement::BeforeEffects => Token::Pre,
+            StagePlacement::AfterEffects => Token::AfterEffects,
+            StagePlacement::Output => Token::Post,
+        };
+        token.serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<StagePlacement, D::Error> {
+        Ok(match Token::deserialize(deserializer)? {
+            Token::Pre | Token::BeforeEffects => StagePlacement::BeforeEffects,
+            Token::Post | Token::Output => StagePlacement::Output,
+            Token::Input => StagePlacement::Input,
+            Token::AfterEffects => StagePlacement::AfterEffects,
+        })
+    }
+}

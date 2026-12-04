@@ -43,6 +43,9 @@ pub(super) struct StageSnap {
     pub(super) paused: bool,
     /// The three-way state, on the pitch pedal only.
     pub(super) pitch: Option<PitchSettings>,
+    /// The empty NAM stack's way into its sheet: nothing to bypass, move or
+    /// remove.
+    pub(super) empty: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,8 +81,9 @@ pub(super) fn drop_delta(
 }
 
 impl StageSnap {
-    fn menu(&self) -> RowMenu {
+    pub(super) fn menu(&self) -> RowMenu {
         match self.stage {
+            _ if self.empty => RowMenu::None,
             ChainStage::Effect(_) => RowMenu::Effect,
             ChainStage::Nam(_) => RowMenu::Nam,
             ChainStage::Double | ChainStage::Pitch => RowMenu::Switch,
@@ -95,8 +99,9 @@ impl StageSnap {
 
     /// The index inside its group; an effect and a NAM block are the only
     /// stages that drag.
-    fn drag_index(&self) -> Option<usize> {
+    pub(super) fn drag_index(&self) -> Option<usize> {
         match self.stage {
+            _ if self.empty => None,
             ChainStage::Effect(index) | ChainStage::Nam(index) => Some(index),
             _ => None,
         }

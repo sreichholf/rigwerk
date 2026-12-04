@@ -5,16 +5,17 @@
 //! return is solo-safe and has no solo of its own.
 
 use crate::app::cab::CabInstall;
-use crate::app::chain::ChainSelection;
+use crate::app::chain::{ChainSelection, ChainStage};
 use crate::app::nam::NamInstall;
+use crate::app::presence::StagePresence;
 use crate::app::settings::{default_path_name, ExtraOutputPref, PathPref};
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
 use rigwerk_audio::nam::{NamKind, NamLoad};
 use rigwerk_audio::{
-    low_bits, path_level_gain, sanitize_path_level, sanitize_send, EngineState, EqSettings,
-    GateSettings, MapPreset, NamBlockControls, NamBlockSettings, NamPosition, NamStack,
-    OutputDeviceSettings, PathFeed, PathMapSettings, PathMix, PathState, UnusedChannels,
+    low_bits, path_level_gain, sanitize_path_level, sanitize_send, CompressorSettings, EngineState,
+    EqSettings, GateKey, GateSettings, MapPreset, NamBlockControls, NamBlockSettings, NamPosition,
+    NamStack, OutputDeviceSettings, PathFeed, PathMapSettings, PathMix, PathState, UnusedChannels,
     MAX_NAM_BLOCKS, MAX_OUTPUT_CHANNELS, MAX_PATHS, SEND_OFF_DB,
 };
 
@@ -149,6 +150,9 @@ pub(crate) struct SignalPath {
     /// after the effects.  The engine gets their controls as one
     /// [`NamStack`].
     pub(crate) nam: Vec<NamBlock>,
+    /// Which built-in stages the path's chain shows.  A hidden stage stays
+    /// off; its settings are kept.
+    pub(crate) shown: StagePresence,
     /// The id the next added block gets.  Never reused within a path.
     pub(crate) next_nam_id: u32,
     /// The impulse response.  Empty means the cabinet has no file.
@@ -177,12 +181,15 @@ impl SignalPath {
                 NamBlock::from_settings(settings, first_id.wrapping_add(at as u32))
             })
             .collect();
+        let mut mix = pref.mix();
+        pref.shown.disable_hidden(&mut mix);
         let mut path = Self {
             name: pref.name.clone(),
             colour: pref.colour % MAX_PATHS as u8,
-            mix: pref.mix(),
+            mix,
             next_nam_id: first_id.wrapping_add(nam.len() as u32),
             nam,
+            shown: pref.shown,
             cab_file: pref.cab.file.clone(),
             cab_name: String::new(),
             cab_error: None,
@@ -198,6 +205,7 @@ impl SignalPath {
     fn to_pref(&self, plugins: Vec<rigwerk_audio::PluginPref>, order: &[usize]) -> PathPref {
         PathPref {
             sends: PathPref::sends_in_order(&self.mix.sends, order),
+            shown: self.shown,
             ..PathPref::from_mix(
                 self.name.clone(),
                 self.colour,
@@ -306,6 +314,7 @@ impl Default for SignalPath {
             colour: 0,
             mix: PathMix::default(),
             nam: Vec::new(),
+            shown: StagePresence::default(),
             next_nam_id: 0,
             cab_file: String::new(),
             cab_name: String::new(),
@@ -331,7 +340,8 @@ pub(crate) struct PathInfo {
     pub(crate) name: String,
     /// Index into the path palette.
     pub(crate) colour_index: u8,
-    /// Built-in stages that are on (pre EQ, gate, post EQ) plus effects.
+    /// Built-in stages that are on (pre EQ, gate, compressor, post EQ) plus
+    /// effects.
     pub(crate) stages: usize,
     /// Plugin effects on the path.
     pub(crate) effects: usize,
@@ -569,13 +579,15 @@ impl RigWerkApp {
                 let path = self.paths[slot].as_ref()?;
                 let effects = self.engine.plugin_views(slot).len();
                 let mix = &path.mix;
+                let shown = &path.shown;
                 let builtins = [
-                    mix.double.enabled && !mix.is_return(),
-                    mix.pitch.enabled && !mix.is_return(),
-                    mix.eqs[0].is_active(),
-                    mix.gate.enabled,
+                    shown.double && mix.double.enabled && !mix.is_return(),
+                    shown.pitch && mix.pitch.enabled && !mix.is_return(),
+                    shown.pre_eq && mix.eqs[0].is_active(),
+                    shown.gate && mix.gate.enabled,
+                    shown.compressor && mix.compressor.enabled,
                     path.nam_active(),
-                    mix.eqs[1].is_active(),
+                    shown.post_eq && mix.eqs[1].is_active(),
                 ]
                 .into_iter()
                 .filter(|on| *on)
@@ -610,6 +622,20 @@ impl RigWerkApp {
         }
         self.snapshot
             .gate_reduction_db
+            .get(slot)
+            .copied()
+            .unwrap_or(0.0)
+    }
+
+    /// Path `slot`'s compressor gain reduction in dB from the live snapshot:
+    /// the largest of the last block, 0 while it is off, and while no bridge
+    /// runs.
+    pub(crate) fn compressor_reduction_db(&self, slot: usize) -> f32 {
+        if self.engine.state != EngineState::Running {
+            return 0.0;
+        }
+        self.snapshot
+            .compressor_reduction_db
             .get(slot)
             .copied()
             .unwrap_or(0.0)
@@ -840,6 +866,7 @@ impl RigWerkApp {
                 .collect(),
             cab_install: CabInstall::default(),
             cab_raw: None,
+            shown: StagePresence::default(),
             ..original
         };
         self.paths[slot] = Some(path);
@@ -916,24 +943,59 @@ impl RigWerkApp {
     /// The edited path's EQ.  Goes through [`Self::path_mut`], so a stale
     /// selection is repaired the same way a direct edit was.
     pub(crate) fn set_path_eq(&mut self, index: usize, eq: EqSettings) {
-        self.path_mut().mix.eqs[index] = eq;
+        let path = self.path_mut();
+        let mut eq = eq;
+        let hidden = match index {
+            0 => !path.shown.pre_eq,
+            1 => !path.shown.post_eq,
+            _ => false,
+        };
+        if hidden {
+            eq.enabled = false;
+        }
+        path.mix.eqs[index] = eq;
     }
 
     /// The edited path's gate.
     pub(crate) fn set_path_gate(&mut self, gate: GateSettings) {
-        self.path_mut().mix.gate = gate;
+        let path = self.path_mut();
+        let mut gate = gate;
+        if !path.shown.gate {
+            gate.enabled = false;
+        }
+        path.mix.gate = gate;
+    }
+
+    /// The edited path's compressor, clamped.
+    pub(crate) fn set_path_compressor(&mut self, compressor: CompressorSettings) {
+        let path = self.path_mut();
+        let mut compressor = compressor.sanitized();
+        if !path.shown.compressor {
+            compressor.enabled = false;
+        }
+        path.mix.compressor = compressor;
     }
 
     /// The edited path's pitch shifter, clamped.  It never runs on a
     /// return, whatever is stored here.
     pub(crate) fn set_path_pitch(&mut self, pitch: rigwerk_audio::PitchSettings) {
-        self.path_mut().mix.pitch = pitch.sanitized();
+        let path = self.path_mut();
+        let mut pitch = pitch.sanitized();
+        if !path.shown.pitch {
+            pitch.enabled = false;
+        }
+        path.mix.pitch = pitch;
     }
 
     /// The edited path's double, clamped.  It never runs on a return, and
     /// its delay is not path latency.
     pub(crate) fn set_path_double(&mut self, double: rigwerk_audio::DoubleSettings) {
-        self.path_mut().mix.double = double.sanitized();
+        let path = self.path_mut();
+        let mut double = double.sanitized();
+        if !path.shown.double {
+            double.enabled = false;
+        }
+        path.mix.double = double;
     }
 
     /// Clamps `double`, notes a reset or a switch in the log, and sends it
@@ -965,6 +1027,82 @@ impl RigWerkApp {
         self.push_paths_to_engine();
     }
 
+    /// Sanitises `gate`, notes a reset, a switch, a move or a key in the
+    /// log, and sends it to the selected path and the engine.  `moved` is
+    /// the sheet's line for a new position, worded like its picker.
+    pub(crate) fn apply_gate(
+        &mut self,
+        current: GateSettings,
+        gate: GateSettings,
+        reset: bool,
+        moved: Option<String>,
+    ) {
+        let gate = gate.sanitized();
+        if gate == current {
+            return;
+        }
+        if reset {
+            self.push_log("Gate reset to defaults.", LogTone::Amber);
+        } else if gate.enabled != current.enabled {
+            self.push_log(
+                if gate.enabled {
+                    "Gate on."
+                } else {
+                    "Gate bypassed."
+                },
+                LogTone::Amber,
+            );
+        } else if gate.slot != current.slot {
+            if let Some(line) = moved {
+                self.push_log(line, LogTone::Amber);
+            }
+        } else if gate.key != current.key {
+            self.push_log(
+                match gate.key {
+                    GateKey::Signal => "Gate listens to the gated signal.",
+                    GateKey::Input => "Gate listens to the dry input.",
+                },
+                LogTone::Amber,
+            );
+        }
+        self.set_path_gate(gate);
+        self.push_paths_to_engine();
+    }
+
+    /// Sanitises `compressor`, notes a reset, a switch or a move in the
+    /// log, and sends it to the selected path and the engine.  `moved` is
+    /// as for [`Self::apply_gate`].
+    pub(crate) fn apply_compressor(
+        &mut self,
+        current: CompressorSettings,
+        compressor: CompressorSettings,
+        reset: bool,
+        moved: Option<String>,
+    ) {
+        let compressor = compressor.sanitized();
+        if compressor == current {
+            return;
+        }
+        if reset {
+            self.push_log("Compressor reset to defaults.", LogTone::Amber);
+        } else if compressor.enabled != current.enabled {
+            self.push_log(
+                if compressor.enabled {
+                    "Compressor on."
+                } else {
+                    "Compressor bypassed."
+                },
+                LogTone::Amber,
+            );
+        } else if compressor.slot != current.slot {
+            if let Some(line) = moved {
+                self.push_log(line, LogTone::Amber);
+            }
+        }
+        self.set_path_compressor(compressor);
+        self.push_paths_to_engine();
+    }
+
     /// What the pitch shifter with `pitch` delays a path by while on, ms,
     /// at the rate the output opened (the configured one before it opens).
     /// The DSP's own figure, so it can be shown while the stage is off.
@@ -985,7 +1123,12 @@ impl RigWerkApp {
     /// The edited path's cabinet controls.  Does not read an impulse.
     /// The cuts and the level are clamped here, not in the sheet.
     pub(crate) fn set_path_cab(&mut self, cab: rigwerk_audio::CabControls) {
-        self.path_mut().mix.cab = cab.sanitized();
+        let path = self.path_mut();
+        let mut cab = cab.sanitized();
+        if !path.shown.cab {
+            cab.enabled = false;
+        }
+        path.mix.cab = cab;
         self.push_paths_to_engine();
     }
 
@@ -1020,6 +1163,29 @@ impl RigWerkApp {
         if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
             path.mix.solo = solo && !path.mix.is_return();
         }
+    }
+
+    /// Shows or hides a built-in stage of path `slot`.  Hiding turns it
+    /// off; showing leaves it off, so its settings come back quiet.
+    pub(crate) fn set_path_presence(&mut self, slot: usize, stage: ChainStage, shown: bool) {
+        let Some(label) = stage.label() else {
+            return;
+        };
+        let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) else {
+            return;
+        };
+        if !path.shown.set(stage, shown) {
+            return;
+        }
+        path.shown.disable_hidden(&mut path.mix);
+        self.tidy_sheet();
+        self.push_paths_to_engine();
+        let (verb, tone) = if shown {
+            ("added", LogTone::Teal)
+        } else {
+            ("removed", LogTone::Amber)
+        };
+        self.push_log(format!("{label} {verb}."), tone);
     }
 
     /// Renames path `slot` to `name`, trimmed.  An empty name, or one

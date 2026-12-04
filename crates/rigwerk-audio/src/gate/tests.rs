@@ -1,7 +1,7 @@
 use super::{
-    db_to_amp, pole_coeff, GateKey, GatePhase, GateSettings, GateSlot, NoiseGate,
-    DETECTOR_ATTACK_MS, DETECTOR_RELEASE_MS,
+    db_to_amp, GateKey, GatePhase, GateSettings, NoiseGate, DETECTOR_ATTACK_MS, DETECTOR_RELEASE_MS,
 };
+use crate::placement::StagePlacement;
 
 const RATE: u32 = 48_000;
 
@@ -16,7 +16,7 @@ pub fn loud_gate() -> NoiseGate {
             attack_ms: 1.0,
             release_ms: 50.0,
             hold_ms: 20.0,
-            slot: GateSlot::Post,
+            slot: StagePlacement::Output,
             key: GateKey::Signal,
         },
         RATE,
@@ -28,21 +28,6 @@ pub fn run(gate: &mut NoiseGate, amp: f32, samples: usize) {
     for _ in 0..samples {
         let _ = gate.process(amp, amp);
     }
-}
-
-#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
-pub fn db_conversion_matches_amplitude() {
-    assert!((db_to_amp(0.0) - 1.0).abs() < 1.0e-6);
-    assert!((db_to_amp(-20.0) - 0.1).abs() < 1.0e-6);
-    assert!((db_to_amp(-40.0) - 0.01).abs() < 1.0e-6);
-    assert!((db_to_amp(-60.0) - 0.001).abs() < 1.0e-6);
-}
-
-#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
-pub fn pole_coeff_is_one_at_zero_time_and_decays() {
-    let c = pole_coeff(1.0 / RATE as f32, RATE);
-    assert!((c - (-1.0f32).exp()).abs() < 1.0e-5);
-    assert!(pole_coeff(0.1, RATE) > pole_coeff(0.01, RATE));
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
@@ -148,7 +133,7 @@ pub fn gain_release_follows_the_time_constant_once_closed() {
             threshold_db: -40.0,
             range_db: -60.0,
             hysteresis_db: 6.0,
-            slot: GateSlot::Post,
+            slot: StagePlacement::Output,
             key: GateKey::Signal,
         },
         RATE,
@@ -198,8 +183,46 @@ pub fn stereo_link_uses_the_louder_channel() {
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
-pub fn default_slot_is_post() {
-    assert_eq!(GateSettings::default().slot, GateSlot::Post);
+pub fn default_slot_is_output() {
+    assert_eq!(GateSettings::default().slot, StagePlacement::Output);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn the_slot_keeps_the_pre_and_post_tokens() {
+    let before = GateSettings {
+        slot: StagePlacement::BeforeEffects,
+        ..GateSettings::default()
+    };
+    let after = GateSettings {
+        slot: StagePlacement::Output,
+        ..GateSettings::default()
+    };
+    let before = ron::to_string(&before).expect("save");
+    let after = ron::to_string(&after).expect("save");
+    assert!(before.contains("slot:pre,"), "{before}");
+    assert!(after.contains("slot:post,"), "{after}");
+
+    let read: GateSettings = ron::from_str(&before).expect("load");
+    assert_eq!(read.slot, StagePlacement::BeforeEffects);
+    let read: GateSettings = ron::from_str(r#"(slot:before_effects)"#).expect("load");
+    assert_eq!(read.slot, StagePlacement::BeforeEffects);
+    let read: GateSettings = ron::from_str(r#"(slot:after_effects)"#).expect("load");
+    assert_eq!(read.slot, StagePlacement::AfterEffects);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn an_unallowed_slot_sanitizes_to_output() {
+    for slot in [StagePlacement::Input, StagePlacement::AfterEffects] {
+        let gate = GateSettings {
+            slot,
+            ..GateSettings::default()
+        }
+        .sanitized();
+        assert_eq!(gate.slot, StagePlacement::Output);
+    }
+    let stray: GateSettings = ron::from_str("(slot:input)").expect("load");
+    let saved = ron::to_string(&stray.sanitized()).expect("save");
+    assert!(saved.contains("slot:post,"), "{saved}");
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]

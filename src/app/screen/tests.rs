@@ -91,9 +91,9 @@ fn a_stage_sheet_selects_its_path_and_marks_its_stage() {
 
 #[test]
 fn previous_and_next_walk_the_chain_in_signal_order() {
-    use rigwerk_audio::GateSlot;
+    use rigwerk_audio::StagePlacement;
     let mut app = with_effects(&["A", "B"]);
-    app.path_mut().mix.gate.slot = GateSlot::Pre;
+    app.path_mut().mix.gate.slot = StagePlacement::BeforeEffects;
     app.open_sheet(Sheet::Double { path: 0 });
     assert_eq!(app.sheet_neighbour(false), None, "the double is first");
     let mut seen = vec![app.chrome.sheet.unwrap()];
@@ -105,6 +105,7 @@ fn previous_and_next_walk_the_chain_in_signal_order() {
         [
             Sheet::Double { path: 0 },
             Sheet::Pitch { path: 0 },
+            Sheet::Compressor { path: 0 },
             Sheet::Eq {
                 path: 0,
                 post: false
@@ -120,7 +121,7 @@ fn previous_and_next_walk_the_chain_in_signal_order() {
             },
         ]
     );
-    app.path_mut().mix.gate.slot = GateSlot::Post;
+    app.path_mut().mix.gate.slot = StagePlacement::Output;
     assert!(app.step_sheet(false));
     assert_eq!(app.chrome.sheet, Some(Sheet::Gate { path: 0 }));
     app.open_sheet(Sheet::Path { path: 0 });
@@ -135,19 +136,13 @@ fn a_return_has_no_double_or_pitch_stage() {
     app.open_sheet(Sheet::Pitch { path: 0 });
     assert_eq!(app.chain_selected, ChainSelection::Pitch);
     assert!(app.step_sheet(true));
-    assert_eq!(
-        app.chrome.sheet,
-        Some(Sheet::Eq {
-            path: 0,
-            post: false
-        })
-    );
+    assert_eq!(app.chrome.sheet, Some(Sheet::Compressor { path: 0 }));
     assert_eq!(app.sheet_neighbour(false), Some(Sheet::Pitch { path: 0 }));
     app.path_mut().mix.feed = PathFeed::Sends;
     assert_eq!(
         app.sheet_neighbour(false),
         None,
-        "a return starts at Pre EQ"
+        "a return starts at the compressor"
     );
     app.open_sheet(Sheet::Pitch { path: 0 });
     app.tidy_sheet();
@@ -180,6 +175,20 @@ fn a_sheet_closes_when_what_it_edits_is_gone() {
 }
 
 #[test]
+fn a_hidden_stage_sheet_closes() {
+    use crate::app::chain::ChainStage;
+    let mut app = crate::app::blank_app();
+    app.open_sheet(Sheet::Gate { path: 0 });
+    app.path_mut().shown.gate = false;
+    app.tidy_sheet();
+    assert_eq!(app.chrome.sheet, None, "a hidden stage has no sheet");
+    app.set_path_presence(0, ChainStage::Gate, true);
+    app.open_sheet(Sheet::Gate { path: 0 });
+    app.tidy_sheet();
+    assert!(app.chrome.sheet.is_some(), "showing it opens again");
+}
+
+#[test]
 fn the_sheet_grows_into_the_console_and_stops_at_its_edges() {
     let mut app = crate::app::blank_app();
     assert_eq!(app.sheet_draw_height(1000.0), 400.0, "40 % until a drag");
@@ -207,6 +216,10 @@ fn sheet_keys_name_every_sheet() {
         })
     );
     assert_eq!(Sheet::from_key("Gate", 1), Some(Sheet::Gate { path: 1 }));
+    assert_eq!(
+        Sheet::from_key("comp", 1),
+        Some(Sheet::Compressor { path: 1 })
+    );
     assert_eq!(Sheet::from_key("pitch", 1), Some(Sheet::Pitch { path: 1 }));
     assert_eq!(
         Sheet::from_key("double", 1),

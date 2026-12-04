@@ -1,6 +1,7 @@
 use egui::{pos2, Pos2, Rect, Vec2};
 
 use super::{Band, Board, Input, PathInput, PedalKind, Port, Side, Tier};
+use rigwerk_audio::StagePlacement;
 
 fn long_chain() -> Vec<crate::app::chain::ChainStage> {
     use crate::app::chain::ChainStage;
@@ -49,6 +50,8 @@ fn path(
 ) -> PathInput {
     PathInput {
         stages,
+        gate: StagePlacement::BeforeEffects,
+        compressor: StagePlacement::Input,
         width,
         collapsed,
         feeds,
@@ -933,19 +936,121 @@ fn a_short_vertical_run_takes_the_next_lane() {
 #[test]
 fn double_stays_on_the_upper_tier_ahead_of_pitch() {
     use crate::app::chain::ChainStage;
-    let groups = super::split_stages(&[
-        ChainStage::Double,
-        ChainStage::Pitch,
-        ChainStage::PreEq,
-        ChainStage::Nam(0),
-        ChainStage::Cab,
-    ]);
+    let groups = super::split_stages(
+        &[
+            ChainStage::Double,
+            ChainStage::Pitch,
+            ChainStage::PreEq,
+            ChainStage::Nam(0),
+            ChainStage::Cab,
+        ],
+        StagePlacement::Output,
+        StagePlacement::Input,
+    );
     assert_eq!(
         groups.front,
         vec![ChainStage::Double, ChainStage::Pitch, ChainStage::PreEq]
     );
     assert_eq!(groups.middle, vec![ChainStage::Nam(0)]);
     assert_eq!(groups.back, vec![ChainStage::Cab]);
+}
+
+#[test]
+fn the_compressor_pedal_sits_on_the_tier_its_placement_names() {
+    use crate::app::chain::ChainStage;
+    let input = super::split_stages(
+        &[
+            ChainStage::Double,
+            ChainStage::Pitch,
+            ChainStage::Comp,
+            ChainStage::PreEq,
+            ChainStage::Nam(0),
+            ChainStage::Cab,
+            ChainStage::Gate,
+        ],
+        StagePlacement::Output,
+        StagePlacement::Input,
+    );
+    assert_eq!(
+        input.front,
+        vec![
+            ChainStage::Double,
+            ChainStage::Pitch,
+            ChainStage::Comp,
+            ChainStage::PreEq
+        ]
+    );
+    assert_eq!(input.middle, vec![ChainStage::Nam(0)]);
+    assert_eq!(input.back, vec![ChainStage::Cab, ChainStage::Gate]);
+
+    let after = super::split_stages(
+        &[
+            ChainStage::Double,
+            ChainStage::Pitch,
+            ChainStage::PreEq,
+            ChainStage::Nam(0),
+            ChainStage::Effect(0),
+            ChainStage::Comp,
+            ChainStage::Cab,
+            ChainStage::Gate,
+        ],
+        StagePlacement::Output,
+        StagePlacement::AfterEffects,
+    );
+    assert_eq!(
+        after.front,
+        vec![ChainStage::Double, ChainStage::Pitch, ChainStage::PreEq]
+    );
+    assert_eq!(
+        after.middle,
+        vec![ChainStage::Nam(0), ChainStage::Effect(0), ChainStage::Comp]
+    );
+    assert_eq!(after.back, vec![ChainStage::Cab, ChainStage::Gate]);
+
+    let output = super::split_stages(
+        &[
+            ChainStage::Double,
+            ChainStage::Pitch,
+            ChainStage::PreEq,
+            ChainStage::Nam(0),
+            ChainStage::Cab,
+            ChainStage::Comp,
+            ChainStage::Gate,
+        ],
+        StagePlacement::Output,
+        StagePlacement::Output,
+    );
+    assert_eq!(
+        output.back,
+        vec![ChainStage::Cab, ChainStage::Comp, ChainStage::Gate],
+        "the compressor stays ahead of the gate"
+    );
+}
+
+#[test]
+fn a_hidden_neighbour_does_not_move_a_pedal_tier() {
+    use crate::app::chain::ChainStage;
+    // *Hide disabled* leaves the pre EQ and the cab out of the list.
+    let stages = [
+        ChainStage::Pitch,
+        ChainStage::Gate,
+        ChainStage::Nam(0),
+        ChainStage::Comp,
+    ];
+    let after = super::split_stages(
+        &stages,
+        StagePlacement::BeforeEffects,
+        StagePlacement::AfterEffects,
+    );
+    assert_eq!(after.front, vec![ChainStage::Pitch, ChainStage::Gate]);
+    assert_eq!(after.middle, vec![ChainStage::Nam(0), ChainStage::Comp]);
+
+    let output = super::split_stages(
+        &stages,
+        StagePlacement::BeforeEffects,
+        StagePlacement::Output,
+    );
+    assert_eq!(output.back, vec![ChainStage::Comp]);
 }
 
 fn one_row(width: f32, collapsed: bool) -> (Input, Board) {
@@ -977,7 +1082,7 @@ fn kinds_of(row: &super::PathRow, band: Band) -> Vec<PedalKind> {
 fn expected_kinds(
     stages: &[crate::app::chain::ChainStage],
 ) -> (Vec<PedalKind>, Vec<PedalKind>, Vec<PedalKind>) {
-    let split = super::split_stages(stages);
+    let split = super::split_stages(stages, StagePlacement::BeforeEffects, StagePlacement::Input);
     let wrap = |stages: &[crate::app::chain::ChainStage]| -> Vec<PedalKind> {
         stages.iter().copied().map(PedalKind::Stage).collect()
     };
@@ -1237,7 +1342,7 @@ fn the_last_pedals_lead_is_clipped_to_the_well() {
 #[test]
 fn a_wells_inlet_lead_is_clipped_to_the_well() {
     use crate::app::chain::ChainStage;
-    let (_, board) = fixture(vec![path(
+    let mut row = path(
         vec![
             ChainStage::Nam(0),
             ChainStage::Effect(0),
@@ -1250,7 +1355,10 @@ fn a_wells_inlet_lead_is_clipped_to_the_well() {
         [true, false],
         vec![],
         false,
-    )]);
+    );
+    // The fixture's gate is the post one; the helper defaults to the pre one.
+    row.gate = StagePlacement::Output;
+    let (_, board) = fixture(vec![row]);
     let row = &board.rows[0];
     assert_eq!(row.tier, Tier::Two);
     assert!(row.back_in_well(), "the back folds into the well");
