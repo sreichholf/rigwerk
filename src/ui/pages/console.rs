@@ -505,25 +505,36 @@ fn add_column(
         Sense::hover()
     };
     let mut response = ui.allocate_rect(rect, sense);
+    let enabled = blocked.is_none();
+    if enabled && response.hovered() {
+        ui.painter()
+            .rect_filled(rect.shrink(1.0), CornerRadius::same(4), colours.line);
+    }
     crate::ui::widgets::dashed_rect(ui.painter(), rect.shrink(1.0), colours.line2);
-    let ink = if blocked.is_none() {
-        colours.text2
-    } else {
-        colours.text3
+    let ink = match (enabled, response.hovered()) {
+        (false, _) => colours.text3,
+        (true, false) => colours.text2,
+        (true, true) => colours.text,
     };
+    let plus_font = font(Face::Sans, TypeRole::Title);
+    let name_font = font(Face::Sans, TypeRole::Secondary);
     if horizontal {
+        // Stacked like the board's *Add effect*: a narrow output column
+        // still fits the whole label.
+        let name =
+            crate::ui::widgets::fit_text(ui, name, &name_font, (rect.width() - 8.0).max(8.0));
         ui.painter().text(
-            egui::pos2(rect.left() + 14.0, rect.center().y),
+            egui::pos2(rect.center().x, rect.center().y - 11.0),
             egui::Align2::CENTER_CENTER,
             "+",
-            font(Face::Sans, TypeRole::Title),
+            plus_font,
             ink,
         );
         ui.painter().text(
-            egui::pos2(rect.left() + 32.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
+            egui::pos2(rect.center().x, rect.center().y + 11.0),
+            egui::Align2::CENTER_CENTER,
             name,
-            font(Face::Sans, TypeRole::Secondary),
+            name_font,
             ink,
         );
     } else {
@@ -531,7 +542,7 @@ fn add_column(
             egui::pos2(rect.center().x, rect.top() + 24.0),
             egui::Align2::CENTER_CENTER,
             "+",
-            font(Face::Sans, TypeRole::Title),
+            plus_font,
             ink,
         );
     }
@@ -554,17 +565,15 @@ pub(crate) fn menu_entry(ui: &mut egui::Ui, label: &str) -> bool {
     menu_item(ui, label).clicked()
 }
 
-/// [`menu_entry`] with its response, for a hover text.
+/// [`menu_entry`] with its response, for a hover text.  Left to the menu
+/// style, so it lights up on hover like a submenu.
 fn menu_item(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let colours = palette(ui.ctx());
-    ui.add(
-        egui::Button::new(
-            RichText::new(label)
-                .font(font(Face::Sans, TypeRole::Body))
-                .color(colours.text),
-        )
-        .frame(false),
-    )
+    ui.add(egui::Button::new(
+        RichText::new(label)
+            .font(font(Face::Sans, TypeRole::Body))
+            .color(colours.text),
+    ))
 }
 
 fn strip_parts(

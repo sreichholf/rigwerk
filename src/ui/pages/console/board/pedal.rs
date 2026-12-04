@@ -200,7 +200,7 @@ pub(super) fn paint_pedal(
         painter.rect_stroke(
             rect,
             radius,
-            Stroke::new(1.5, colours.accent),
+            Stroke::new(1.5, path),
             egui::StrokeKind::Inside,
         );
     }
@@ -429,6 +429,7 @@ fn footswitch(
         return None;
     }
     let response = ui.interact(hit, id.with("foot"), Sense::click());
+    let path = colours.path[snap.colour as usize % colours.path.len()];
     let sink = if response.is_pointer_button_down_on() {
         1.5
     } else {
@@ -453,12 +454,12 @@ fn footswitch(
         painter.circle_stroke(
             centre,
             FOOT_R + 2.5,
-            Stroke::new(2.0, with_alpha(colours.accent, (150.0 * glow) as u8)),
+            Stroke::new(2.0, with_alpha(path, (150.0 * glow) as u8)),
         );
         painter.circle_stroke(
             centre,
             FOOT_R + 5.0,
-            Stroke::new(1.0, with_alpha(colours.accent, (70.0 * glow) as u8)),
+            Stroke::new(1.0, with_alpha(path, (70.0 * glow) as u8)),
         );
     }
     // The gradient runs to the ring's outer edge; the ring covers its flat
@@ -614,13 +615,29 @@ pub(super) fn paint_add(
     clip: Rect,
     id: egui::Id,
 ) -> bool {
+    let hit = rect.intersect(clip);
+    if !hit.is_positive() {
+        return false;
+    }
+    let response = ui.interact(
+        hit,
+        id,
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
     let colours = palette(ui.ctx());
     let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
+    if enabled && response.hovered() {
+        painter.rect_filled(rect.shrink(2.0), CornerRadius::same(4), colours.line);
+    }
     dashed_rect(&painter, rect.shrink(2.0), colours.line2);
-    let ink = if enabled {
-        colours.text2
-    } else {
-        colours.text3
+    let ink = match (enabled, response.hovered()) {
+        (false, _) => colours.text3,
+        (true, false) => colours.text2,
+        (true, true) => colours.text,
     };
     painter.text(
         pos2(rect.center().x, rect.center().y - 12.0),
@@ -635,19 +652,6 @@ pub(super) fn paint_add(
         "Add effect",
         font(Face::Sans, TypeRole::Secondary),
         ink,
-    );
-    let hit = rect.intersect(clip);
-    if !hit.is_positive() {
-        return false;
-    }
-    let response = ui.interact(
-        hit,
-        id,
-        if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
     );
     row_info(
         &response,
