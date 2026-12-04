@@ -5,20 +5,23 @@
 
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-use super::output_map::FRAME_LANES;
+use super::output_map::{FRAME_LANES, INPUT_LANES};
+
+/// A device frame's lanes and the input frame it came from.
+pub const RING_LANES: usize = FRAME_LANES + INPUT_LANES;
 
 /// One [`FrameRing`] frame.  Only the ring's own lane count is live.
-pub type LaneFrame = [f32; FRAME_LANES];
+pub type LaneFrame = [f32; RING_LANES];
 
 /// SPSC: the producer alone writes slots at `head`, the consumer alone
 /// writes `tail`.  Samples are `f32` bits.  Storage is allocated once,
-/// `sample_rate * 2` frames (at least 4096) of [`FRAME_LANES`], so two
+/// `sample_rate * 2` frames (at least 4096) of [`RING_LANES`], so two
 /// seconds cover an Auto bridge buffer and the purge line above it at
 /// eight channels and 192 kHz.
 ///
 /// [`Self::set_lanes`] runs only while no callback touches the ring.  A
 /// push or pop reads the count once, and every frame has room for
-/// [`FRAME_LANES`], so a racing change can scramble samples but cannot
+/// [`RING_LANES`], so a racing change can scramble samples but cannot
 /// index past the storage.
 pub struct FrameRing {
     slots: Vec<AtomicU32>,
@@ -32,7 +35,7 @@ impl FrameRing {
     pub fn new(sample_rate: u32) -> Self {
         let capacity_frames = (sample_rate as usize * 2).max(4096);
         Self {
-            slots: (0..capacity_frames * FRAME_LANES)
+            slots: (0..capacity_frames * RING_LANES)
                 .map(|_| AtomicU32::new(0))
                 .collect(),
             capacity_frames,
@@ -45,7 +48,7 @@ impl FrameRing {
     /// Only while no callback is touching the ring.
     pub fn set_lanes(&self, lanes: usize) {
         self.lanes
-            .store(lanes.clamp(1, FRAME_LANES), Ordering::Relaxed);
+            .store(lanes.clamp(1, RING_LANES), Ordering::Relaxed);
         self.reset();
     }
 

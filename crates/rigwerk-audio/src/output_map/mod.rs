@@ -24,7 +24,7 @@ pub mod weights;
 pub use align::AlignmentReport;
 pub use align::MAX_ALIGN_DELAY;
 pub use mapper::{
-    frame_lanes, DeviceControls, DeviceFrame, DeviceMapper, PathLines, PathTiming,
+    frame_lanes, DeviceControls, DeviceFrame, DeviceMapper, PathLines, PathTiming, INPUT_LANES,
     SLOTS as FRAME_LANES,
 };
 pub use types::low_bits;

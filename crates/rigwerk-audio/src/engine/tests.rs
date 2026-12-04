@@ -143,21 +143,21 @@ pub fn a_missing_metadata_tool_is_kept_when_the_quantum_is_restored() {
 pub fn arm_recording_refuses_a_clock_with_no_opened_endpoint() {
     let engine = AudioEngine::new(48_000);
     let path = recording_file("clock-closed");
-    assert!(!engine.arm_recording(path.clone(), RecordSource::Clock));
+    assert!(!engine.arm_recording(path.clone(), RecordSource::Clock, None));
     engine
         .shared
         .set_output(48_000, 64, crate::OutputMode::Standard, "test");
     assert!(
-        !engine.arm_recording(path.clone(), RecordSource::Clock),
+        !engine.arm_recording(path.clone(), RecordSource::Clock, None),
         "a rate without a channel count is not an endpoint"
     );
     engine.shared.clock_output.set_channels(2);
     engine.shared.output_rate.store(0, Ordering::Relaxed);
-    assert!(!engine.arm_recording(path.clone(), RecordSource::Clock));
+    assert!(!engine.arm_recording(path.clone(), RecordSource::Clock, None));
     engine
         .shared
         .set_output(48_000, 64, crate::OutputMode::Standard, "test");
-    assert!(engine.arm_recording(path.clone(), RecordSource::Clock));
+    assert!(engine.arm_recording(path.clone(), RecordSource::Clock, None));
     wait_until_recording(&engine);
     assert_eq!(engine.recording_status().rate, 48_000);
     assert_eq!(engine.recording_status().channels, 2);
@@ -175,13 +175,13 @@ pub fn arm_recording_uses_the_extra_outputs_opened_rate() {
         .set_output(44_100, 64, crate::OutputMode::Standard, "test");
     engine.shared.extra_outputs[0].set_channels(2);
     assert!(
-        !engine.arm_recording(path.clone(), RecordSource::ExtraOutput(0)),
+        !engine.arm_recording(path.clone(), RecordSource::ExtraOutput(0), None),
         "a generic extra output with no opened rate does not borrow the clock rate"
     );
-    assert!(!engine.arm_recording(path.clone(), RecordSource::ExtraOutput(99)));
+    assert!(!engine.arm_recording(path.clone(), RecordSource::ExtraOutput(99), None));
 
     engine.shared.extra_output_bus(0).set_playback_rate(48_000);
-    assert!(engine.arm_recording(path.clone(), RecordSource::ExtraOutput(0)));
+    assert!(engine.arm_recording(path.clone(), RecordSource::ExtraOutput(0), None));
     wait_until_recording(&engine);
     assert_eq!(engine.recording_status().rate, 48_000);
     assert_eq!(engine.recording_status().channels, 2);
@@ -192,14 +192,14 @@ pub fn arm_recording_uses_the_extra_outputs_opened_rate() {
     // resampler.  That is the one fallback to the clock rate.
     engine.shared.extra_output_bus(0).set_playback_rate(0);
     engine.shared.direct.store(true, Ordering::Relaxed);
-    assert!(engine.arm_recording(path.clone(), RecordSource::ExtraOutput(0)));
+    assert!(engine.arm_recording(path.clone(), RecordSource::ExtraOutput(0), None));
     wait_until_recording(&engine);
     assert_eq!(engine.recording_status().rate, 44_100);
     engine.disarm_recording();
     wait_until_idle(&engine);
 
     engine.shared.extra_outputs[0].set_channels(0);
-    assert!(!engine.arm_recording(path.clone(), RecordSource::ExtraOutput(0)));
+    assert!(!engine.arm_recording(path.clone(), RecordSource::ExtraOutput(0), None));
     let _ = std::fs::remove_file(path);
 }
 
@@ -211,7 +211,7 @@ pub fn arm_recording_stop_lets_the_writer_finish() {
         .set_output(48_000, 64, crate::OutputMode::Standard, "test");
     engine.shared.clock_output.set_channels(2);
     let path = recording_file("stop");
-    assert!(engine.arm_recording(path.clone(), RecordSource::Clock));
+    assert!(engine.arm_recording(path.clone(), RecordSource::Clock, None));
     wait_until_recording(&engine);
     engine.stop();
     wait_until_idle(&engine);

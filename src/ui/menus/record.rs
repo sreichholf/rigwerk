@@ -1,7 +1,7 @@
 use eframe::egui;
 use egui::{CornerRadius, RichText, Stroke};
 
-use crate::app::record::{lost_samples_label, record_source};
+use crate::app::record::{dry_input_label, lost_samples_label, record_source};
 use crate::app::RigWerkApp;
 use crate::ui::theme::{font, palette, tune_button_visuals, tune_ghost_visuals, Face, TypeRole};
 use rigwerk_audio::{EngineState, RecordPhase, RecordSource};
@@ -107,15 +107,42 @@ impl RigWerkApp {
         {
             self.set_record_click(with_click);
         }
-        if let Some(path) = &status.path {
+        let mut dry = self.record_dry;
+        if ui
+            .checkbox(&mut dry, "Also record the dry input")
+            .on_hover_text(
+                "Writes the input before any path beside the take.  Applies from the next take.",
+            )
+            .changed()
+        {
+            self.set_record_dry(dry);
+        }
+        if self.record_dry {
             ui.label(
-                RichText::new(path)
-                    .font(font(Face::Mono, TypeRole::Secondary))
+                RichText::new(dry_input_label(self.dry_input()))
+                    .font(font(Face::Sans, TypeRole::Secondary))
                     .color(colours.text2),
+            );
+        }
+        let paths = [
+            (status.path.as_ref(), "Copy path"),
+            (status.dry_path.as_ref(), "Copy dry path"),
+        ];
+        for (path, copy) in paths {
+            let Some(path) = path else {
+                continue;
+            };
+            ui.add(
+                egui::Label::new(
+                    RichText::new(path)
+                        .font(font(Face::Mono, TypeRole::Secondary))
+                        .color(colours.text2),
+                )
+                .selectable(true),
             );
             if ui
                 .button(
-                    RichText::new("Copy path")
+                    RichText::new(copy)
                         .font(font(Face::Sans, TypeRole::Control))
                         .color(colours.text),
                 )

@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 
 use super::super::output::write_frame;
-use super::super::output_map::OutputDeviceSettings;
+use super::super::output_map::{OutputDeviceSettings, INPUT_LANES};
 use super::super::rt_guard::RtGuard;
 use super::super::shared::{ExtraOutputLink, ExtraOutputPlan, Shared};
 use super::super::types::BufferMode;
@@ -167,7 +167,7 @@ pub fn an_extra_output_dropout_bump_allocates_and_frees_nothing() {
 pub fn every_lane_of_a_multichannel_extra_output_plays() {
     let shared = one_extra_output(6, 100.0);
     let bus = shared.extra_output_bus(0);
-    assert_eq!(bus.ring.lanes(), 6);
+    assert_eq!(bus.ring.lanes(), 6 + INPUT_LANES);
     let frame = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6];
     for _ in 0..5_000 {
         bus.push_lanes(&frame);
@@ -396,7 +396,10 @@ pub fn played_and_recorded(
 pub fn a_narrow_extra_output_carries_the_click_free_lanes_through_its_ring() {
     for channels in [1, 2, 3, 4] {
         let (shared, out) = played_and_recorded(channels, 48_000, 2_000);
-        assert_eq!(shared.extra_output_bus(0).ring.lanes(), channels * 2);
+        assert_eq!(
+            shared.extra_output_bus(0).ring.lanes(),
+            channels * 2 + INPUT_LANES
+        );
         // Through the resampler (44.1 → 48 kHz) and the dropout fade, the
         // click-free half keeps its own value under the same gain.
         let mut faded = false;
@@ -422,7 +425,7 @@ pub fn a_wide_extra_output_records_the_played_lanes() {
         let (shared, out) = played_and_recorded(channels, 44_100, 2_000);
         assert_eq!(
             shared.extra_output_bus(0).ring.lanes(),
-            super::super::output_map::frame_lanes(channels)
+            super::super::output_map::frame_lanes(channels) + INPUT_LANES
         );
         let played = out
             .iter()
@@ -438,25 +441,94 @@ pub fn a_wide_extra_output_records_the_played_lanes() {
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn the_ring_doubles_its_lanes_up_to_four_channels() {
-    use super::super::output_map::FRAME_LANES;
+    use super::super::ring::RING_LANES;
     use super::bus::{carries_record, ring_lanes};
+    // Every count adds the two input lanes.
     let expected = [
-        (1, true, 2),
-        (2, true, 4),
-        (3, true, 6),
-        (4, true, 8),
-        (5, false, 5),
-        (8, false, 8),
+        (1, true, 4),
+        (2, true, 6),
+        (3, true, 8),
+        (4, true, 10),
+        (5, false, 7),
+        (8, false, 10),
         // Past eight channels the shared slot is the ninth lane.
-        (9, false, 9),
-        (10, false, 9),
-        (32, false, 9),
+        (9, false, 11),
+        (10, false, 11),
+        (32, false, 11),
     ];
     for (channels, carries, lanes) in expected {
         assert_eq!(carries_record(channels), carries, "{channels} ch");
         assert_eq!(ring_lanes(channels), lanes, "{channels} ch");
-        assert!(ring_lanes(channels) <= FRAME_LANES);
+        assert!(ring_lanes(channels) <= RING_LANES);
     }
+}
+
+/// The input frame rides the extra output's ring beside the device frame,
+/// so a dry take of that output starts and ends on the take's frames.
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_dry_take_lines_up_with_an_extra_output_take() {
+    use super::super::eq::{EqSettings, EqSlot};
+    use super::super::mixer::tests::{
+        pulse_input, pulses, read_f32_wav, recording_file, wait_until_idle, wait_until_recording,
+    };
+    use super::super::mixer::OutputMixer;
+    use super::super::record::{push_device_frame, DryInput, DryTake, RecordSource};
+
+    let shared = one_extra_output(4, 10.0);
+    shared.set_source_rate(48_000);
+    shared.set_bridge_buffer(BufferMode::Fixed, 100.0);
+    shared.set_mix(false, false, [true, true], [true, true], false);
+    let bypassed = EqSettings {
+        enabled: false,
+        ..EqSettings::default()
+    };
+    shared.set_eq(EqSlot::Pre, bypassed);
+    shared.set_eq(EqSlot::Post, bypassed);
+    let _pushed = pulse_input(&shared, 9_000);
+    let frames = 64;
+    let mut clock = OutputMixer::new(48_000, 2);
+    clock.publish_device_channels(&shared);
+    clock.prepare(frames);
+    let mut extra = ExtraOutputMixer::new(0, 48_000, 4);
+    extra.publish_channels(&shared);
+    let block = |clock: &mut OutputMixer, extra: &mut ExtraOutputMixer| {
+        clock.render(&shared, frames, |_, _| {});
+        extra.render(&shared, frames, |_, mapped| {
+            push_device_frame(&shared.recorder, RecordSource::ExtraOutput(0), mapped, 4);
+        });
+    };
+    for _ in 0..20 {
+        block(&mut clock, &mut extra);
+    }
+    let path = recording_file("dry-extra");
+    let dry_path = recording_file("dry-extra dry");
+    let dry = DryTake {
+        path: dry_path.clone(),
+        input: DryInput::In1,
+    };
+    assert!(shared.recorder.arm(
+        path.clone(),
+        48_000,
+        4,
+        RecordSource::ExtraOutput(0),
+        Some(dry)
+    ));
+    wait_until_recording(&shared.recorder);
+    for _ in 0..50 {
+        block(&mut clock, &mut extra);
+    }
+    shared.recorder.disarm();
+    let _status = wait_until_idle(&shared.recorder);
+
+    let take = read_f32_wav(&path);
+    let dry = read_f32_wav(&dry_path);
+    assert_eq!(take.len() / 4, dry.len(), "the same number of frames");
+    let dry_frames: Vec<usize> = pulses(&dry, 1, 0).iter().map(|p| p.0).collect();
+    let take_frames: Vec<usize> = pulses(&take, 4, 0).iter().map(|p| p.0).collect();
+    assert!(dry_frames.len() >= 40, "{} pulses", dry_frames.len());
+    assert_eq!(take_frames, dry_frames);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&dry_path);
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]

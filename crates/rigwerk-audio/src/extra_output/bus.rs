@@ -1,6 +1,7 @@
 //! Up to 4 channels the ring also carries click-free lanes for the take.
 //! Wider devices do not fit both in [`FRAME_LANES`], so the take keeps
-//! the click.  The ring is allocated with the bus (two seconds); the
+//! the click.  The last [`INPUT_LANES`] carry the input frame, so a dry
+//! take of this output passes the same resampler and fades.  The ring is allocated with the bus (two seconds); the
 //! bridge-buffer ceiling is half of that.
 //!
 //! The layout generation is read at the start of a clock block.  A reopen
@@ -9,15 +10,20 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
-use super::super::output_map::{frame_lanes, DeviceFrame, FRAME_LANES};
-use super::super::ring::{FrameRing, LaneFrame};
+use super::super::output_map::{frame_lanes, DeviceFrame, FRAME_LANES, INPUT_LANES};
+use super::super::ring::{FrameRing, LaneFrame, RING_LANES};
 use super::super::types::BufferMode;
 
 pub fn carries_record(channels: usize) -> bool {
     frame_lanes(channels) * 2 <= FRAME_LANES
 }
 
+/// The device lanes, then the input frame.
 pub fn ring_lanes(channels: usize) -> usize {
+    device_lanes(channels) + INPUT_LANES
+}
+
+fn device_lanes(channels: usize) -> usize {
     let lanes = frame_lanes(channels);
     if carries_record(channels) {
         lanes * 2
@@ -116,14 +122,15 @@ impl ExtraOutputBus {
     pub fn push_frame(&self, frame: &DeviceFrame) {
         let wet = frame.lanes();
         let count = wet.len();
+        let mut lanes = [0.0f32; RING_LANES];
+        lanes[..count].copy_from_slice(wet);
+        let mut end = count;
         if count * 2 <= FRAME_LANES && carries_record(self.device_channels()) {
-            let mut both = [0.0f32; FRAME_LANES];
-            both[..count].copy_from_slice(wet);
-            both[count..count * 2].copy_from_slice(frame.record_lanes());
-            self.push_lanes(&both[..count * 2]);
-        } else {
-            self.push_lanes(wet);
+            lanes[count..count * 2].copy_from_slice(frame.record_lanes());
+            end = count * 2;
         }
+        lanes[end..end + INPUT_LANES].copy_from_slice(&frame.input());
+        self.push_lanes(&lanes[..end + INPUT_LANES]);
     }
 
     pub fn push_lanes(&self, lanes: &[f32]) {

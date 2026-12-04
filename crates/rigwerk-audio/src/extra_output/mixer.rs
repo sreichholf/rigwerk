@@ -11,9 +11,9 @@ use std::time::Instant;
 
 use super::super::denormal::DenormalGuard;
 use super::super::mixer::ramp::{fade_down, fade_up, DROPOUT_FADE_SECONDS};
-use super::super::output_map::{frame_lanes, DeviceFrame};
+use super::super::output_map::{frame_lanes, DeviceFrame, INPUT_LANES};
 use super::super::resampler::FrameResampler;
-use super::super::ring::LaneFrame;
+use super::super::ring::{LaneFrame, RING_LANES};
 use super::super::rt_guard::RtGuard;
 use super::super::shared::Shared;
 use super::bus::{carries_record, ring_lanes};
@@ -24,7 +24,7 @@ use super::super::mixer::drift::{
     DRIFT_FILTER_SECONDS, DRIFT_KI, DRIFT_KP, DRIFT_LIMIT_RATIO, DRIFT_STEP_SECONDS,
 };
 
-const SILENCE: LaneFrame = [0.0; super::super::output_map::FRAME_LANES];
+const SILENCE: LaneFrame = [0.0; RING_LANES];
 
 fn take_extra_output_frame(
     shared: &Shared,
@@ -315,12 +315,14 @@ impl ExtraOutputMixer {
             for value in &mut out[..lanes] {
                 *value *= gain;
             }
+            let (device, input) = out[..lanes].split_at(lanes - INPUT_LANES);
             let mapped = if self.split {
-                let (wet, record) = out[..lanes].split_at(frame_lanes(self.channels));
+                let (wet, record) = device.split_at(frame_lanes(self.channels));
                 DeviceFrame::from_both_lanes(wet, record, self.channels)
             } else {
-                DeviceFrame::from_lanes(&out[..lanes], self.channels)
+                DeviceFrame::from_lanes(device, self.channels)
             };
+            let mapped = mapped.with_input([input[0], input[1]]);
             write(index, &mapped);
         }
 

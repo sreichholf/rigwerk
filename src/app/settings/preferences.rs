@@ -137,6 +137,8 @@ pub(crate) struct Preferences {
     pub(crate) cab_folder: String,
     #[serde(default)]
     pub(crate) record_click: bool,
+    #[serde(default)]
+    pub(crate) record_dry: bool,
     /// Not part of a session, and not saved.  A launch starts the
     /// click stopped.
     #[serde(skip)]
@@ -249,6 +251,7 @@ impl Default for Preferences {
             amp_folder: String::new(),
             cab_folder: String::new(),
             record_click: false,
+            record_dry: false,
             metronome_running: false,
             metronome_bpm: rigwerk_audio::METRONOME_BPM_DEFAULT,
             metronome_rhythm: rigwerk_audio::ClickRhythm::FourFour,

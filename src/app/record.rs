@@ -8,7 +8,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::app::settings::ExtraOutputPref;
 use crate::app::{LogTone, RigWerkApp};
-use rigwerk_audio::{is_vb_cable_render, EngineState, RecordPhase, RecordSource, RecordStatus};
+use rigwerk_audio::{
+    is_vb_cable_render, DryInput, DryTake, EngineState, RecordPhase, RecordSource, RecordStatus,
+};
 
 pub(crate) fn default_record_folder() -> String {
     folder_from_env(
@@ -60,12 +62,14 @@ pub(crate) fn sanitize_take_name(name: &str) -> String {
     }
 }
 
-/// This only stats.  It does not create the file or the folder.
+/// This only stats.  It does not create the file or the folder.  A name
+/// whose dry take is still on disk is skipped too, so neither file is
+/// overwritten.
 pub(crate) fn recording_path(folder: &Path, session_name: &str, stamp: &str) -> PathBuf {
     let stem = format!("{} {stamp}", sanitize_take_name(session_name));
     let mut path = folder.join(format!("{stem}.wav"));
     let mut suffix = 2u32;
-    while path.exists() {
+    while path.exists() || dry_take_path(&path).exists() {
         path = folder.join(format!("{stem}-{suffix}.wav"));
         if suffix == u32::MAX {
             break;
@@ -73,6 +77,24 @@ pub(crate) fn recording_path(folder: &Path, session_name: &str, stamp: &str) -> 
         suffix += 1;
     }
     path
+}
+
+/// `<take name> dry.wav`, beside the take.
+pub(crate) fn dry_take_path(take: &Path) -> PathBuf {
+    let stem = take
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "take".to_owned());
+    take.with_file_name(format!("{stem} dry.wav"))
+}
+
+pub(crate) fn dry_input_label(input: Option<DryInput>) -> &'static str {
+    match input {
+        Some(DryInput::In1) => "Dry input: In 1 (mono)",
+        Some(DryInput::In2) => "Dry input: In 2 (mono)",
+        Some(DryInput::Both) => "Dry input: In 1 + In 2",
+        None => "Dry input: none (In 1 and In 2 are off)",
+    }
 }
 
 pub(crate) fn format_elapsed(frames: u64, rate: u32) -> String {
@@ -254,13 +276,24 @@ impl RigWerkApp {
         let folder = resolved_record_folder(&self.record_folder);
         let path = recording_path(Path::new(&folder), &self.session_name, &take_stamp());
         let source = record_source(&self.extra_outputs);
+        let dry = self.dry_take(&path);
         // A virtual output that has not opened (no cable, or switched off)
         // has no rate yet.  The main output is then what is actually playing.
-        let armed = self.engine.arm_recording(path.clone(), source)
+        let armed = self.engine.arm_recording(path.clone(), source, dry.clone())
             || (!matches!(source, RecordSource::Clock)
-                && self.engine.arm_recording(path.clone(), RecordSource::Clock));
+                && self
+                    .engine
+                    .arm_recording(path.clone(), RecordSource::Clock, dry.clone()));
         if armed {
-            self.push_log(format!("Recording to {}.", path.display()), LogTone::Green);
+            let message = match &dry {
+                Some(dry) => format!(
+                    "Recording to {} and {}.",
+                    path.display(),
+                    dry.path.display()
+                ),
+                None => format!("Recording to {}.", path.display()),
+            };
+            self.push_log(message, LogTone::Green);
         } else {
             let message = self
                 .engine
@@ -280,6 +313,27 @@ impl RigWerkApp {
     pub(crate) fn stop_recording(&mut self) {
         self.engine.disarm_recording();
         self.push_log("Recording stopped.", LogTone::Muted);
+    }
+
+    /// Applies from the next take.
+    pub(crate) fn set_record_dry(&mut self, dry: bool) {
+        self.record_dry = dry;
+    }
+
+    /// The input sides a dry take would write now.  The take latches them
+    /// when it is armed.
+    pub(crate) fn dry_input(&self) -> Option<DryInput> {
+        DryInput::from_enabled(self.input_channels[0], self.input_channels[1])
+    }
+
+    fn dry_take(&self, take: &Path) -> Option<DryTake> {
+        if !self.record_dry {
+            return None;
+        }
+        Some(DryTake {
+            path: dry_take_path(take),
+            input: self.dry_input()?,
+        })
     }
 }
 

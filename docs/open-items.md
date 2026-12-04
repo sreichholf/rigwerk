@@ -90,6 +90,12 @@ entries below still hold.
   measured on its first eight only.  NAM normalization uses the file's RMS
   figure, not LUFS, and only the last running capture of a Pre or Post
   group is normalized.
+- **Dry take.**  It is the input after the input gain and the In 1 / In 2
+  switches, at the take's rate.  A take of the Windows virtual output
+  records it at that output's rate, through its resampler, which can
+  differ from the clock output's.  The inputs it writes are fixed when the
+  take starts; one switched off mid-take writes silence.  Like the take's
+  own path, the Rec menu forgets it when the bridge restarts.
 - **Cabinet IR.**  A cabinet impulse response is truncated to 50 ms at
   rates up to 192 kHz, and to 9600 taps above that.  The first 128 taps
   are direct; the rest is partitioned FFT convolution.

@@ -1130,7 +1130,7 @@ pub fn the_ring_path_pushes_finished_frames_into_active_extra_output_rings() {
         "every finished clock frame should land in the extra output ring"
     );
     // Default maps on both: the extra output carries what the clock plays.
-    let mut frame = [0.0; crate::output_map::FRAME_LANES];
+    let mut frame = [0.0; crate::ring::RING_LANES];
     for expected in &clock {
         assert!(shared.extra_output_bus(0).pop_frame(&mut frame));
         assert_eq!([frame[0], frame[1]], *expected);
@@ -1188,7 +1188,7 @@ pub fn a_generic_extra_output_gets_its_own_sum_of_the_paths() {
     let clock = device_frames(&mut mixer, &shared, 2, 600);
     assert_eq!(clock[599], vec![0.5, -0.25]);
     assert_eq!(bus.ring_frames(), 600);
-    let mut frame = [0.0; crate::output_map::FRAME_LANES];
+    let mut frame = [0.0; crate::ring::RING_LANES];
     for _ in 0..600 {
         assert!(bus.pop_frame(&mut frame));
     }
@@ -1890,7 +1890,7 @@ pub fn recording_keeps_the_limited_device_frame() {
     assert!(
         shared
             .recorder
-            .arm(path.clone(), rate, channels, RecordSource::Clock),
+            .arm(path.clone(), rate, channels, RecordSource::Clock, None),
         "arming the clock endpoint"
     );
     wait_until_recording(&shared.recorder);
@@ -1925,6 +1925,143 @@ pub fn recording_keeps_the_limited_device_frame() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// Input frames, silent but for a pulse every 50th whose height counts
+/// up, so a pulse's position and height say which input frame it was.
+pub fn pulse_input(shared: &Shared, frames: usize) -> Vec<f32> {
+    let mut pushed = Vec::with_capacity(frames);
+    for index in 0..frames {
+        let sample = if index % 50 == 7 {
+            0.001 * (index / 50 + 1) as f32
+        } else {
+            0.0
+        };
+        shared.push_frame(sample, -sample);
+        pushed.push(sample);
+    }
+    pushed
+}
+
+/// `(frame, value)` of every non-zero sample on `channel`.
+pub fn pulses(samples: &[f32], channels: usize, channel: usize) -> Vec<(usize, f32)> {
+    samples
+        .chunks_exact(channels)
+        .enumerate()
+        .filter(|(_, frame)| frame[channel] != 0.0)
+        .map(|(index, frame)| (index, frame[channel]))
+        .collect()
+}
+
+/// Armed mid-stream, the take and the dry take hold the same frames: the
+/// same count, and every pulse on the same frame of both.
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_dry_take_lines_up_with_the_clock_take() {
+    use super::super::record::{DryInput, DryTake};
+
+    let (mut mixer, shared) = steady_mixer((0.0, 0.0));
+    shared.set_output(48_000, 64, crate::OutputMode::Standard, "test");
+    mixer.publish_device_channels(&shared);
+    // Drain the steady silence down to the bridge buffer.
+    let frames = 64;
+    mixer.prepare(frames);
+    let pushed = pulse_input(&shared, 4_000);
+    let render = |mixer: &mut OutputMixer| {
+        mixer.render(&shared, frames, |_, mapped| {
+            push_device_frame(&shared.recorder, RecordSource::Clock, mapped, 2);
+        });
+    };
+    for _ in 0..80 {
+        render(&mut mixer);
+    }
+    let path = recording_file("dry-clock");
+    let dry_path = recording_file("dry-clock dry");
+    let dry = DryTake {
+        path: dry_path.clone(),
+        input: DryInput::Both,
+    };
+    assert!(shared
+        .recorder
+        .arm(path.clone(), 48_000, 2, RecordSource::Clock, Some(dry)));
+    wait_until_recording(&shared.recorder);
+    for _ in 0..50 {
+        render(&mut mixer);
+    }
+    shared.recorder.disarm();
+    let status = wait_until_idle(&shared.recorder);
+    assert_eq!(status.dry_path, Some(dry_path.display().to_string()));
+
+    let take = read_f32_wav(&path);
+    let dry = read_f32_wav(&dry_path);
+    assert_eq!(take.len(), dry.len(), "the same number of frames");
+    let dry_pulses = pulses(&dry, 2, 0);
+    assert!(dry_pulses.len() >= 40, "{} pulses", dry_pulses.len());
+    // The dry take is the input the paths heard, frame for frame.
+    let heights: Vec<f32> = pushed.iter().copied().filter(|v| *v != 0.0).collect();
+    let first = heights
+        .iter()
+        .position(|height| *height == dry_pulses[0].1)
+        .expect("a pushed pulse");
+    for (pulse, height) in dry_pulses.iter().zip(&heights[first..]) {
+        assert_eq!(pulse.1, *height);
+    }
+    assert_eq!(
+        pulses(&dry, 2, 1),
+        dry_pulses
+            .iter()
+            .map(|(index, value)| (*index, -value))
+            .collect::<Vec<_>>()
+    );
+    // A dry path with no latency plays each pulse on the frame it came in.
+    let take_frames: Vec<usize> = pulses(&take, 2, 0).iter().map(|p| p.0).collect();
+    let dry_frames: Vec<usize> = dry_pulses.iter().map(|p| p.0).collect();
+    assert_eq!(take_frames, dry_frames);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&dry_path);
+}
+
+/// Direct mode hands the input over in the same cycle; a mono dry take of
+/// In 2 keeps only the right side.
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_direct_dry_take_of_in_2_is_mono() {
+    use super::super::record::{DryInput, DryTake};
+
+    let (mut mixer, shared) = steady_mixer((0.0, 0.0));
+    shared.direct.store(true, Ordering::Relaxed);
+    shared.set_output(48_000, 64, crate::OutputMode::Standard, "test");
+    mixer.publish_device_channels(&shared);
+    let path = recording_file("dry-direct");
+    let dry_path = recording_file("dry-direct dry");
+    let dry = DryTake {
+        path: dry_path.clone(),
+        input: DryInput::In2,
+    };
+    assert!(shared
+        .recorder
+        .arm(path.clone(), 48_000, 2, RecordSource::Clock, Some(dry)));
+    wait_until_recording(&shared.recorder);
+    let frames = 64;
+    mixer.prepare(frames);
+    let left: Vec<f32> = (0..frames).map(|index| index as f32 * 0.001).collect();
+    let right: Vec<f32> = left.iter().map(|value| -value).collect();
+    for _ in 0..4 {
+        mixer.render_direct_devices(&shared, &left, &right, |device, _, mapped| {
+            if device == 0 {
+                push_device_frame(&shared.recorder, RecordSource::Clock, mapped, 2);
+            }
+        });
+    }
+    shared.recorder.disarm();
+    let _status = wait_until_idle(&shared.recorder);
+    let take = read_f32_wav(&path);
+    let dry = read_f32_wav(&dry_path);
+    assert_eq!(take.len(), frames * 4 * 2);
+    assert_eq!(dry.len(), frames * 4);
+    for block in dry.chunks_exact(frames) {
+        assert_eq!(sample_bits(block), sample_bits(&right));
+    }
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&dry_path);
+}
+
 /// Clock pushes while an extra output endpoint is armed stay out of the file.
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn recording_a_extra_output_source_ignores_clock_frames() {
@@ -1934,7 +2071,7 @@ pub fn recording_a_extra_output_source_ignores_clock_frames() {
     let path = recording_file("extra output");
     assert!(shared
         .recorder
-        .arm(path.clone(), 48_000, 2, RecordSource::ExtraOutput(0),));
+        .arm(path.clone(), 48_000, 2, RecordSource::ExtraOutput(0), None));
     wait_until_recording(&shared.recorder);
 
     let clock = DeviceFrame::from_lanes(&[0.9, -0.9], 2);
@@ -2159,7 +2296,7 @@ pub fn the_extra_output_mask_ticks_there_and_not_on_the_clock() {
         }
         let clock = device_frames(&mut mixer, &shared, 2, 64);
         let mut popped = Vec::new();
-        let mut frame = [0.0; crate::output_map::FRAME_LANES];
+        let mut frame = [0.0; crate::ring::RING_LANES];
         while bus.pop_frame(&mut frame) {
             popped.push(frame[..4].to_vec());
         }
@@ -2493,7 +2630,7 @@ pub fn a_extra_output_that_resumes_feeding_does_not_play_stale_ticks() {
         bus.set_device_channels(2);
         bus.reset_playback();
         arm_click(&shared);
-        let mut frame = [0.0; crate::output_map::FRAME_LANES];
+        let mut frame = [0.0; crate::ring::RING_LANES];
         let mut block = |fed: bool| {
             shared
                 .extra_output_ring_active(0)
@@ -2618,7 +2755,7 @@ pub fn a_narrow_extra_output_ring_gets_the_tick_free_lanes_from_the_mixer() {
         shared
             .extra_output_ring_active(0)
             .store(true, Ordering::Relaxed);
-        let mut frame = [0.0; crate::output_map::FRAME_LANES];
+        let mut frame = [0.0; crate::ring::RING_LANES];
         let mut out = Vec::new();
         for _ in 0..8 {
             let _ = device_frames(&mut mixer, &shared, 2, 64);

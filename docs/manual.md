@@ -389,6 +389,15 @@ cause dropouts. The Rec menu shows the elapsed time, the lost samples and
 the path of the last take. The folder is set in Setup › Recordings and
 defaults to `Recordings` in your home folder.
 
+**Dry take.** Tick *Also record the dry input* in the Rec menu and each
+take gets a second file beside it, `<take name> dry.wav`: the input
+channels that are on (In 1, In 2 or both), as you played them, before any
+path, lined up sample for sample with the take. The menu names the
+channels it will write, and the last-take line lists both files.
+
+With In 1 and In 2 both off, the menu reads `Dry input: none (In 1 and
+In 2 are off)` and no dry file is written.
+
 ## Keys
 
 | Key | Does |

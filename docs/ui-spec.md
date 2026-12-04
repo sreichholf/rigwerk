@@ -113,6 +113,7 @@ reads.
 | **Session** | A saved setup: devices, paths, effects, outputs. | patch, preset |
 | **Layout** | A starting arrangement of paths and channel maps, applied to the current setup: *Single path*, *Dry L / Wet R*, *Blend clean*, *Dual amp*, *Per-output mixes*. | START FROM, card |
 | **Take** | One recording file.  It is named after the session. | (kept) |
+| **Dry take** *(new)* | The input as played, before any path, recorded with a take. | DI (for this) |
 | **Demo device** | A built-in stand-in device used without hardware. | preview |
 | **Issue** | Something that needs attention: an *error* (something is broken) or a *warning*. | (kept) |
 | **Driver panel** | An ASIO driver's own settings window. | Panel |
@@ -237,7 +238,16 @@ Left to right:
   The arrow opens: what is recorded (the clock output, or on Windows the
   virtual output when there is one; automatic, as today:
   `app::record::record_source`), *Record the metronome and test clicks*,
-  and the last take's path, selectable to copy.
+  *Also record the dry input* *(new)*, and the last take's path,
+  selectable to copy.
+  - *Also record the dry input* is a preference (`#[serde(default)]`).  It
+    writes the input channels that are on to `<take name> dry.wav` beside
+    the take: same first frame, same length, mono when one channel is on.
+    The line under it names them: `Dry input: In 1 (mono)`, `Dry input: In
+    1 + In 2`, or `Dry input: none (In 1 and In 2 are off)`, when no dry
+    file is written.  The writer thread in `audio::record` opens both
+    files.
+  - The last-take line lists both files, each selectable to copy.
 - **Metronome**: tempo, rhythm, and the beat number with the downbeat in the
   accent while it runs (today's BEAT).  A click starts or stops it; the arrow
   opens tempo (40–240 BPM), rhythm and level.

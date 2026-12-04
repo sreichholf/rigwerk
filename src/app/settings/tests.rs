@@ -1476,6 +1476,22 @@ fn record_the_click_defaults_off_and_round_trips() {
 }
 
 #[test]
+fn the_dry_take_defaults_off_and_round_trips() {
+    assert!(!Preferences::default().record_dry);
+    let old = load_preferences(Some(r#"(session_name:"Old")"#), BACKUP)
+        .preferences
+        .expect("readable");
+    assert!(!old.record_dry, "an old save without the field loads off");
+    let preferences = Preferences {
+        record_dry: true,
+        ..Preferences::default()
+    };
+    let loaded = load_preferences(Some(&stored(&preferences)), BACKUP);
+    assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
+    assert!(loaded.preferences.expect("readable").record_dry);
+}
+
+#[test]
 fn nothing_stored_is_quiet() {
     let loaded = load_preferences(None, BACKUP);
     assert!(loaded.preferences.is_none());
@@ -2585,6 +2601,7 @@ fn golden_preferences() -> Preferences {
         amp_folder: String::new(),
         cab_folder: String::new(),
         record_click: true,
+        record_dry: true,
         metronome_running: false,
         metronome_bpm: 96.0,
         metronome_rhythm: rigwerk_audio::ClickRhythm::SixEight,
