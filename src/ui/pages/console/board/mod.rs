@@ -8,7 +8,8 @@ mod pedal;
 
 use eframe::egui;
 use egui::{
-    pos2, Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, UiBuilder, Vec2,
+    pos2, Align, Align2, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, UiBuilder,
+    Vec2,
 };
 
 use crate::app::chain::{chain_stages, ChainStage};
@@ -18,7 +19,8 @@ use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{control_face, font, palette, with_alpha, Palette, TypeRole};
 use crate::ui::widgets::{
-    format_db, horizontal_meter, popover, row_info, styled_slider, OutlineButton, SliderStyle,
+    format_db, format_pan, horizontal_meter, pan_slider, popover, row_info, styled_slider,
+    OutlineButton, SliderStyle,
 };
 use geom::{layout, Band, Board, Input, PathInput, PathRow, Port, Side, Stroke as Cable, Tier};
 use pedal::{PedalEvent, StageSnap};
@@ -33,6 +35,8 @@ const COLUMN_H: f32 = 30.0;
 const BAR_STRIP: f32 = 6.0;
 const MIN_BOARD_H: f32 = 520.0;
 const ADD_H: f32 = 44.0;
+/// The board pan track. Fixed, so a wider readout cannot resize it.
+const PAN_SLIDER_W: f32 = 96.0;
 const ADD_GAP: f32 = 12.0;
 /// The lower tier starts this far above the well, so its inset shadow shows
 /// behind the first row of pedals.
@@ -53,6 +57,7 @@ struct PathSnap {
     is_return: bool,
     audible: bool,
     level_db: f32,
+    pan: f32,
     mute: bool,
     solo: bool,
     meter: f32,
@@ -398,6 +403,7 @@ impl RigWerkApp {
             is_return: path.mix.is_return(),
             audible: Self::mix_audible(&path.mix, context.any_solo),
             level_db: path.mix.level_db,
+            pan: path.mix.pan,
             mute: path.mix.mute,
             solo: path.mix.solo,
             meter: left.max(right).clamp(0.0, 1.0),
@@ -480,7 +486,9 @@ impl RigWerkApp {
         cards::add_path(self, ui, add_path_rect);
 
         let outputs_bottom = outputs.last().map_or(master.bottom(), |rect| rect.bottom());
-        let output_left = master.center().x + cards::OUTPUT_INSET;
+        // Output cards sit in from the master's left by the bus margin.
+        // The add control uses that same edge, so it lines up with them.
+        let output_left = master.left() + cards::OUTPUT_INSET;
         let add_output_rect = Rect::from_min_size(
             pos2(output_left, outputs_bottom + ADD_GAP),
             Vec2::new((content.right() - output_left).max(48.0), ADD_H),
@@ -686,6 +694,82 @@ impl RigWerkApp {
         hui.shrink_clip_rect(content.intersect(ui.clip_rect()));
         hui.spacing_mut().item_spacing.x = 6.0;
 
+        // The pan stays. The meter and the level readout go first, then
+        // the DSP load, Bypass all and Source. What is left is the name.
+        let gap = hui.spacing().item_spacing.x;
+        let text_w =
+            |text: &str, face, role| crate::ui::widgets::text_width(&hui, text, &font(face, role));
+        let latency = format_ms(snap.latency_ms);
+        let dsp_text = match snap.dsp_load {
+            Some(share) if snap.dsp_marker => format!("▲ DSP {share:.0} %"),
+            Some(share) => format!("DSP {share:.0} %"),
+            None if snap.dsp_marker => "▲ DSP –".to_owned(),
+            None => "DSP –".to_owned(),
+        };
+        let source_w = (text_w(&snap.source, Face::SansMedium, TypeRole::Control) + 22.0)
+            .clamp(90.0, 190.0)
+            + gap;
+        let bypass_w = text_w("Bypass all", Face::Sans, TypeRole::Control) + 20.0 + gap;
+        let dsp_w = text_w(&dsp_text, Face::Mono, TypeRole::Secondary) + gap;
+        let readout_w = 56.0 + gap;
+        let meter_w = 56.0 + gap;
+        // "L100" is the widest readout. A label sized to its text would
+        // grow the slot as the pan moves and shove the slider sideways.
+        let pan_value_w = text_w("L100", Face::Mono, TypeRole::GridHeader);
+        let fixed = (pan_value_w + gap + PAN_SLIDER_W)
+            + gap
+            + if snap.is_return { 0.0 } else { 28.0 + gap }
+            + 28.0
+            + gap
+            + 96.0
+            + gap
+            + text_w(&latency, Face::Mono, TypeRole::Secondary)
+            + gap
+            + 72.0
+            + gap
+            + 24.0;
+        let mut room = (content.width() - fixed).max(0.0);
+        let show_source = room >= source_w;
+        if show_source {
+            room -= source_w;
+        }
+        let wants_bypass = !snap.collapsed && snap.effects > 0;
+        let show_bypass = wants_bypass && show_source && room >= bypass_w;
+        if show_bypass {
+            room -= bypass_w;
+        }
+        let show_dsp = (if wants_bypass {
+            show_bypass
+        } else {
+            show_source
+        }) && room >= dsp_w;
+        if show_dsp {
+            room -= dsp_w;
+        }
+        let show_readout = show_dsp && room >= readout_w + meter_w;
+
+        // Same order as the mixer strip: level, M, S, then the pan.
+        // The header lays out right to left, so the pan is allocated first.
+        let mut pan = snap.pan;
+        let (value_rect, _) = hui.allocate_exact_size(Vec2::new(pan_value_w, 22.0), Sense::hover());
+        hui.painter().text(
+            value_rect.right_center(),
+            Align2::RIGHT_CENTER,
+            format_pan(pan),
+            font(Face::Mono, TypeRole::GridHeader),
+            colours.text2,
+        );
+        if pan_slider(
+            &mut hui,
+            &mut pan,
+            PAN_SLIDER_W,
+            colours.accent,
+            &format!("{} pan", snap.name),
+        )
+        .changed()
+        {
+            self.set_path_pan(snap.slot, pan);
+        }
         if !snap.is_return
             && header_toggle(&mut hui, snap.solo, "S", &format!("Solo {}", snap.name))
         {
@@ -694,8 +778,7 @@ impl RigWerkApp {
         if header_toggle(&mut hui, snap.mute, "M", &format!("Mute {}", snap.name)) {
             self.set_path_mute(snap.slot, !snap.mute);
         }
-        let compact = content.width() < 760.0;
-        if !compact {
+        if show_readout {
             hui.allocate_ui_with_layout(
                 Vec2::new(56.0, 20.0),
                 Layout::right_to_left(Align::Center),
@@ -724,7 +807,7 @@ impl RigWerkApp {
         {
             self.set_path_level(snap.slot, level);
         }
-        if !compact {
+        if show_readout {
             hui.allocate_ui_with_layout(
                 Vec2::new(56.0, 10.0),
                 Layout::left_to_right(Align::Center),
@@ -733,17 +816,17 @@ impl RigWerkApp {
                 },
             );
         }
-        if content.width() >= 640.0 {
+        if show_dsp {
             dsp_label(&mut hui, colours, snap);
         }
         hui.label(
-            RichText::new(format_ms(snap.latency_ms))
+            RichText::new(latency)
                 .font(font(Face::Mono, TypeRole::Secondary))
                 .color(colours.text2),
         )
         .on_hover_text("The chain's latency");
 
-        if !snap.collapsed && snap.effects > 0 && content.width() >= 560.0 {
+        if show_bypass {
             let mut bypassed = snap.chain_bypass;
             if crate::ui::widgets::bypass_all(&mut hui, &mut bypassed).changed()
                 && self.select_path(snap.slot)
@@ -751,12 +834,8 @@ impl RigWerkApp {
                 self.set_chain_bypass(bypassed);
             }
         }
-        if content.width() >= 420.0 {
-            let source_font = font(Face::SansMedium, TypeRole::Control);
-            let source_w = (crate::ui::widgets::text_width(&hui, &snap.source, &source_font)
-                + 22.0)
-                .clamp(90.0, 190.0)
-                .min(hui.available_width().max(90.0));
+        if show_source {
+            let source_w = (source_w - gap).min(hui.available_width().max(90.0));
             hui.allocate_ui_with_layout(
                 Vec2::new(source_w, content.height()),
                 Layout::left_to_right(Align::Center),

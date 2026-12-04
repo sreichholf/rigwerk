@@ -69,6 +69,66 @@ fn labels(tree: &eframe::egui::accesskit::TreeUpdate) -> Vec<String> {
 }
 
 #[test]
+fn the_board_header_pans_the_path() {
+    let mut app = blank_app();
+    let tree = board_frame(&mut app);
+    assert_eq!(node_named(&tree, "Main pan").value(), Some("C"));
+    app.set_path_pan(0, -0.4);
+    let tree = board_frame(&mut app);
+    assert_eq!(node_named(&tree, "Main pan").value(), Some("L40"));
+}
+
+#[test]
+fn the_pan_slider_stays_put_from_centre_to_full_left() {
+    let mut app = blank_app();
+    let centre = board_frame(&mut app);
+    let centre = node_named(&centre, "Main pan").bounds().expect("pan");
+    app.set_path_pan(0, -1.0);
+    let left = board_frame(&mut app);
+    let left = node_named(&left, "Main pan").bounds().expect("pan");
+    assert!(
+        (centre.x1 - left.x1).abs() < 1.0
+            && ((centre.x1 - centre.x0) - (left.x1 - left.x0)).abs() < 1.0,
+        "centre {centre:?} left {left:?}"
+    );
+}
+
+#[test]
+fn the_pan_stays_on_a_narrow_board() {
+    let mut app = blank_app();
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let input = eframe::egui::RawInput {
+        screen_rect: Some(eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::vec2(1200.0, 800.0),
+        )),
+        ..Default::default()
+    };
+    let tree = run_frame(&ctx, input, |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    assert_eq!(node_named(&tree, "Main pan").value(), Some("C"));
+}
+
+#[test]
+fn the_add_output_control_lines_up_with_the_output_card() {
+    let mut app = blank_app();
+    let tree = board_frame(&mut app);
+    let output = node_named(&tree, "No output device output")
+        .bounds()
+        .expect("output card");
+    let add = node_named(&tree, "Add output")
+        .bounds()
+        .expect("add output");
+    assert!(
+        (output.x0 - add.x0).abs() < 1.0 && (output.x1 - add.x1).abs() < 1.0,
+        "output {output:?} add {add:?}"
+    );
+}
+
+#[test]
 fn the_board_names_every_stage_and_its_toggles() {
     let mut app = blank_app();
     let tree = board_frame(&mut app);
