@@ -307,7 +307,7 @@ pub fn pitch(semitones: i8) -> super::super::pitch::PitchSettings {
 }
 
 /// Every change the pitch sheet can make, between blocks, with the stage on:
-/// semitones, wet, bypass and delay, and switching it off and on.
+/// semitones, wet and delay, and switching it off and on.
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn pitch_changes_allocate_and_free_nothing() {
     use super::super::pitch::PitchSettings;
@@ -319,10 +319,6 @@ pub fn pitch_changes_allocate_and_free_nothing() {
         pitch(-12),
         PitchSettings {
             wet: 0.5,
-            ..pitch(5)
-        },
-        PitchSettings {
-            bypass: true,
             ..pitch(5)
         },
         PitchSettings {

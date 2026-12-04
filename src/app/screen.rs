@@ -535,12 +535,12 @@ impl RigWerkApp {
         }
         if reset {
             self.push_log("Pitch reset to defaults.", LogTone::Amber);
-        } else if pitch_state(pitch) != pitch_state(current) {
+        } else if pitch.enabled != current.enabled {
             self.push_log(
-                match pitch_state(pitch) {
-                    0 => "Pitch on.",
-                    1 => "Pitch bypassed.",
-                    _ => "Pitch off.",
+                if pitch.enabled {
+                    "Pitch on."
+                } else {
+                    "Pitch off."
                 },
                 LogTone::Amber,
             );
@@ -557,16 +557,6 @@ impl RigWerkApp {
         }
         self.set_path_pitch(pitch);
         self.push_paths_to_engine();
-    }
-}
-
-/// On, bypass, off.  Off ignores bypass, so a bypass left on a disabled
-/// stage is not a switch.
-fn pitch_state(pitch: PitchSettings) -> usize {
-    match (pitch.enabled, pitch.bypass) {
-        (true, false) => 0,
-        (true, true) => 1,
-        (false, _) => 2,
     }
 }
 

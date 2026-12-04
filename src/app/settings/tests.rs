@@ -2737,48 +2737,54 @@ fn a_hidden_stage_writes_its_shown_key() {
 }
 
 #[test]
-fn pitch_engine_and_mode_load_from_a_save() {
+fn pitch_engine_and_mode_load_from_a_save_and_a_saved_bypass_lands_off() {
     let raw = r#"(
             paths:[
                 (name:"A",pitch:(enabled:true,semitones:-2,engine:spectral,mode:quality)),
                 (name:"B",pitch:(enabled:true,bypass:true,cents:10.0,engine:tight,mode:fast)),
                 (name:"C",pitch:(semitones:-7,wet:0.5,mode:balanced)),
             ],
-            sessions:[(name:"Old",paths:[(name:"S",pitch:(enabled:true,semitones:-5,engine:spectral))])]
+            sessions:[(name:"Old",paths:[(name:"S",pitch:(enabled:true,bypass:true,semitones:-5,engine:spectral))])]
         )"#;
     let loaded = load_preferences(Some(raw), BACKUP);
     assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
     let preferences = loaded.preferences.expect("readable");
     use rigwerk_audio::{PitchEngine, PitchMode};
-    let pitch =
-        |enabled, bypass, semitones, cents, wet, engine, mode| rigwerk_audio::PitchSettings {
-            enabled,
-            bypass,
-            semitones,
-            cents,
-            wet,
-            delay_ms: 4.0,
-            engine,
-            mode,
-        };
+    let pitch = |enabled, semitones, cents, wet, engine, mode| rigwerk_audio::PitchSettings {
+        enabled,
+        semitones,
+        cents,
+        wet,
+        delay_ms: 4.0,
+        engine,
+        mode,
+    };
     let (spectral, tight) = (PitchEngine::Spectral, PitchEngine::Tight);
     let names: Vec<&str> = preferences.paths.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["A", "B", "C"]);
     assert_eq!(
         preferences.paths[0].pitch,
-        pitch(true, false, -2, 0.0, 1.0, spectral, PitchMode::Balanced)
+        pitch(true, -2, 0.0, 1.0, spectral, PitchMode::Balanced)
+    );
+    assert!(
+        !preferences.paths[1].pitch.enabled,
+        "a saved bypass loads off"
     );
     assert_eq!(
         preferences.paths[1].pitch,
-        pitch(true, true, 0, 10.0, 1.0, tight, PitchMode::Ultrafast)
+        pitch(false, 0, 10.0, 1.0, tight, PitchMode::Ultrafast)
     );
     assert_eq!(
         preferences.paths[2].pitch,
-        pitch(false, false, -7, 0.0, 0.5, tight, PitchMode::Balanced)
+        pitch(false, -7, 0.0, 0.5, tight, PitchMode::Balanced)
+    );
+    assert!(
+        !preferences.sessions[0].paths[0].pitch.enabled,
+        "a saved session bypass loads off"
     );
     assert_eq!(
         preferences.sessions[0].paths[0].pitch,
-        pitch(true, false, -5, 0.0, 1.0, spectral, PitchMode::Balanced)
+        pitch(false, -5, 0.0, 1.0, spectral, PitchMode::Balanced)
     );
 }
 

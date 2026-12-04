@@ -488,7 +488,6 @@ fn the_pitch_stage_switches_on_and_off_and_keeps_its_settings() {
     let mut app = crate::app::blank_app();
     assert!(!app.stage_on(0, ChainStage::Pitch), "off by default");
     app.set_path_pitch(PitchSettings {
-        bypass: true,
         semitones: -2,
         ..PitchSettings::default()
     });
@@ -496,7 +495,6 @@ fn the_pitch_stage_switches_on_and_off_and_keeps_its_settings() {
     assert!(app.stage_on(0, ChainStage::Pitch));
     let pitch = app.path().mix.pitch;
     assert!(pitch.enabled);
-    assert!(pitch.bypass, "on/off is not the bypass");
     assert_eq!(pitch.semitones, -2);
     assert_eq!(app.engine.shared.path(0).mix().pitch, pitch, "pushed");
     app.set_stage_on(0, ChainStage::Pitch, false);

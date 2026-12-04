@@ -81,14 +81,14 @@ reads.
 | **Chain** | A path's stages, in the order the sound passes them. | signal chain, rack |
 | **Stage** | One step of a chain: *Double*, *Pitch*, *Compressor* (the row reads *Comp*), *Pre EQ*, *Amp*, an effect, *Cab*, *Gate*, *Post EQ*.  A hidden stage has no row and is off. | slot, block |
 | **Double** | The stage that plays a path late and steps that time at each attack, first in an input path's chain; a return has none.  *On* or *Off*.  Its delay is not latency: the other paths do not wait for it.  *Duplicate as double* makes a copy with it on, panned against the original. | doubler |
-| **Pitch** | The built-in pitch shifter, after *Double*; a return has none.  *On*, *Bypass* or *Off*: off takes it and its latency out of the chain.  Low latency, for single notes and power chords; full chords chorus. | harmonizer, Mix (for its wet) |
+| **Pitch** | The built-in pitch shifter, after *Double*; a return has none.  *On* or *Off*: off takes it and its latency out of the chain.  Low latency, for single notes and power chords; full chords chorus. | harmonizer, Mix (for its wet) |
 | **Delay** | *Pitch*'s reported latency and the wait it plays at, 4–40 ms: shorter for single notes and power chords, longer for full chords (the splices sit further apart).  The read delay still moves around it.  On the *Double* sheet, how late the path plays, 5–60 ms, not latency.  Never an echo. | splice, lookahead |
 | **Effect** | A VST3 or CLAP plugin placed in a chain. | insert, plug |
 | **Plugin** | The installed VST3 or CLAP file: the format, the scan, the plugin's own window. | (kept) |
 | **Editor** | The window a plugin draws itself. | plugin interface, own editor |
 | **Controls** | RigWerk's list of an effect's parameters. | parameters, plugin controls |
 | **Wet** | How much of an effect's or the pitch shifter's output is mixed with the dry signal, 0–100 %. | mix (for an effect) |
-| **Bypass** | A stage in use passes the sound unchanged and keeps its latency.  *Bypass all* does that for every effect on a path.  *Pitch* off is not bypassed: it has no latency.  *Double* has *On* and *Off* and no bypass. | BYP, FX |
+| **Bypass** | A stage in use passes the sound unchanged and keeps its latency.  *Bypass all* does that for every effect on a path.  *Double* and *Pitch* have *On* and *Off* and no bypass. | BYP, FX |
 | **Master** | The sum of all paths, with one level and one mute, before the outputs. | Output stage, MIX, master mix |
 | **Level** | A fader's value in dB: path, master, output, and a path's level on one output. | volume, LEVEL HERE |
 | **Pan** | Where a path sits between left and right, on every output it plays on; its sends follow it.  Constant power, the centre unchanged; on a stereo path, a balance. | (kept) |
@@ -436,7 +436,7 @@ is not saved.
   in `error_text` when the stage failed; the hover gives the reason.
 - The nameplate is the stage's name, or for a NAM stage its model.  Under it
   one mono readout in a `well` box, the value the chain row already shows:
-  *Double*'s delay, *Pitch*'s mark (`−2 st`, *Bypass*, *Off*), `EQ` for the
+  *Double*'s delay, *Pitch*'s mark (`−2 st`, *Off*), `EQ` for the
   two EQs, *Gate*'s threshold, *Comp*'s ratio (`4:1`), a NAM stage's load or
   *Off*, an effect's latency, *Cab*'s name or *Off*.  No knob.
 - The footswitch, a 38 pt circle at the bottom centre, switches the stage on
@@ -444,8 +444,7 @@ is not saved.
   4 pt `slot` ring, and a radial face (`line2` → `strip` in dark, `sheet` →
   `line2` in light) lit from 40 % / 35 % over a soft `shadow` drop.
   Hovering adds a halo in the path colour; the keyboard focus ring stays
-  the accent.  Pressing sinks it 1.5 pt.  *Pitch* has the
-  three-way *On* / *Bypass* / *Off* instead.
+  the accent.  Pressing sinks it 1.5 pt.
 - Selected: the path-colour outline, as on a selected chain row.
 - *+ Add effect* is the dashed pedal at the end of the middle.  A click opens
   the browser at the end of the chain; at 32 effects it is disabled with *32
@@ -511,8 +510,7 @@ is not saved.
   *Post EQ* offer *Bypass* and *Remove*; *Double* and *Pitch* read *Turn on* /
   *Turn off* and *Remove*.
 - The LED switches the stage: it bypasses an effect and switches the other
-  stages on or off; on *Pitch* it toggles *Bypass*, and turns the stage on
-  when it is off.
+  stages on or off.
 - The chevron collapses one row; *Expand all* and *Collapse all* do every
   row.
 - The sheets are unchanged, with one addition: a sheet on a path — a
@@ -621,17 +619,17 @@ Right: time and preferences.
 ### 4.2 Chain rows
 
 - 28 pt high, 3 pt corners, `slot` fill.  An LED dot (filled: on; ring:
-  bypassed, or off for *Double* and *Pitch*), the name, then a mini curve
-  (EQ), the threshold (Gate), the ratio (*Comp*: `4:1`), the delay
-  (*Double*: `20 ms`, *Off*), the shift (*Pitch*: `−2 st`, `−1.95 st` with
-  cents, *Bypass*, *Off*) or the latency (effect).
+- 28 pt high, 3 pt corners, `slot` fill.  An LED dot (filled: on; ring:
+  bypassed on an effect, or off for *Double* and *Pitch*), the name, then a
+  mini curve (EQ), the threshold (Gate), the ratio (*Comp*: `4:1`), the
+  delay (*Double*: `20 ms`, *Off*), the shift (*Pitch*: `−2 st`, `−1.95 st`
+  with cents, *Off*) or the latency (effect).
 - Selected: the path's colour outline and a tint of that colour.  Failed to
   load: the name in
   `error_text` with an icon, *Didn't load* and the reason on hover.  Paused
   while restarting: a pause glyph.
-- Click selects and opens its sheet.  Click the LED to bypass; on the
-  *Double* and *Pitch* rows it switches the stage on or off (*Pitch*'s
-  bypass is in its sheet; *Double* has none).
+- Click selects and opens its sheet.  Click the LED to bypass an effect; on
+  the *Double* and *Pitch* rows it switches the stage on or off.
   Double-click an effect opens its editor or its controls (Setup).
   Right-click: *Editor*, *Controls*, *Bypass*, *Move up*, *Move down*,
   *Remove* on an effect; *Bypass*, *Move up*, *Move down*, *Remove* on a
@@ -645,8 +643,8 @@ Right: time and preferences.
 - *+ Add effect* (dashed) is the last row.  It opens the browser for that
   position.  At 32 effects it is disabled with *32 effects is the most*.
 - With *Hide disabled* on, the chain lists only stages that pass signal.
-  A bypassed effect or pitch stage, a stage switched off, and a disabled
-  NAM block leave the list; the empty NAM add row and *+ Add effect* stay.
+  A bypassed effect, a stage switched off, and a disabled NAM block leave
+  the list; the empty NAM add row and *+ Add effect* stay.
 - A stage removed from the path's *Stages* list has no row at all, with
   *Hide disabled* on or off.  Removing is not bypassing: it turns the
   stage off and keeps its settings, so showing it again brings it back off.
@@ -825,9 +823,8 @@ for it; under the controls, what it is for and *Duplicate as double*;
 *Reset* (delay and drift; keeps *On* / *Off*).  A *Delay* change crossfades.
 Not on a return: a path that becomes one closes the sheet.
 
-**Pitch**: header *On* / *Bypass* / *Off* (off takes the stage and its
-latency out of the chain; bypass plays the dry signal at the same delay, so
-the alignment does not move); *Semitones* (−12 to +12, a track with − and
+**Pitch**: header *On* / *Off* (off takes the stage and its latency out of
+the chain); *Semitones* (−12 to +12, a track with − and
 +), *Cents* (−50 to +50), *Wet* (default 100 %), *Delay* (4–40 ms in
 1 ms steps, default 4 ms, shown as `4 ms`; its hover: shorter for single
 notes and power chords, longer for full chords); the summary says it is
@@ -839,8 +836,8 @@ for *Spectral*, *Mode* *Ultrafast* / *Balanced* / *Sustain* (default
 *Balanced*; hovering one shows its held-notes, palm-mutes and feel ratings;
 the chosen mode's use under the controls) in place of *Delay*, the latency
 beside *Engine*;
-*Reset* (shift, wet, delay, engine and mode; keeps *On* / *Bypass* /
-*Off*).  An engine or mode change dips like switching on.  Not
+*Reset* (shift, wet, delay, engine and mode; keeps *On* / *Off*).  An
+engine or mode change dips like switching on.  Not
 on a return: a path that becomes one closes the sheet.
 
 **Effect**: header *On* / *Bypass*, *Wet* (its default on hover), latency,

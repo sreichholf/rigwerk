@@ -328,7 +328,7 @@ fn the_board_names_the_led_and_the_pedal_bodies() {
         "Bypass Gate",
         "Bypass Cab",
         "Bypass Post EQ",
-        "Bypass Pitch",
+        "Pitch on",
         "Double on",
     ] {
         let _ = node_named(&tree, name);
@@ -561,7 +561,6 @@ fn effect_snap() -> super::pedal::StageSnap {
         reason: None,
         selected: false,
         paused: false,
-        pitch: None,
         empty: false,
     }
 }
@@ -591,23 +590,31 @@ fn a_double_click_on_an_effect_asks_for_the_editor_not_the_sheet() {
 }
 
 #[test]
-fn the_pitch_led_flips_bypass_and_turns_an_off_stage_on() {
-    let on = rigwerk_audio::PitchSettings {
-        enabled: true,
-        bypass: false,
-        ..Default::default()
-    };
-    let bypassed = super::pedal::led_pitch(on);
-    assert!(bypassed.enabled && bypassed.bypass);
-    assert!(super::pedal::led_pitch(bypassed).enabled && !super::pedal::led_pitch(bypassed).bypass);
+fn the_pitch_pedal_uses_the_stomp_switch_and_has_no_bypass_segment() {
+    let mut app = blank_app();
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let _ = node_named(&tree, "Pitch on");
+    assert!(!labels(&tree)
+        .iter()
+        .any(|label| ["Pitch On", "Pitch Bypass", "Pitch Off"].contains(&label.as_str())));
+    assert!(!app.paths[0].as_ref().expect("path 0").mix.pitch.enabled);
 
-    let off = rigwerk_audio::PitchSettings {
-        enabled: false,
-        bypass: false,
-        ..Default::default()
-    };
-    let turned = super::pedal::led_pitch(off);
-    assert!(turned.enabled && !turned.bypass);
+    let at = center(&tree, "Turn Pitch on");
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    assert!(app.paths[0].as_ref().expect("path 0").mix.pitch.enabled);
+
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let _ = node_named(&tree, "Turn Pitch off");
 }
 
 #[test]
@@ -664,7 +671,7 @@ fn hiding_disabled_takes_a_disabled_nam_block_off_the_board() {
 }
 
 #[test]
-fn a_lower_pedal_switch_changes_and_selects_that_path() {
+fn a_lower_pitch_footswitch_changes_and_selects_that_path() {
     let mut app = blank_app();
     let second = app.add_path().expect("a second path");
     app.select_path(0);
@@ -677,7 +684,7 @@ fn a_lower_pedal_switch_changes_and_selects_that_path() {
     let at = tree
         .nodes
         .iter()
-        .filter(|(_, node)| node.label() == Some("Pitch Bypass"))
+        .filter(|(_, node)| node.label() == Some("Turn Pitch on"))
         .max_by_key(|(_, node)| node.bounds().map_or(0, |bounds| bounds.y0 as i64))
         .map(|(_, node)| {
             let bounds = node.bounds().expect("bounds");
@@ -691,6 +698,6 @@ fn a_lower_pedal_switch_changes_and_selects_that_path() {
     click(&mut input, at, eframe::egui::PointerButton::Primary);
     let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
     assert_eq!(app.selected_path, second);
-    assert!(app.paths[second].as_ref().unwrap().mix.pitch.bypass);
-    assert!(!app.paths[0].as_ref().unwrap().mix.pitch.bypass);
+    assert!(app.paths[second].as_ref().unwrap().mix.pitch.enabled);
+    assert!(!app.paths[0].as_ref().unwrap().mix.pitch.enabled);
 }

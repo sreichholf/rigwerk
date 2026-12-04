@@ -12,7 +12,6 @@ use crate::ui::widgets::{
     arrows, dashed_rect, fit_text, palette_focus, row_info, row_menu, ChainEvent, EffectDrag,
     NamDrag, RowMenu,
 };
-use rigwerk_audio::PitchSettings;
 
 const LED_R: f32 = 4.0;
 const READOUT_H: f32 = 22.0;
@@ -41,8 +40,6 @@ pub(super) struct StageSnap {
     pub(super) selected: bool,
     /// A plugin restart is in progress; the stage is not processing.
     pub(super) paused: bool,
-    /// The three-way state, on the pitch pedal only.
-    pub(super) pitch: Option<PitchSettings>,
     /// The empty NAM stack's way into its sheet: nothing to bypass, move or
     /// remove.
     pub(super) empty: bool,
@@ -54,7 +51,6 @@ pub(super) enum PedalEvent {
     /// A double-click on an effect pedal: its editor or its controls.
     OpenEditor,
     Bypass,
-    Pitch(PitchSettings),
     /// A menu item, or Alt+↑ / Alt+↓.
     Chain(ChainEvent),
     /// A drag released on this pedal.
@@ -91,10 +87,9 @@ impl StageSnap {
         }
     }
 
-    /// What a *Turn off* item acts on.  The pitch stage's bypass is one of
-    /// its three states, not its off.
+    /// What a *Turn off* item acts on.
     pub(super) fn menu_on(&self) -> bool {
-        self.pitch.map_or(self.on, |pitch| pitch.enabled)
+        self.on
     }
 
     /// The index inside its group; an effect and a NAM block are the only
@@ -306,11 +301,7 @@ pub(super) fn paint_pedal(
     let menu_on = snap.menu_on();
     if let Some(led) = &led {
         let (name, on) = match snap.stage {
-            ChainStage::Double => (format!("{} on", snap.name), snap.on),
-            ChainStage::Pitch => (
-                format!("Bypass {}", snap.name),
-                snap.pitch.is_some_and(|pitch| pitch.bypass),
-            ),
+            ChainStage::Double | ChainStage::Pitch => (format!("{} on", snap.name), snap.on),
             _ => (format!("Bypass {}", snap.name), !snap.on),
         };
         row_info(led, egui::Role::Button, true, name, Some(on), None);
@@ -324,10 +315,7 @@ pub(super) fn paint_pedal(
     let mut event = open_editor.then_some(PedalEvent::OpenEditor);
     if event.is_none() {
         if led.as_ref().is_some_and(|led| led.clicked()) || (body.clicked() && on_led) {
-            event = Some(match snap.pitch {
-                Some(pitch) => PedalEvent::Pitch(led_pitch(pitch)),
-                None => PedalEvent::Bypass,
-            });
+            event = Some(PedalEvent::Bypass);
         } else if body.double_clicked() && matches!(snap.stage, ChainStage::Effect(_)) && !on_led {
             event = Some(PedalEvent::OpenEditor);
         } else if body.clicked() && !on_led {
@@ -375,9 +363,7 @@ pub(super) fn paint_pedal(
         event = Some(PedalEvent::Chain(chain));
     }
 
-    if let Some(pitch) = snap.pitch {
-        event = paint_tri(ui, colours, rect, pitch, id, clip).or(event);
-    } else if let Some(foot) = footswitch(ui, colours, rect, snap, id, clip) {
+    if let Some(foot) = footswitch(ui, colours, rect, snap, id, clip) {
         event = event.or(Some(foot));
     }
     event
@@ -396,22 +382,6 @@ fn drag_release(body: &egui::Response, stage: ChainStage) -> Option<usize> {
         ChainStage::Effect(_) => body.dnd_release_payload::<EffectDrag>().map(|drag| drag.0),
         ChainStage::Nam(_) => body.dnd_release_payload::<NamDrag>().map(|drag| drag.0),
         _ => None,
-    }
-}
-
-/// The LED flips bypass; a stage that is off is turned on instead.
-pub(super) fn led_pitch(pitch: PitchSettings) -> PitchSettings {
-    if pitch.enabled {
-        PitchSettings {
-            bypass: !pitch.bypass,
-            ..pitch
-        }
-    } else {
-        PitchSettings {
-            enabled: true,
-            bypass: false,
-            ..pitch
-        }
     }
 }
 
@@ -519,93 +489,6 @@ fn radial_face(
         mesh.add_triangle(0, index as u32 + 1, index as u32 + 2);
     }
     painter.add(egui::Shape::mesh(mesh));
-}
-
-/// The pitch stage's three states as one segmented switch.
-fn paint_tri(
-    ui: &mut egui::Ui,
-    colours: &Palette,
-    rect: Rect,
-    pitch: PitchSettings,
-    id: egui::Id,
-    clip: Rect,
-) -> Option<PedalEvent> {
-    let area = Rect::from_min_size(
-        pos2(rect.left() + 6.0, rect.bottom() - 38.0),
-        Vec2::new(rect.width() - 12.0, 26.0),
-    )
-    .intersect(clip);
-    if !area.is_positive() {
-        return None;
-    }
-    let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
-    painter.rect_filled(area, CornerRadius::same(5), colours.strip);
-    painter.rect_stroke(
-        area,
-        CornerRadius::same(5),
-        Stroke::new(1.0, colours.line2),
-        egui::StrokeKind::Inside,
-    );
-    let state = match (pitch.enabled, pitch.bypass) {
-        (true, false) => 0,
-        (true, true) => 1,
-        (false, _) => 2,
-    };
-    let width = area.width() / 3.0;
-    // The words need more room than a third of the pedal; dividers would
-    // cut through "Bypass".
-    let tri_font = font(Face::Sans, TypeRole::GridHeader);
-    let mut event = None;
-    for (index, label) in ["On", "Bypass", "Off"].into_iter().enumerate() {
-        let button = Rect::from_min_size(
-            pos2(area.left() + width * index as f32, area.top()),
-            Vec2::new(width, area.height()),
-        );
-        if index == state {
-            painter.rect_filled(button.shrink(1.0), CornerRadius::same(4), colours.accent_bg);
-        }
-        painter.text(
-            button.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            tri_font.clone(),
-            match (index, state) {
-                (1, _) => colours.warn,
-                (0, _) if index == state => colours.accent_text,
-                (2, _) if index == state => colours.text,
-                _ => colours.text2,
-            },
-        );
-        let response = ui.interact(button, id.with(("tri", index)), Sense::click());
-        palette_focus(ui, &response, button);
-        row_info(
-            &response,
-            egui::Role::Button,
-            true,
-            format!("Pitch {label}"),
-            Some(index == state),
-            None,
-        );
-        if response.clicked() {
-            let mut next = pitch;
-            match index {
-                0 => {
-                    next.enabled = true;
-                    next.bypass = false;
-                }
-                1 => {
-                    next.enabled = true;
-                    next.bypass = true;
-                }
-                _ => {
-                    next.enabled = false;
-                    next.bypass = false;
-                }
-            }
-            event = Some(PedalEvent::Pitch(next));
-        }
-    }
-    event
 }
 
 pub(super) fn paint_add(

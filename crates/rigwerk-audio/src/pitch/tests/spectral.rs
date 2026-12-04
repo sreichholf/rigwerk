@@ -362,12 +362,8 @@ pub fn a_non_finite_sample_does_not_step_the_dry_back_in() {
     };
     let modes = PitchMode::ALL.map(|mode| spectral(mode, -5));
     for settings in modes.into_iter().chain([tight]) {
-        for (bypass, wet) in [(true, 1.0), (false, 0.5)] {
-            let settings = PitchSettings {
-                bypass,
-                wet,
-                ..settings
-            };
+        for wet in [1.0, 0.5] {
+            let settings = PitchSettings { wet, ..settings };
             let mut input = sine(rate, 196.0, 0.8);
             // Off the sine's zero crossing, so a step back in would show.
             let at = rate as usize / 4 + 61;

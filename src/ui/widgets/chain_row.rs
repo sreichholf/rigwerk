@@ -36,7 +36,7 @@ pub(crate) struct NamDrag(pub usize);
 pub(crate) enum RowMenu {
     Builtin,
     /// A built-in stage that is on or off, out of the chain when off: the
-    /// double, and the pitch shifter, whose bypass lives in its sheet.
+    /// double and the pitch shifter.
     Switch,
     Effect,
     Nam,
@@ -161,8 +161,8 @@ pub(crate) fn chain_row(ui: &mut egui::Ui, row: &ChainRow<'_>) -> egui::Response
     } else if row.paused {
         "Paused"
     } else if row.switched() {
-        // The pitch row's value is its state or shift: "Bypass" must not
-        // read as "On".
+        // A switched row shows its mark, such as a delay or a shift, which
+        // must not read as "On".
         mark_text(row).unwrap_or(if row.on { "On" } else { "Off" })
     } else if row.on {
         "On"

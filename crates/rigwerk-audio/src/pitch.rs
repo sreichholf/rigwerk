@@ -3,9 +3,9 @@
 //!
 //! Two engines: *Tight*, the delay-line shifter in `tight.rs`, and
 //! *Spectral*, the phase vocoder in `spectral.rs`, one state per mode.
-//! Reported latency is the selected state's constant while on, bypassed
-//! too.  Hops are offset by `slot · H / MAX_PATHS`, so the paths do not
-//! compute in one block.
+//! Reported latency is the selected state's constant while on.  Hops are
+//! offset by `slot · H / MAX_PATHS`, so the paths do not compute in one
+//! block.
 //!
 //! [`PitchShifter::new`] allocates every state for 192 kHz (about 6.1 MB).
 //! `update`, `begin_block`, and `process` do not: a rate or delay change
@@ -40,8 +40,6 @@ pub const PITCH_MAX_DELAY_MS: f32 = 40.0;
 const DEFAULT_DELAY_MS: f32 = 4.0;
 
 const SWITCH_FADE_SECONDS: f32 = 0.008;
-/// Between the shifted signal and the delayed dry signal.
-const BYPASS_FADE_SECONDS: f32 = 0.015;
 const WET_RAMP_SECONDS: f32 = 0.006;
 
 /// The shifter's engine.  An unknown name (a newer build's) reads as the
@@ -64,7 +62,8 @@ impl PitchEngine {
 /// The state index of Tight, after the modes'.
 const TIGHT: usize = PitchMode::ALL.len();
 
-/// What `settings` delay a path by while on, whether on or not.
+/// The wait the stage adds while on, independent of `enabled`, so a sheet
+/// can show it while off.
 pub fn pitch_latency_samples(settings: PitchSettings, rate: u32) -> u32 {
     match settings.engine {
         PitchEngine::Tight => tight::spec(rate, settings.delay_ms).latency,
@@ -73,12 +72,10 @@ pub fn pitch_latency_samples(settings: PitchSettings, rate: u32) -> u32 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "SavedPitch")]
 pub struct PitchSettings {
     /// Off is out of the chain: no processing, no latency.
     pub enabled: bool,
-    /// Delayed dry, still at the reported latency.
-    pub bypass: bool,
     pub semitones: i8,
     pub cents: f32,
     /// The rest is dry at the same delay.
@@ -91,12 +88,61 @@ pub struct PitchSettings {
     pub mode: PitchMode,
 }
 
+/// A save that still carries `bypass` loads the stage off: there is no
+/// delayed dry without an active state.
+#[derive(Deserialize)]
+#[serde(default)]
+struct SavedPitch {
+    enabled: bool,
+    bypass: bool,
+    semitones: i8,
+    cents: f32,
+    wet: f32,
+    delay_ms: f32,
+    engine: PitchEngine,
+    mode: PitchMode,
+}
+
+impl Default for SavedPitch {
+    fn default() -> Self {
+        PitchSettings::default().into()
+    }
+}
+
+impl From<PitchSettings> for SavedPitch {
+    fn from(settings: PitchSettings) -> Self {
+        Self {
+            enabled: settings.enabled,
+            bypass: false,
+            semitones: settings.semitones,
+            cents: settings.cents,
+            wet: settings.wet,
+            delay_ms: settings.delay_ms,
+            engine: settings.engine,
+            mode: settings.mode,
+        }
+    }
+}
+
+impl From<SavedPitch> for PitchSettings {
+    fn from(saved: SavedPitch) -> Self {
+        Self {
+            enabled: saved.enabled && !saved.bypass,
+            semitones: saved.semitones,
+            cents: saved.cents,
+            wet: saved.wet,
+            delay_ms: saved.delay_ms,
+            engine: saved.engine,
+            mode: saved.mode,
+        }
+    }
+}
+
 /// A derived default would give `wet` 0.
 impl Default for PitchSettings {
     fn default() -> Self {
         Self {
             enabled: false,
-            bypass: false,
             semitones: 0,
             cents: 0.0,
             wet: 1.0,
@@ -112,7 +158,6 @@ impl PitchSettings {
         let defaults = Self::default();
         Self {
             enabled: self.enabled,
-            bypass: self.bypass,
             semitones: self
                 .semitones
                 .clamp(PITCH_MIN_SEMITONES, PITCH_MAX_SEMITONES),
@@ -182,7 +227,6 @@ pub struct PitchShifter {
     refill_left: usize,
     fade: Ramp,
     wet: Ramp,
-    bypass: Ramp,
     /// The absolute sample count the hops are scheduled on.
     count: u64,
     delay_ms: f32,
@@ -210,7 +254,6 @@ impl PitchShifter {
             refill_left: 0,
             fade: Ramp::new(1.0),
             wet: Ramp::new(1.0),
-            bypass: Ramp::new(0.0),
             count: 0,
             pending: None,
             configured: false,
@@ -274,19 +317,16 @@ impl PitchShifter {
         self.retarget(target);
     }
 
-    /// The shift, wet and bypass of `settings`; `snap` adopts them at once.
+    /// The shift and wet of `settings`; `snap` adopts them at once.
     fn follow_settings(&mut self, settings: PitchSettings, snap: bool) {
         self.tight.set_octaves(settings.octaves(), snap);
         self.spectral.set_octaves(settings.octaves(), snap);
         let wet = settings.wet;
-        let bypass = if settings.bypass { 1.0 } else { 0.0 };
         if snap {
             self.wet.snap(wet);
-            self.bypass.snap(bypass);
         } else {
-            let rate = self.rate as f32;
-            self.wet.set_target(wet, WET_RAMP_SECONDS * rate);
-            self.bypass.set_target(bypass, BYPASS_FADE_SECONDS * rate);
+            self.wet
+                .set_target(wet, WET_RAMP_SECONDS * self.rate as f32);
         }
     }
 
@@ -395,9 +435,8 @@ impl PitchShifter {
         }
     }
 
-    /// The playing state's latency (bypassed too), 0 when off.  Constant
-    /// between switches; it changes only on the block a switch or a delay
-    /// change lands on.
+    /// The playing state's latency, 0 when off.  Constant between switches;
+    /// it changes only on the block a switch or a delay change lands on.
     pub fn latency_samples(&self) -> u32 {
         self.active.map_or(0, |state| self.latency_of(state))
     }
@@ -519,7 +558,7 @@ impl PitchShifter {
                         }
                     }
                 }
-                let mix = self.wet.next() * (1.0 - self.bypass.next());
+                let mix = self.wet.next();
                 let y = (dry + (wet - dry) * mix) * gain;
                 frame[0] = y;
                 frame[1] = y;
