@@ -791,6 +791,7 @@ impl AudioEngine {
         &self,
         path: std::path::PathBuf,
         source: crate::record::RecordSource,
+        dry: Option<crate::record::DryTake>,
     ) -> bool {
         let (rate, channels) = match &source {
             crate::record::RecordSource::Clock => (
@@ -810,7 +811,7 @@ impl AudioEngine {
         if rate == 0 || channels == 0 {
             return false;
         }
-        self.shared.recorder.arm(path, rate, channels, source)
+        self.shared.recorder.arm(path, rate, channels, source, dry)
     }
 
     /// Does not join.  The writer kept its own `Arc` at arm.

@@ -256,9 +256,11 @@ impl RigWerkApp {
         let source = record_source(&self.extra_outputs);
         // A virtual output that has not opened (no cable, or switched off)
         // has no rate yet.  The main output is then what is actually playing.
-        let armed = self.engine.arm_recording(path.clone(), source)
+        let armed = self.engine.arm_recording(path.clone(), source, None)
             || (!matches!(source, RecordSource::Clock)
-                && self.engine.arm_recording(path.clone(), RecordSource::Clock));
+                && self
+                    .engine
+                    .arm_recording(path.clone(), RecordSource::Clock, None));
         if armed {
             self.push_log(format!("Recording to {}.", path.display()), LogTone::Green);
         } else {

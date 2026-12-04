@@ -7,6 +7,10 @@
 //! click-free copy, taken before the tick, is what a take records unless
 //! "Record the click" is on.
 //!
+//! Each device frame carries the input frame the paths were staged with,
+//! after the input gain, the channel switches and the bridge resampler.
+//! That is the dry take, so it shares the take's frames on every backend.
+//!
 //! A chunk with no chain runtime plays the chain input delayed by its
 //! latency, so the sum keeps its phase.  DSP time is one clock read per
 //! stage: no allocation, no lock.  The total peak is the worst block.
@@ -20,7 +24,8 @@ use super::delay::{DelayLine, DelayTap, TAP_FADE_SECONDS};
 use super::denormal::DenormalGuard;
 use super::metronome::{Metronome, CLICK_LEVEL_DEFAULT_DB};
 use super::output_map::{
-    DeviceFrame, DeviceMapper, PathLines, PathTiming, MAX_ALIGN_DELAY, MAX_EXTRA_OUTPUTS,
+    DeviceFrame, DeviceMapper, PathLines, PathTiming, INPUT_LANES, MAX_ALIGN_DELAY,
+    MAX_EXTRA_OUTPUTS,
 };
 use super::path::{LiveSlots, MAX_PATHS};
 use super::plugins::MAX_ALIGN;
@@ -77,6 +82,9 @@ pub struct OutputMixer {
     resampling: bool,
     stable_since: Instant,
     paths: [PathProcessor; MAX_PATHS],
+    /// The frame every input path was staged with, carried on each device
+    /// frame for the dry take.
+    inputs: Vec<[f32; INPUT_LANES]>,
     live: LiveSlots,
     /// One line per path, after the master.  Each device taps it.
     lines: PathLines,
@@ -132,6 +140,7 @@ impl OutputMixer {
             resampling: false,
             stable_since: Instant::now(),
             paths: std::array::from_fn(|slot| PathProcessor::new(output_rate, slot)),
+            inputs: Vec::new(),
             live: LiveSlots::default(),
             lines: std::array::from_fn(|_| DelayLine::new(MAX_ALIGN_DELAY as usize)),
             send_lines: std::array::from_fn(|_| DelayLine::new(MAX_ALIGN as usize)),
@@ -180,8 +189,16 @@ impl OutputMixer {
     /// Grows every path's scratch before the callback, so a block never
     /// allocates.  A larger host block still renders; debug asserts it.
     pub fn prepare(&mut self, frames: usize) {
+        self.reserve_inputs(frames);
         for path in &mut self.paths {
             path.prepare(frames);
+        }
+    }
+
+    /// A larger block allocates once, as [`PathProcessor::reserve_block`].
+    fn reserve_inputs(&mut self, frames: usize) {
+        if self.inputs.len() < frames {
+            self.inputs.resize(frames, [0.0; INPUT_LANES]);
         }
     }
 
@@ -268,6 +285,7 @@ impl OutputMixer {
     /// [`Self::prepare`]: the scratch grows inside the callback.
     fn begin_block(&mut self, shared: &Shared, frames: usize) {
         let samples = CONTROL_RAMP_SECONDS * self.output_rate as f32;
+        self.reserve_inputs(frames);
         self.live = shared.live_slots();
         for slot in 0..MAX_PATHS {
             if !self.live.contains(slot) {
@@ -475,6 +493,7 @@ impl OutputMixer {
     /// in [`Self::finish_block`].
     #[inline]
     fn stage_front(&mut self, index: usize, left: f32, right: f32) {
+        self.inputs[index] = [left, right];
         for slot in self.live.iter() {
             if !self.paths[slot].is_return {
                 self.paths[slot].stage_input(index, left, right);
@@ -624,6 +643,11 @@ impl OutputMixer {
             } else {
                 voice * tick_gain
             };
+            let input = self.inputs[index];
+            self.device.set_input(input);
+            for mapper in extra_outputs.iter_mut() {
+                mapper.set_input(input);
+            }
             let mapped = self.device.mapped_channels();
             let clock = self
                 .device

@@ -165,7 +165,7 @@ pub use plugins::PluginHandle;
 pub use plugins::MAX_ALIGN;
 pub use plugins::MAX_EFFECTS;
 pub use plugins::{PluginFormat, PluginParamView, PluginPref, PluginView};
-pub use record::{RecordPhase, RecordSource, RecordStatus};
+pub use record::{DryInput, DryTake, RecordPhase, RecordSource, RecordStatus};
 #[cfg(any(test, feature = "test-support"))]
 pub use shared::claim_main_thread;
 pub use shared::CallbackFailure;
