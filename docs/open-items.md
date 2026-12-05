@@ -332,29 +332,14 @@ entries below still hold.
 From a review of the DSP path on 2026-12-05 (the chain in `audio/mixer`
 and `audio/path`, the built-in stages, the resampler and the ring).  The
 hard parts held up: click-free control changes, latency accounting, the
-lock-free model handoff and the drift loop.  The items below are the
-exceptions.
+lock-free model handoff and the drift loop.  The review's fixes — the
+gate key line fed while the gate runs, the gate reading unity once it is
+open, the settings setters recovering a poisoned lock, the
+ramp retarget doc — have landed; the history is in git.  One
+review correction: the settings-lock finding misread `Mutex::lock`,
+which blocks on a busy lock, so a knob move was never dropped under
+contention; only a poisoned lock dropped it.
 
-- **Dropped settings writes.**  `set_eq`, `set_gate`, `set_compressor`,
-  `set_double`, `set_pitch`, `set_cab` and `set_nam` on `PathControls`
-  (`audio/path/mod.rs`) write through `if let Ok(.. .lock())`: if the
-  audio callback's `try_lock` copy holds the guard at that moment, the
-  write and its version bump are lost, and a knob move silently does
-  not land.  The setters run on the UI thread, which may block, and the
-  callback never blocks while holding the guard, so a plain `lock()`
-  closes the window with no deadlock risk and no realtime cost.
-- **Gate key history.**  The key line is reset every block while the key
-  is *Signal* (`run_front` in `audio/mixer/path.rs`), so switching to
-  *Input* leaves the key taps reading silence for the path's latency
-  (chain, NAM and shifter).  The envelope dips toward the close
-  threshold until the history fills; a signal near the threshold can
-  duck briefly.
-- **Ramp retargeting.**  `Ramp::set_target` (`audio/mixer/ramp.rs`)
-  recomputes the step from the current position, so a target that keeps
-  moving gets a fresh window each time and lags proportionally instead
-  of converging within one `CONTROL_RAMP_SECONDS`.  Inaudible at UI
-  update rates; noted because the module doc says a control change keeps
-  its slope, which holds only for an unchanged target.
 - **Returns and the Input placements.**  An `Input`-slot compressor and
   a `BeforeEffects` gate also run on a return path, acting on its send
   sum.  Unlike *Double* and the pitch shifter, whose module docs say
