@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 
 use super::{clock, recent_dry_takes, FileInput, InputSource};
 use crate::app::RigWerkApp;
-use rigwerk_audio::{EngineState, InputFileInfo, InputFileStatus};
+use rigwerk_audio::{EngineState, InputFileInfo, InputFileStatus, RecordPhase, RecordSource};
 
 struct TempDir(PathBuf);
 
@@ -386,4 +386,88 @@ fn rec_with_a_file_parked_at_its_end_starts_it_from_the_top() {
 
     assert_eq!(app.engine.shared.file_feed.take_start_mark(), Some(0));
     assert_eq!(app.file_input.status.position, 64);
+}
+
+fn clock_running(app: &mut RigWerkApp) {
+    app.engine.state = EngineState::Running;
+    app.engine
+        .shared
+        .set_output(48_000, 64, rigwerk_audio::OutputMode::Standard, "test");
+    app.engine.shared.clock_output.set_channels(2);
+}
+
+fn wait_phase(app: &mut RigWerkApp, phase: RecordPhase) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while app.engine_recording_status().phase != phase {
+        assert!(std::time::Instant::now() < deadline, "never {phase:?}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// One clock frame, as the mixer pushes it.  Returns the take's frames.
+fn push_clock_frame(app: &mut RigWerkApp) -> u64 {
+    app.engine
+        .shared
+        .recorder
+        .push(RecordSource::Clock, &[0.5, 0.5], [0.0; 2]);
+    app.engine_recording_status().frames
+}
+
+#[test]
+fn a_take_waiting_for_the_file_starts_when_the_strip_goes_to_device() {
+    use rigwerk_audio::TakeStart;
+
+    let dir = TempDir::new("held-device");
+    let path = wav(&dir.0, "take dry.wav", 2, 48_000);
+    let mut app = app();
+    app.set_record_folder(dir.0.to_string_lossy().into_owned());
+    clock_running(&mut app);
+    assert!(app.load_input_file(&path));
+    app.set_input_source(InputSource::File);
+    assert_eq!(app.take_start(), TakeStart::WithFile);
+    app.start_recording();
+    wait_phase(&mut app, RecordPhase::Recording);
+    assert_eq!(push_clock_frame(&mut app), 0, "held for the file");
+
+    app.set_input_source(InputSource::Device);
+    assert_eq!(push_clock_frame(&mut app), 1, "the device starts the take");
+    assert_eq!(app.engine_recording_status().phase, RecordPhase::Recording);
+    app.stop_recording();
+    wait_phase(&mut app, RecordPhase::Idle);
+}
+
+#[test]
+fn a_file_that_fails_to_reopen_does_not_hold_the_next_take() {
+    let dir = TempDir::new("held-reopen");
+    let path = wav(&dir.0, "take dry.wav", 2, 48_000);
+    let mut app = app();
+    app.set_record_folder(dir.0.to_string_lossy().into_owned());
+    clock_running(&mut app);
+    assert!(app.load_input_file(&path));
+    app.set_input_source(InputSource::File);
+    app.start_recording();
+    wait_phase(&mut app, RecordPhase::Recording);
+    assert_eq!(push_clock_frame(&mut app), 0, "held for the file");
+
+    std::fs::remove_file(&path).expect("remove");
+    app.engine.start_preview();
+    clock_running(&mut app);
+    app.publish_input_file();
+    assert!(app.file_input.error.is_some(), "the reopen failed");
+    assert!(app.file_input.is_file());
+    assert_ne!(
+        app.engine_recording_status().phase,
+        RecordPhase::Recording,
+        "a new run does not carry the held take"
+    );
+
+    app.start_recording();
+    wait_phase(&mut app, RecordPhase::Recording);
+    assert_eq!(
+        push_clock_frame(&mut app),
+        1,
+        "the next take starts at once"
+    );
+    app.stop_recording();
+    wait_phase(&mut app, RecordPhase::Idle);
 }

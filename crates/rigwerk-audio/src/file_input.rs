@@ -268,6 +268,12 @@ impl FileFeed {
         self.start_with_take.store(on, Ordering::Release);
     }
 
+    /// Clears a pending start and says whether one was waiting.  If the
+    /// callback already fired it, the mixer releases the take at the mark.
+    pub fn cancel_start_with_take(&self) -> bool {
+        self.start_with_take.swap(false, Ordering::AcqRel)
+    }
+
     /// Clock mixer side.  The ring index of the frame a held take starts
     /// on, once.
     pub fn take_start_mark(&self) -> Option<u64> {

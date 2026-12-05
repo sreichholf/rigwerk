@@ -903,6 +903,10 @@ impl AudioEngine {
     /// File mode.  The device stays open as the clock either way.
     pub fn set_file_input(&self, on: bool) {
         self.shared.file_feed.set_active(on);
+        // An inactive feed never starts a take held for it.
+        if !on && self.shared.file_feed.cancel_start_with_take() {
+            self.shared.recorder.release_hold();
+        }
     }
 
     /// The next input block starts popping.  A pending seek holds it

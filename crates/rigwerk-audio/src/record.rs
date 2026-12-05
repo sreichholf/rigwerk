@@ -85,7 +85,8 @@ pub struct DryTake {
 pub enum TakeStart {
     Now,
     /// Held until the clock mixer reaches the frame that carries the file
-    /// input's first sample ([`Recorder::release_hold`]).
+    /// input's first sample ([`Recorder::release_hold`]), or at once when
+    /// the input leaves File mode first.
     WithFile,
 }
 
@@ -505,7 +506,7 @@ impl Recorder {
         true
     }
 
-    /// Audio thread.  The next push is the take's first frame.
+    /// The next push is the take's first frame.
     #[inline]
     pub fn release_hold(&self) {
         self.inner.held.store(false, Ordering::Relaxed);
