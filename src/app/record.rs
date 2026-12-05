@@ -114,6 +114,18 @@ pub(crate) fn lost_samples_label(count: u64) -> String {
     }
 }
 
+/// The Rec button's label while `status` is the take.
+pub(crate) fn take_label(status: &RecordStatus) -> String {
+    if matches!(
+        status.phase,
+        RecordPhase::Recording | RecordPhase::Arming | RecordPhase::Finishing
+    ) {
+        format!("Rec {}", format_elapsed(status.frames, status.rate))
+    } else {
+        "Rec".to_owned()
+    }
+}
+
 /// On Windows the virtual output's saved name is "RigWerk Out", not
 /// "CABLE Input", so a cable added as an ordinary extra output is still
 /// matched by name.
@@ -260,6 +272,11 @@ fn local_stamp() -> Option<String> {
 }
 
 impl RigWerkApp {
+    /// The Rec button's label: *Rec*, or the running take's elapsed time.
+    pub(crate) fn record_label(&self) -> String {
+        take_label(&self.engine.recording_status())
+    }
+
     /// Also notes a finished take's dry file for *Reamp this take*.
     pub(crate) fn engine_recording_status(&mut self) -> RecordStatus {
         let status = self.engine.recording_status();

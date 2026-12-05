@@ -8,6 +8,8 @@ use crate::app::Page;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
 use rigwerk_audio::CallbackFailure;
 
+use super::{title_bar_fit, TitleBarFit, TitleBarWidths};
+
 #[test]
 fn the_title_bar_names_mute_setup_and_the_tuner_but_no_classic_menu() {
     let mut app = blank_app();
@@ -32,6 +34,136 @@ fn the_view_switch_stays_on_the_title_bar_on_every_screen() {
         let tree = accesskit_frame(|ui| app.title_bar(ui));
         let _ = node_named(&tree, "Mixer");
         let _ = node_named(&tree, "Board");
+    }
+}
+
+fn bar_widths(available: f32, session: f32) -> TitleBarWidths {
+    TitleBarWidths {
+        available,
+        core: 600.0,
+        session,
+        latency: 60.0,
+        beat: 20.0,
+        session_floor: 10.0,
+    }
+}
+
+#[test]
+fn the_title_bar_keeps_the_name_then_drops_the_beat_then_the_latency() {
+    let wide = title_bar_fit(bar_widths(1000.0, 120.0));
+    assert_eq!(
+        wide,
+        TitleBarFit {
+            session: 120.0,
+            show_beat: true,
+            show_latency: true,
+        }
+    );
+
+    // Longer than the room, so only the name is cut.
+    let long = title_bar_fit(bar_widths(900.0, 300.0));
+    assert_eq!(
+        long,
+        TitleBarFit {
+            session: 220.0,
+            show_beat: true,
+            show_latency: true,
+        }
+    );
+
+    // The beat's room buys the floor with the latency still shown.
+    let narrow = title_bar_fit(bar_widths(675.0, 300.0));
+    assert_eq!(
+        narrow,
+        TitleBarFit {
+            session: 15.0,
+            show_beat: false,
+            show_latency: true,
+        }
+    );
+
+    // Both go; the core is untouched and still fits.
+    let narrowest = title_bar_fit(bar_widths(650.0, 300.0));
+    assert_eq!(
+        narrowest,
+        TitleBarFit {
+            session: 50.0,
+            show_beat: false,
+            show_latency: false,
+        }
+    );
+}
+
+/// The title bar as the frame draws it at the minimum window: the panel's
+/// own 12 pt side margins are inside the 1040.
+fn title_bar_at(app: &mut crate::app::RigWerkApp) -> egui::accesskit::TreeUpdate {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::ui::theme::configure_style(&ctx);
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1040.0, 700.0),
+        )),
+        ..Default::default()
+    };
+    run_frame(&ctx, input, |ui| {
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(12, 10))
+            .show(ui, |ui| app.title_bar(ui));
+    })
+    .platform_output
+    .accesskit_update
+    .expect("accesskit tree")
+}
+
+/// The session node's label, whether the full name or its ellipsis.
+fn session_shown(tree: &egui::accesskit::TreeUpdate, full: &str) -> Option<String> {
+    tree.nodes
+        .iter()
+        .filter_map(|(_, node)| node.label())
+        .find(|label| {
+            full.starts_with(label.trim_end_matches('…'))
+                && (*label == full || label.ends_with('…'))
+        })
+        .map(str::to_owned)
+}
+
+#[test]
+fn the_minimum_window_keeps_the_title_bar_controls() {
+    let mut app = blank_app();
+    app.metronome_running = true;
+    app.snapshot.metronome_beat = 1;
+    let tree = title_bar_at(&mut app);
+    for label in ["Start", "Mixer", "Board", "Tuner", "Setup", "Mute"] {
+        let _ = node_named(&tree, label);
+    }
+    let session = app.session_label();
+    assert!(
+        session_shown(&tree, &session).is_some(),
+        "the session label is on the bar"
+    );
+    let _ = node_named(&tree, &app.metronome_label(true));
+}
+
+#[test]
+fn a_long_session_name_is_shortened_without_losing_the_controls() {
+    let mut app = blank_app();
+    let name: String = "Lead guitar with the big pedalboard and both amps and cabinet"
+        .chars()
+        .take(60)
+        .collect();
+    assert_eq!(name.chars().count(), 60);
+    app.session_name = name;
+    let full = app.session_label();
+    let tree = title_bar_at(&mut app);
+    let shown = session_shown(&tree, &full).expect("the session label is on the bar");
+    assert!(
+        shown.ends_with('…'),
+        "the long name is shortened: {shown:?}"
+    );
+    for label in ["Start", "Mixer", "Board", "Tuner", "Setup", "Mute"] {
+        let _ = node_named(&tree, label);
     }
 }
 

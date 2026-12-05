@@ -41,12 +41,9 @@ pub(crate) use text_field::TextField;
 pub(crate) use slider::nudge_slider;
 
 use eframe::egui;
-use egui::{
-    Align, Color32, CornerRadius, FontFamily, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2,
-};
+use egui::{Align, Color32, CornerRadius, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::ui::fonts::Face;
-use crate::ui::theme::ts;
 use crate::ui::theme::{font, palette, with_alpha, Palette, TypeRole};
 use rigwerk_audio::EngineState;
 
@@ -80,10 +77,9 @@ pub(crate) fn micro_label(text: &str, color: Color32) -> RichText {
         .strong()
 }
 
-pub(crate) fn mono(text: impl Into<String>, color: Color32, size: f32) -> RichText {
+pub(crate) fn mono(text: impl Into<String>, color: Color32, role: TypeRole) -> RichText {
     RichText::new(text)
-        .family(FontFamily::Monospace)
-        .size(ts(size))
+        .font(font(Face::Mono, role))
         .color(color)
 }
 
@@ -139,7 +135,7 @@ pub(crate) fn progress_line(
     ui.horizontal(|ui| {
         ui.label(micro_label(label, colours.text3));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(mono(value, color, 9.0));
+            ui.label(mono(value, color, TypeRole::Micro));
         });
     });
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 4.0), Sense::hover());

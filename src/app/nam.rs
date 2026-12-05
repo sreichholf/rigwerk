@@ -15,7 +15,7 @@ use raw_window_handle::{
 
 use crate::app::chain::ChainSelection;
 use crate::app::paths::NamBlock;
-use crate::app::screen::Sheet;
+use crate::app::screen::{ConfirmAction, Sheet};
 use crate::app::{LogTone, RigWerkApp};
 use rigwerk_audio::nam::{
     prepare_nam_file, scan_nam_folder, slim_submodel, NamCatalogEntry, NamFile, NamLoad,
@@ -400,8 +400,8 @@ impl RigWerkApp {
     /// or when the click only armed the confirmation
     /// ([`Self::nam_confirm_pending`]).
     pub(crate) fn request_nam_block(&mut self, slot: usize) -> Option<usize> {
-        let path = self.paths.get(slot).and_then(Option::as_ref)?;
-        if path.nam.len() >= MAX_NAM_BLOCKS {
+        let count = self.paths.get(slot).and_then(Option::as_ref)?.nam.len();
+        if count >= MAX_NAM_BLOCKS {
             self.push_log(
                 format!("{MAX_NAM_BLOCKS} NAM blocks is the most one path runs."),
                 LogTone::Amber,
@@ -409,22 +409,22 @@ impl RigWerkApp {
             return None;
         }
         // The block about to be the fifth one is what asks.
-        if path.nam.len() + 1 >= NAM_SOFT_LIMIT && self.nam_confirm != Some(slot) {
-            self.nam_confirm = Some(slot);
-            return None;
+        if count + 1 >= NAM_SOFT_LIMIT {
+            let action = ConfirmAction::AddNamBlock(slot);
+            if !self.take_confirm(action) {
+                self.arm_confirm(action);
+                return None;
+            }
+        } else {
+            self.cancel_confirm();
         }
-        self.nam_confirm = None;
         self.add_nam_block(slot)
     }
 
     /// Whether the sheet is waiting for a second click before it adds
     /// another block to `slot`.
     pub(crate) fn nam_confirm_pending(&self, slot: usize) -> bool {
-        self.nam_confirm == Some(slot)
-    }
-
-    pub(crate) fn cancel_nam_block(&mut self) {
-        self.nam_confirm = None;
+        self.confirm_armed(ConfirmAction::AddNamBlock(slot))
     }
 
     /// Removes the block at `index`.  The audio side parks the model when it

@@ -11,7 +11,6 @@ use crate::app::screenshot;
 use crate::app::{Page, RigWerkApp};
 use crate::ui::brand;
 use crate::ui::fonts::Face;
-use crate::ui::theme::ts;
 use crate::ui::theme::{configure_style, font, palette, with_alpha, TypeRole};
 
 /// Command and shift, and nothing else.  `matches_exact` rejects Alt;
@@ -174,14 +173,14 @@ impl eframe::App for RigWerkApp {
                         RichText::new(
                             "Windows: ASIO and WASAPI (DirectSound and MME when the host lists them). Mixer can add WASAPI extra outputs; the virtual output uses an installed virtual cable such as VB-Audio Cable. Linux: PipeWire is the low-latency path (own nodes linked to the source and sink you pick), with direct ALSA hw: available and PulseAudio on the system side. PipeWire clocks can add extra outputs and RigWerk Out. The ALSA buffer is compared with the PipeWire graph buffer instead of hiding a mismatch.",
                         )
-                        .size(ts(10.5))
+                        .font(font(Face::Sans, TypeRole::Secondary))
                         .color(colours.ok_text),
                     );
                     ui.label(
                         RichText::new(
                             "Pick any listed input and output. Whether one interface can do both jobs at once depends on its driver; RigWerk reports what that driver allows instead of guessing.",
                         )
-                        .size(ts(10.0))
+                        .font(font(Face::Sans, TypeRole::Secondary))
                         .color(colours.text2),
                     );
                     ui.add_space(8.0);
@@ -241,6 +240,7 @@ impl eframe::App for RigWerkApp {
         self.sheet_host(&ctx);
         self.drawer_host(&ctx);
         self.handle_shell_keys(&ctx);
+        self.cancel_confirm_after_press(&ctx);
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
@@ -353,10 +353,41 @@ impl RigWerkApp {
         if setup {
             self.open_setup(crate::app::screen::SetupSection::Devices);
         }
-        if escape {
+        if escape && !self.cancel_confirm() {
             self.close_innermost();
         }
     }
+
+    /// An armed confirm survives the frame that armed it.  A pointer press
+    /// on any later frame cancels it, except the armed control's own: it
+    /// refreshed `confirm_frame` while pressed so its release can take it.
+    fn cancel_confirm_after_press(&mut self, ctx: &egui::Context) {
+        let frame = ctx.cumulative_frame_nr();
+        if self.chrome.confirm.is_some() && self.chrome.confirm_frame.is_none() {
+            self.chrome.confirm_frame = Some(frame);
+        }
+        let pressed = ctx.input(|i| i.pointer.any_pressed());
+        if confirm_clears(
+            self.chrome.confirm.is_some(),
+            self.chrome.confirm_frame,
+            frame,
+            pressed,
+        ) {
+            self.chrome.confirm = None;
+            self.chrome.confirm_frame = None;
+        }
+    }
+}
+
+/// Whether an armed confirm clears this frame: it survives the frame that
+/// armed it, and a pointer press on any later frame cancels it.
+fn confirm_clears(
+    has_confirm: bool,
+    confirm_frame: Option<u64>,
+    frame: u64,
+    pressed: bool,
+) -> bool {
+    has_confirm && pressed && confirm_frame.is_some_and(|armed| armed < frame)
 }
 
 impl RigWerkApp {

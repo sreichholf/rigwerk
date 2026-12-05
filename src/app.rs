@@ -221,9 +221,6 @@ pub struct RigWerkApp {
     pub(crate) nam_paste_down: bool,
     /// Started the first time a block needs one.
     pub(crate) nam_loader: Option<nam::NamLoader>,
-    /// Waiting because the path already runs
-    /// [`MAX_NAM_BLOCKS`](rigwerk_audio::MAX_NAM_BLOCKS) of DSP.
-    pub(crate) nam_confirm: Option<usize>,
     /// Dismissed or acted on once.
     pub(crate) nam_warning: Option<nam::NamLoadWarning>,
     pub(crate) cab_folder: String,
@@ -242,7 +239,6 @@ pub struct RigWerkApp {
     pub(crate) file_input: file_input::FileInput,
     pub(crate) sessions: Vec<Session>,
     pub(crate) selected_session: Option<usize>,
-    pub(crate) pending_delete: Option<usize>,
     pub(crate) log: Vec<LogEntry>,
     pub(crate) started: Instant,
     pub(crate) screenshot: Option<ScreenshotJob>,
@@ -510,7 +506,6 @@ impl RigWerkApp {
             native_window: None,
             nam_paste_down: false,
             nam_loader: None,
-            nam_confirm: None,
             nam_warning: None,
             cab_folder: String::new(),
             cab_catalog: cab::CabCatalog::default(),
@@ -522,7 +517,6 @@ impl RigWerkApp {
             file_input: file_input::FileInput::default(),
             sessions: Vec::new(),
             selected_session: None,
-            pending_delete: None,
             log: Vec::new(),
             started: Instant::now(),
             screenshot: None,

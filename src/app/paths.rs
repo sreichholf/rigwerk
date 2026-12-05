@@ -8,6 +8,7 @@ use crate::app::cab::CabInstall;
 use crate::app::chain::{ChainSelection, ChainStage};
 use crate::app::nam::NamInstall;
 use crate::app::presence::StagePresence;
+use crate::app::screen::ConfirmAction;
 use crate::app::settings::{default_path_name, ExtraOutputPref, PathPref};
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
@@ -1274,14 +1275,15 @@ impl RigWerkApp {
 
     /// *Remove* in a path's name menu, a two-click confirm: the first click
     /// arms it (`false`), the second removes the path (`true` once it is
-    /// gone).  Arming another path disarms the first.
+    /// gone).  Arming another action disarms this one.
     pub(crate) fn request_remove_path(&mut self, slot: usize) -> bool {
-        if self.chrome.remove_confirm != Some(slot) {
-            self.chrome.remove_confirm = Some(slot);
-            return false;
+        let action = ConfirmAction::RemovePath(slot);
+        if self.take_confirm(action) {
+            self.remove_path(slot)
+        } else {
+            self.arm_confirm(action);
+            false
         }
-        self.chrome.remove_confirm = None;
-        self.remove_path(slot)
     }
 
     /// The path whose strip carries the DSP marker: the one with the

@@ -12,23 +12,78 @@ use crate::app::settings::rate_label;
 use crate::app::{Page, RigWerkApp};
 use crate::ui::brand;
 use crate::ui::theme::{font, palette, tune_button_visuals, tune_ghost_visuals, Face, TypeRole};
-use crate::ui::widgets::{engine_state_label, segmented};
+use crate::ui::widgets::{engine_state_label, segmented, text_width};
 use rigwerk_audio::EngineState;
 
 const DRAWER_W: f32 = 460.0;
 /// How far the sheet's resize handle reaches, above the edge and inside.
 const GRAB: f32 = 10.0;
 
+/// The gap the title bar puts between its items.
+const BAR_GAP: f32 = 6.0;
+/// The logo image, the bridge's state dot, and the bar's control height.
+const LOGO: f32 = 24.0;
+const STATE_DOT: f32 = 8.0;
+const BAR_CONTROL_H: f32 = 32.0;
+/// The smallest control and the arrow beside it, in points.
+const BAR_BUTTON_MIN: f32 = 32.0;
+const BAR_ARROW_MIN: f32 = 22.0;
+
+/// The measured widths the bar chooses from.  `core` is every item that
+/// never drops, its own gaps included; the session label, the latency
+/// readout and the beat number are measured apart so the choice is pure.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TitleBarWidths {
+    pub(crate) available: f32,
+    pub(crate) core: f32,
+    pub(crate) session: f32,
+    pub(crate) latency: f32,
+    /// The width the beat number adds to the metronome label.
+    pub(crate) beat: f32,
+    /// The ellipsis alone: the narrowest the session label may be.
+    pub(crate) session_floor: f32,
+}
+
+/// What the bar shows of its three droppable items.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TitleBarFit {
+    /// The widest the session label may be.
+    pub(crate) session: f32,
+    pub(crate) show_beat: bool,
+    pub(crate) show_latency: bool,
+}
+
+/// The session name goes first, then the beat, then the latency.  A name
+/// that still has room keeps it, so only a name longer than the room is
+/// shortened.
+pub(crate) fn title_bar_fit(widths: TitleBarWidths) -> TitleBarFit {
+    let room = |beat: bool, latency: bool| {
+        widths.available
+            - widths.core
+            - if latency { widths.latency } else { 0.0 }
+            - if beat { widths.beat } else { 0.0 }
+    };
+    let show_beat = room(true, true) >= widths.session_floor;
+    let show_latency = room(false, true) >= widths.session_floor;
+    let session = widths.session.min(room(show_beat, show_latency).max(0.0));
+    TitleBarFit {
+        session,
+        show_beat,
+        show_latency,
+    }
+}
+
 impl RigWerkApp {
     pub(crate) fn title_bar(&mut self, ui: &mut egui::Ui) {
         let colours = palette(ui.ctx());
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            ui.set_height(32.0);
+            ui.spacing_mut().item_spacing.x = BAR_GAP;
+            ui.set_height(BAR_CONTROL_H);
+            let fit = title_bar_fit(self.title_bar_widths(ui));
             let mark = brand::texture(ui.ctx(), brand::Mark::Compact);
             let response = ui
                 .add(
-                    egui::Image::new(egui::load::SizedTexture::new(mark.id(), Vec2::splat(24.0)))
+                    egui::Image::new(egui::load::SizedTexture::new(mark.id(), Vec2::splat(LOGO)))
                         .sense(egui::Sense::click())
                         .alt_text("About RigWerk"),
                 )
@@ -48,11 +103,13 @@ impl RigWerkApp {
             {
                 self.open_about();
             }
-            self.session_button(ui);
+            self.session_button(ui, fit.session);
             self.bridge_control(ui);
-            self.latency_readout(ui);
+            if fit.show_latency {
+                self.latency_readout(ui);
+            }
             self.record_control(ui);
-            self.metronome_control(ui);
+            self.metronome_control(ui, fit.show_beat);
             let mut which = usize::from(self.chrome.board);
             let view = segmented(ui, &mut which, &["Mixer", "Board"]);
             // A click on the view that is already chosen still leaves Tuner
@@ -82,6 +139,52 @@ impl RigWerkApp {
         });
     }
 
+    /// Every label the bar shows now, in the fonts it draws them with.  The
+    /// gaps count the separators once each; the latency carries its own, so
+    /// hiding it drops both.
+    fn title_bar_widths(&self, ui: &egui::Ui) -> TitleBarWidths {
+        let control_font = font(Face::Sans, TypeRole::Control);
+        let title_font = font(Face::Sans, TypeRole::Title);
+        let secondary_font = font(Face::Mono, TypeRole::Secondary);
+        let pad = ui.spacing().button_padding.x * 2.0;
+        let button = |label: &str, font: &egui::FontId| {
+            (text_width(ui, label, font) + pad).max(BAR_BUTTON_MIN)
+        };
+        let arrow = |label: &str| (text_width(ui, label, &control_font) + pad).max(BAR_ARROW_MIN);
+        let label_width = |label: &str, font: &egui::FontId| text_width(ui, label, font);
+
+        let beat = self.metronome_label(true);
+        let plain = self.metronome_label(false);
+        let mute = if self.mute { "Muted" } else { "Mute" };
+        let verb = if self.is_active() { "Stop" } else { "Start" };
+        let items = [
+            LOGO,
+            text_width(ui, "RigWerk", &title_font) + pad,
+            STATE_DOT,
+            label_width(engine_state_label(self.engine_state()), &control_font),
+            button(verb, &control_font),
+            button(&self.record_label(), &control_font),
+            arrow("▾"),
+            button(&plain, &control_font),
+            arrow("▾"),
+            label_width("Mixer", &control_font) + pad + label_width("Board", &control_font) + pad,
+            button(mute, &control_font),
+            button("Setup", &control_font),
+            button("Tuner", &control_font),
+        ];
+        let gap = ui.spacing().item_spacing.x;
+        TitleBarWidths {
+            available: ui.available_width(),
+            // Thirteen core items leave twelve separators; the session
+            // label always adds its own gap.
+            core: items.iter().sum::<f32>() + 13.0 * gap,
+            session: button(&self.session_label(), &control_font),
+            latency: text_width(ui, &self.latency_label(), &secondary_font) + gap,
+            beat: (button(&beat, &control_font) - button(&plain, &control_font)).max(0.0),
+            session_floor: text_width(ui, "…", &control_font),
+        }
+    }
+
     fn screen_button(&mut self, ui: &mut egui::Ui, label: &str, on: bool, page: Page) {
         if bar_button(ui, label, on).clicked() {
             self.page = if on { Page::Console } else { page };
@@ -97,7 +200,7 @@ impl RigWerkApp {
             EngineState::Preview => colours.warn,
             _ => colours.text3,
         };
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(STATE_DOT), egui::Sense::hover());
         ui.painter().circle_filled(rect.center(), 4.0, colour);
         ui.label(
             RichText::new(label)
@@ -126,13 +229,17 @@ impl RigWerkApp {
 
     fn latency_readout(&mut self, ui: &mut egui::Ui) {
         let colours = palette(ui.ctx());
-        let estimate = self.heard_estimate();
         ui.label(
-            RichText::new(format!("≈ {}", format_ms(estimate.total_ms)))
+            RichText::new(self.latency_label())
                 .font(font(Face::Mono, TypeRole::Secondary))
                 .color(colours.text2),
         )
         .on_hover_text(self.heard_summary());
+    }
+
+    /// The clock output's estimate, as the bar shows it.
+    pub(crate) fn latency_label(&self) -> String {
+        format!("≈ {}", format_ms(self.heard_estimate().total_ms))
     }
 
     fn mute_button(&mut self, ui: &mut egui::Ui) {
@@ -608,7 +715,7 @@ fn bar_button(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
                     .color(text),
             )
             .corner_radius(CornerRadius::same(4))
-            .min_size(Vec2::new(32.0, 32.0)),
+            .min_size(Vec2::new(BAR_CONTROL_H, BAR_CONTROL_H)),
         )
     })
     .inner

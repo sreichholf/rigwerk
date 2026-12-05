@@ -31,8 +31,9 @@ Contents: [principles](#1-principles) · [words](#2-ubiquitous-language) ·
    explanations.  Hover text explains; the setup guide teaches.
 6. **Nothing modal while the bridge plays** except the measure-latency
    window.  Destructive actions (remove a path, delete a session, load a
-   session over unsaved edits) use a two-click inline confirm, and no
-   destructive action is on a key (§8).
+   session over unsaved edits) use a two-click inline confirm; any other
+   press or Esc cancels the armed click, and no destructive action is on
+   a key (§8).
 7. **Desk first.**  Mouse and keyboard.  Designed at 1440 × 900 points; it
    must work down to the minimum window, 1040 × 700 points.
 8. **Stillness except for data.**  A screen, sheet or drawer appears and
@@ -204,6 +205,11 @@ Left to right:
 - **Setup** (Ctrl+,).
 - **Mute**: mutes the master (Ctrl+Shift+M).  While muted it is filled with
   the accent and reads *Muted*.
+
+The session label is capped: a name that does not fit ends in an ellipsis.  When
+the bar is too narrow for everything, the beat number goes first, then the
+latency readout.  *Start/Stop*, *Mixer*, *Board*, *Tuner*, *Setup* and *Mute*
+never drop.
 
 The bar carries the three a performer watches — bridge state, latency and
 recording — and the transport controls beside them.  Every other reading is
@@ -674,6 +680,12 @@ the scrim closes it.
   with no border, such as a name or a menu row, fills `slot` on hover.
   A dashed add target turns its dashes `accent`. A path-coloured
   control (a Plays dot, a colour swatch) hovers in that path colour.
+- Keyboard focus is its own mark: a 1.5 pt `accent` ring inside the
+  control's edge, on every painted control, the faders included.  It is
+  not selection; a selected row keeps its accent fill and stroke, and a
+  focused unselected row only gains the ring.  egui's own buttons and text
+  fields have no face for focus apart from `active`, so they show the
+  hover face while focused.
 - Segmented controls for exclusive choices; toggle chips for
   independent switches.
 - Dropdowns show the value and a chevron; from 8 items they have a filter.
@@ -939,12 +951,14 @@ it (not the limiter warning).  Filter: *All*, *Warnings*,
   navigation actions map to anchors: `OpenRouting` → `Output(id)`,
   `OpenDevices` → `Setup(Devices)`, `OpenDiagnostics` → the diagnostics
   sheet, `ShowFollower` and `ShowOutput` → `Output(id)`.
-- A new issue makes the count pulse once.  A new error also raises the
-  banner under the title bar, which stays until the error clears or is
-  dismissed.  A disconnected device shows this banner, with *Rescan* and
-  *Open Setup*; a banner for a stopped real-time callback offers *Open
-  diagnostics* instead, because rescanning devices cannot fix a plugin that
-  panicked.
+- A new issue makes the count pulse once.  An error raises the banner under
+  the title bar only when it stops the bridge or the paths overrun the
+  buffer (`IssueKey::BridgeStopped` and `IssueKey::Dsp`); every other error,
+  and every warning, stays in the drawer and the count.  The banner stays
+  until the error clears or is dismissed.  A disconnected device shows this
+  banner, with *Rescan* and *Open Setup*; a banner for a stopped real-time
+  callback offers *Open diagnostics* instead, because rescanning devices
+  cannot fix a plugin that panicked.
 - An overload that outgrows a native PipeWire low-latency graph offers
   *Restart at N frames*.  It opens a small *DSP buffer* window that
   explains the current and new block and asks before the bridge stops;
@@ -1074,14 +1088,12 @@ values; widgets read the active one, never a literal colour.
   `sans-semibold`, `mono`, `mono-medium`).  epaint 0.37 can set variable
   axes (`FontTweak::coords`), but static files are simpler and smaller after
   subsetting.
-- Scale (pt at 100 %): 11 grid headers, meter scale; 12 secondary, status
-  bar; 13 body, rows; 14 strip names, buttons; 15 title, sheet title; 18
-  Setup headings; 22 tuner strings; 44 tuner cents; 104 tuner note.  The note
-  is the largest text, and 104 pt is what fits its 150 pt readout; the type
-  scale's roles are all at 100 % (the interface size zooms them).
-- Some readouts pass a raw size through `ts()` — `widgets::mono`, the tuner
-  gauge and the calibration window — which applies a 1.2 reading scale
-  (`docs/open-items.md`).
+- Scale (pt at 100 %): 10 micro labels (the tuner gauges, the calibration
+  window); 11 grid headers, meter scale; 12 secondary, status bar; 13 body,
+  rows; 14 strip names, buttons; 15 title, sheet title; 18 Setup headings;
+  22 tuner strings; 32 the measured latency; 44 tuner cents; 104 tuner note.
+  The note is the largest text, and 104 pt is what fits its 150 pt readout;
+  the type scale's roles are all at 100 % (the interface size zooms them).
 
 ### 7.4 Shape and space
 

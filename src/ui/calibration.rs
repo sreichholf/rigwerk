@@ -2,16 +2,12 @@
 //! shown as one value.
 
 use eframe::egui;
-use egui::{
-    Align, Align2, Color32, CornerRadius, FontFamily, FontId, Layout, Margin, RichText, Stroke,
-    Vec2,
-};
+use egui::{Align, Align2, Color32, CornerRadius, Layout, Margin, RichText, Stroke, Vec2};
 
 use crate::app::calibration::CalibrationPhase;
 use crate::app::latency::{utc_stamp, LoopbackKind};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::ts;
 use crate::ui::theme::{font, palette, with_alpha, Palette, TypeRole};
 use crate::ui::widgets::{micro_label, mono, progress_line, segmented_hinted};
 
@@ -88,14 +84,14 @@ impl RigWerkApp {
                         rect.center(),
                         Align2::CENTER_CENTER,
                         "RT",
-                        FontId::new(ts(9.0), FontFamily::Monospace),
+                        font(Face::Mono, TypeRole::Micro),
                         colours.accent_text,
                     );
                     ui.add_space(2.0);
                     ui.vertical(|ui| {
                         ui.label(
                             RichText::new("Measure the loopback")
-                                .size(ts(14.0))
+                                .font(font(Face::Sans, TypeRole::Heading))
                                 .color(colours.text)
                                 .strong(),
                         );
@@ -103,7 +99,7 @@ impl RigWerkApp {
                             RichText::new(
                                 "Plays a short click, hears it come back, and reports the loopback's delay.",
                             )
-                            .size(ts(10.0))
+                            .font(font(Face::Sans, TypeRole::Secondary))
                             .color(colours.text2),
                         );
                     });
@@ -129,7 +125,9 @@ impl RigWerkApp {
                 ui.add_space(5.0);
                 ui.add(
                     egui::Label::new(
-                        RichText::new(loopback.advice()).size(ts(10.5)).color(colours.text2),
+                        RichText::new(loopback.advice())
+                            .font(font(Face::Sans, TypeRole::Secondary))
+                            .color(colours.text2),
                     )
                     .wrap(),
                 );
@@ -180,7 +178,7 @@ impl RigWerkApp {
                             RichText::new(
                                 "The mix on the main output is muted while it measures. The click ignores that output's mute and fader, so a muted output still plays it. Extra outputs keep playing. Keep the loopback connected.",
                             )
-                            .size(ts(10.5))
+                            .font(font(Face::Sans, TypeRole::Secondary))
                             .color(colours.warn),
                         )
                         .wrap(),
@@ -202,13 +200,15 @@ impl RigWerkApp {
                                 ui.set_width(496.0);
                                 ui.label(
                                     RichText::new("The measurement did not finish")
-                                        .size(ts(11.0))
+                                        .font(font(Face::Sans, TypeRole::Secondary))
                                         .color(colours.warn)
                                         .strong(),
                                 );
                                 ui.add(
                                     egui::Label::new(
-                                        RichText::new(reason).size(ts(10.5)).color(colours.text2),
+                                        RichText::new(reason)
+                                            .font(font(Face::Sans, TypeRole::Secondary))
+                                            .color(colours.text2),
                                     )
                                     .wrap(),
                                 );
@@ -244,7 +244,9 @@ impl RigWerkApp {
                         ui.add_space(8.0);
                         ui.add(
                             egui::Label::new(
-                                RichText::new(reason).size(ts(10.0)).color(colours.text3),
+                                RichText::new(reason)
+                                    .font(font(Face::Sans, TypeRole::Secondary))
+                                    .color(colours.text3),
                             )
                             .wrap(),
                         );
@@ -256,7 +258,7 @@ impl RigWerkApp {
                                  and correlated. The click ignores the clock output's mute and \
                                  fader, so a muted output still plays it.",
                             )
-                            .size(ts(10.0))
+                            .font(font(Face::Sans, TypeRole::Secondary))
                             .color(colours.text3),
                         );
                     }
@@ -292,8 +294,7 @@ fn measured_summary(
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(format!("{:.1}", measured.latency_ms))
-                .family(FontFamily::Monospace)
-                .size(ts(28.0))
+                .font(font(Face::Mono, TypeRole::Display))
                 .color(if stale.is_some() {
                     colours.warn
                 } else {
@@ -307,7 +308,7 @@ fn measured_summary(
                     "ms · measured loopback (OUT → {} → IN)",
                     measured.loopback.label()
                 ))
-                .size(ts(11.0))
+                .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text),
             );
             ui.label(
@@ -318,20 +319,22 @@ fn measured_summary(
                     measured.confidence * 100.0,
                     utc_stamp(measured.measured_at)
                 ))
-                .size(ts(10.0))
+                .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text2),
             );
         });
     });
     ui.add_space(6.0);
     ui.add(
-        egui::Label::new(RichText::new(measured.summary(stale)).size(ts(10.0)).color(
-            if stale.is_some() {
-                colours.warn
-            } else {
-                colours.text2
-            },
-        ))
+        egui::Label::new(
+            RichText::new(measured.summary(stale))
+                .font(font(Face::Sans, TypeRole::Secondary))
+                .color(if stale.is_some() {
+                    colours.warn
+                } else {
+                    colours.text2
+                }),
+        )
         .wrap(),
     );
     ui.add_space(4.0);
@@ -345,7 +348,7 @@ fn measured_summary(
                     "Estimated path now {estimate_ms:.1} ms (derived; input block, bridge buffer, chain, output step and after-node). It is a different leg, not this measurement's error."
                 ),
             })
-            .size(ts(10.0))
+            .font(font(Face::Sans, TypeRole::Secondary))
             .color(colours.text3),
         )
         .wrap(),
@@ -354,7 +357,7 @@ fn measured_summary(
     ui.add(
         egui::Label::new(
             RichText::new(crate::app::budget::LEGS_NOTE)
-                .size(ts(9.5))
+                .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text3),
         )
         .wrap(),
@@ -365,9 +368,16 @@ fn condition_row(ui: &mut egui::Ui, label: &str, value: &str, colours: &Palette)
     ui.horizontal(|ui| {
         ui.add_sized(
             [64.0, 14.0],
-            egui::Label::new(mono(label, colours.text3, 8.5)),
+            egui::Label::new(mono(label, colours.text3, TypeRole::Micro)),
         );
-        ui.add(egui::Label::new(RichText::new(value).size(ts(10.5)).color(colours.text)).wrap());
+        ui.add(
+            egui::Label::new(
+                RichText::new(value)
+                    .font(font(Face::Sans, TypeRole::Secondary))
+                    .color(colours.text),
+            )
+            .wrap(),
+        );
     });
 }
 

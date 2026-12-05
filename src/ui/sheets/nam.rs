@@ -168,8 +168,7 @@ impl RigWerkApp {
         let mut move_by: i8 = 0;
         let confirming = self.nam_confirm_pending(path);
         let can_add = count < MAX_NAM_BLOCKS;
-        let mut cancel_confirm = false;
-        let mut added = false;
+        let mut cancel_add = false;
         let mut bypass_heaviest = false;
         let overloaded =
             self.issue_state.dsp.severity() == Some(crate::app::issues::IssueSeverity::Error);
@@ -223,8 +222,14 @@ impl RigWerkApp {
                     if button.clicked() {
                         add = true;
                     }
-                    if confirming {
-                        confirm_row(ui, colours, &mut added, &mut cancel_confirm);
+                    if confirming
+                        && button.contains_pointer()
+                        && ui.input(|i| i.pointer.any_pressed())
+                    {
+                        self.hold_confirm();
+                    }
+                    if confirming && confirm_row(ui, colours, &mut add, &mut cancel_add) {
+                        self.hold_confirm();
                     }
                     ui.add_space(8.0);
                     ui.label(
@@ -409,6 +414,12 @@ impl RigWerkApp {
                     if button.clicked() {
                         add = true;
                     }
+                    if confirming
+                        && button.contains_pointer()
+                        && ui.input(|i| i.pointer.any_pressed())
+                    {
+                        self.hold_confirm();
+                    }
                     if OutlineButton::new("Remove")
                         .name("Remove block")
                         .show(ui)
@@ -417,8 +428,8 @@ impl RigWerkApp {
                         remove = true;
                     }
                 });
-                if confirming {
-                    confirm_row(ui, colours, &mut added, &mut cancel_confirm);
+                if confirming && confirm_row(ui, colours, &mut add, &mut cancel_add) {
+                    self.hold_confirm();
                 }
                 ui.horizontal(|ui| {
                     if OutlineButton::new("↑")
@@ -467,8 +478,8 @@ impl RigWerkApp {
                 });
             }
         }
-        if cancel_confirm {
-            self.cancel_nam_block();
+        if cancel_add {
+            self.cancel_confirm();
         }
         // The app keeps this sheet on its block (or the one before a removed
         // block), so neither reopens it.
@@ -497,14 +508,6 @@ impl RigWerkApp {
                 });
             }
         }
-        if added {
-            if let Some(new_index) = self.add_nam_block(path) {
-                self.open_sheet(Sheet::Nam {
-                    path,
-                    index: new_index,
-                });
-            }
-        }
     }
 
     fn nam_rate_for_sheet(&self) -> u32 {
@@ -516,21 +519,33 @@ impl RigWerkApp {
     }
 }
 
-/// The one-more-click row from the fifth block on.
-fn confirm_row(ui: &mut egui::Ui, colours: &Palette, add: &mut bool, cancel: &mut bool) {
+/// The one-more-click row from the fifth block on.  `true` when the press
+/// landed on one of its buttons, so the caller can keep the confirm.
+fn confirm_row(ui: &mut egui::Ui, colours: &Palette, add: &mut bool, cancel: &mut bool) -> bool {
     ui.label(
         RichText::new("This is a lot of NAM blocks; check the DSP load.  Add one more?")
             .font(font(Face::Sans, TypeRole::Secondary))
             .color(colours.warn),
     );
+    let mut held = false;
     ui.horizontal(|ui| {
-        if OutlineButton::new("Add anyway").show(ui).clicked() {
+        let pressed = ui.input(|i| i.pointer.any_pressed());
+        let add_button = OutlineButton::new("Add anyway").show(ui);
+        if pressed && add_button.contains_pointer() {
+            held = true;
+        }
+        if add_button.clicked() {
             *add = true;
         }
-        if OutlineButton::new("Cancel").show(ui).clicked() {
+        let cancel_button = OutlineButton::new("Cancel").show(ui);
+        if pressed && cancel_button.contains_pointer() {
+            held = true;
+        }
+        if cancel_button.clicked() {
             *cancel = true;
         }
     });
+    held
 }
 
 fn checkbox_row(

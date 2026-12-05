@@ -4,7 +4,7 @@ use egui::{CornerRadius, Rect, RichText, Sense, Stroke, Vec2};
 use super::{level_block, menu_entry, menu_item, strip_parts, trim_line, LevelBlock, StripLayout};
 use crate::app::chain::ChainStage;
 use crate::app::presence::StagePresence;
-use crate::app::screen::{format_ms, Sheet};
+use crate::app::screen::{format_ms, ConfirmAction, Sheet};
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
@@ -350,7 +350,8 @@ impl RigWerkApp {
         }
         self.layout_menu(ui);
         let can_remove = self.path_count() > 1;
-        let armed = self.chrome.remove_confirm == Some(slot);
+        let action = ConfirmAction::RemovePath(slot);
+        let armed = self.confirm_armed(action);
         let label = if armed {
             "Remove: click again"
         } else {
@@ -395,6 +396,9 @@ impl RigWerkApp {
             response.on_disabled_hover_text("The last path cannot be removed")
         };
         row_info(&response, egui::Role::Button, can_remove, label, None, None);
+        if armed && response.contains_pointer() && ui.input(|i| i.pointer.any_pressed()) {
+            self.hold_confirm();
+        }
         if response.clicked() && self.request_remove_path(slot) {
             ui.close();
         }

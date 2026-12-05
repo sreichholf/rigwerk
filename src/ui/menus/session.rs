@@ -4,7 +4,7 @@
 use eframe::egui;
 use egui::{Align2, CornerRadius, FontId, Rect, RichText, Sense, Stroke, Vec2};
 
-use crate::app::screen::format_ms;
+use crate::app::screen::{format_ms, ConfirmAction};
 use crate::app::settings::rate_label;
 use crate::app::RigWerkApp;
 use crate::ui::theme::{
@@ -134,7 +134,7 @@ pub(crate) fn session_row(
     selected: bool,
     confirming_delete: bool,
     live_estimate: bool,
-) -> SessionAction {
+) -> (SessionAction, bool) {
     let (devices, warning) = match detail.split_once('\n') {
         Some((devices, warning)) if warning == LOAD_WARNING => (devices, LOAD_WARNING),
         _ => (detail, ""),
@@ -301,13 +301,22 @@ pub(crate) fn session_row(
     });
     palette_focus(ui, &response, card);
     palette_focus(ui, &delete, delete_rect);
-    if delete.clicked() {
+    // A confirming control keeps its confirm through its own press, so the
+    // release can still take it.
+    let pressed = ui.input(|i| i.pointer.any_pressed());
+    let held = pressed
+        && ((confirming_delete && delete.contains_pointer())
+            || (warning == LOAD_WARNING
+                && response.contains_pointer()
+                && !delete.contains_pointer()));
+    let action = if delete.clicked() {
         SessionAction::Delete
     } else if response.clicked() {
         SessionAction::Load
     } else {
         SessionAction::None
-    }
+    };
+    (action, held)
 }
 
 fn row_value(devices: &str, warning: &str, facts: &str) -> String {
@@ -339,33 +348,35 @@ pub(crate) enum SessionAction {
 }
 
 impl RigWerkApp {
-    pub(crate) fn session_button(&mut self, ui: &mut egui::Ui) {
-        let colours = crate::ui::theme::palette(ui.ctx());
+    /// The session button's label: the name it shows when it has none, and
+    /// the edited mark when that is needed.
+    pub(crate) fn session_label(&self) -> String {
         let name = if self.session_name.trim().is_empty() {
             "Untitled session".to_owned()
         } else {
             self.session_name.clone()
         };
-        let edited = self.session_edited();
-        let label = if edited {
+        if self.session_edited() {
             format!("{name} · edited")
         } else {
             name
-        };
+        }
+    }
+
+    /// `max_width` caps the button.  A name that does not fit ends in "…".
+    pub(crate) fn session_button(&mut self, ui: &mut egui::Ui, max_width: f32) {
+        let colours = palette(ui.ctx());
+        let label = self.session_label();
+        let label_font = font(Face::Sans, TypeRole::Control);
+        let pad = ui.spacing().button_padding.x * 2.0;
+        let shown = fit_text(ui, &label, &label_font, (max_width - pad).max(0.0));
         let button = ui
             .scope(|ui| {
                 tune_button_visuals(ui, false, egui::Color32::TRANSPARENT, colours.text);
                 ui.add(
-                    egui::Button::new(
-                        RichText::new(label)
-                            .font(crate::ui::theme::font(
-                                crate::ui::theme::Face::Sans,
-                                crate::ui::theme::TypeRole::Control,
-                            ))
-                            .color(colours.text),
-                    )
-                    .corner_radius(CornerRadius::same(4))
-                    .min_size(Vec2::new(32.0, 32.0)),
+                    egui::Button::new(RichText::new(shown).font(label_font).color(colours.text))
+                        .corner_radius(CornerRadius::same(4))
+                        .min_size(Vec2::new(32.0, 32.0)),
                 )
             })
             .inner;
@@ -515,16 +526,20 @@ impl RigWerkApp {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for (index, name, devices, facts, live) in &shown {
-                    let detail = session_detail(devices, self.chrome.load_confirm == Some(*index));
-                    let action = session_row(
+                    let load = ConfirmAction::LoadSession(*index);
+                    let detail = session_detail(devices, self.confirm_armed(load));
+                    let (action, held) = session_row(
                         ui,
                         name,
                         &detail,
                         facts,
                         Some(*index) == self.selected_session,
-                        Some(*index) == self.pending_delete,
+                        self.confirm_armed(ConfirmAction::DeleteSession(*index)),
                         *live,
                     );
+                    if held {
+                        self.hold_confirm();
+                    }
                     if action != SessionAction::None {
                         chosen = Some((*index, action));
                     }
@@ -547,18 +562,20 @@ impl RigWerkApp {
         match action {
             SessionAction::None => {}
             SessionAction::Load => {
-                if self.session_edited() && self.chrome.load_confirm != Some(index) {
-                    self.chrome.load_confirm = Some(index);
+                let load = ConfirmAction::LoadSession(index);
+                if self.session_edited() && !self.take_confirm(load) {
+                    self.arm_confirm(load);
                 } else {
                     self.apply_session(index);
-                    self.chrome.load_confirm = None;
+                    self.cancel_confirm();
                 }
             }
             SessionAction::Delete => {
-                if self.pending_delete == Some(index) {
+                let delete = ConfirmAction::DeleteSession(index);
+                if self.take_confirm(delete) {
                     self.delete_session(index);
                 } else {
-                    self.pending_delete = Some(index);
+                    self.arm_confirm(delete);
                 }
             }
         }

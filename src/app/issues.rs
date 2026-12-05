@@ -249,6 +249,11 @@ pub(crate) enum IssueKey {
 }
 
 impl IssueKey {
+    /// The banner is for what stops the bridge or needs a decision now.
+    pub(crate) fn raises_banner(self) -> bool {
+        matches!(self, IssueKey::BridgeStopped | IssueKey::Dsp)
+    }
+
     pub(crate) fn extra_output_slot(self) -> Option<usize> {
         match self {
             IssueKey::ExtraOutputRetrying(slot)
@@ -582,31 +587,36 @@ impl RigWerkApp {
         self.issue_state.current = self.live_issues();
     }
 
-    /// A new error sets the banner and returns a warnings-only filter to
-    /// All.  A warning does not.
+    /// A new error returns a warnings-only filter to All.  Only a stop or an
+    /// overload raises the banner; the rest stay in the drawer.
     fn open_on_new_error(&mut self, issues: &[LiveIssue]) {
         let errors: Vec<String> = issues
             .iter()
             .filter(|issue| issue.severity == IssueSeverity::Error)
             .map(|issue| issue.title.clone())
             .collect();
+        let banners: Vec<String> = issues
+            .iter()
+            .filter(|issue| issue.severity == IssueSeverity::Error && issue.key.raises_banner())
+            .map(|issue| issue.title.clone())
+            .collect();
         let fresh = errors
             .iter()
             .any(|title| !self.issue_state.seen_errors.contains(title));
-        if fresh {
-            if !self.issue_state.filter.admits(IssueSeverity::Error) {
-                self.issue_state.filter = IssueFilter::All;
-            }
-            self.chrome.error_title = errors.first().cloned();
+        if fresh && !self.issue_state.filter.admits(IssueSeverity::Error) {
+            self.issue_state.filter = IssueFilter::All;
+        }
+        if fresh && !banners.is_empty() {
+            self.chrome.error_title = banners.first().cloned();
             self.chrome.error_dismissed = false;
-        } else if errors.is_empty() {
+        } else if banners.is_empty() {
             self.chrome.error_title = None;
             self.chrome.error_dismissed = false;
         } else if self
             .chrome
             .error_title
             .as_ref()
-            .is_some_and(|title| !errors.iter().any(|item| item == title))
+            .is_some_and(|title| !banners.iter().any(|item| item == title))
         {
             self.chrome.error_title = None;
         }

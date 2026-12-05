@@ -6,16 +6,11 @@ use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, Theme, Vec2};
 
 pub(crate) use crate::ui::fonts::Face;
 
-/// One multiplier, so the whole interface scales together.
-pub(crate) const FONT_SCALE: f32 = 1.2;
-
-pub(crate) fn ts(size: f32) -> f32 {
-    size * FONT_SCALE
-}
-
 /// A step of the type scale (`docs/ui-spec.md` §7.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TypeRole {
+    /// In-graphic labels: the tuner gauges, the calibration window.
+    Micro,
     GridHeader,
     Secondary,
     Body,
@@ -23,6 +18,8 @@ pub(crate) enum TypeRole {
     Title,
     Heading,
     TunerString,
+    /// The calibration window's measured number.
+    Display,
     TunerCents,
     /// The largest text in the window.
     TunerNote,
@@ -31,6 +28,7 @@ pub(crate) enum TypeRole {
 /// Points at 100 %.  The interface size zooms the result.
 pub(crate) fn type_size(role: TypeRole) -> f32 {
     match role {
+        TypeRole::Micro => 10.0,
         TypeRole::GridHeader => 11.0,
         TypeRole::Secondary => 12.0,
         TypeRole::Body => 13.0,
@@ -38,6 +36,7 @@ pub(crate) fn type_size(role: TypeRole) -> f32 {
         TypeRole::Title => 15.0,
         TypeRole::Heading => 18.0,
         TypeRole::TunerString => 22.0,
+        TypeRole::Display => 32.0,
         TypeRole::TunerCents => 44.0,
         TypeRole::TunerNote => 104.0,
     }

@@ -1,9 +1,10 @@
-//! The slider, plus the focus and keyboard helpers it shares with the fader,
-//! written once so both get an accessibility fix together.
+//! The slider, plus the keyboard helpers it shares with the fader, written
+//! once so both get an accessibility fix together.
 
 use eframe::egui;
 use egui::{Align, Color32, CornerRadius, Layout, Rect, Sense, Stroke, Vec2};
 
+use super::palette_focus;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, with_alpha, TypeRole};
 
@@ -97,22 +98,6 @@ impl From<(Color32, String)> for SliderStyle {
     fn from((color, name): (Color32, String)) -> Self {
         Self::named(color, name)
     }
-}
-
-/// Enter and Space already activate a focused widget; this is the ring
-/// that was missing.
-pub(crate) fn show_focus_ring(ui: &egui::Ui, response: &egui::Response, rect: Rect, radius: u8) {
-    if !response.has_focus() {
-        return;
-    }
-    let mut stroke = ui.visuals().selection.stroke;
-    stroke.width = 2.0;
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::same(radius),
-        stroke,
-        egui::StrokeKind::Inside,
-    );
 }
 
 pub(crate) fn row_info(
@@ -288,7 +273,7 @@ pub(crate) fn styled_slider(
             response.mark_changed();
         }
     }
-    show_focus_ring(ui, &response, rect, 6);
+    palette_focus(ui, &response, rect);
     let value_text = readout(*value);
     let name = if style.name.is_empty() {
         value_text.clone()

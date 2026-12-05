@@ -476,8 +476,8 @@ Settings are RON in eframe storage (`app/settings`).
 
 - Engine and persistence changes go in `app` or `audio`. A page calls
   those. It does not grow its own copy of the bridge state machine.
-- Take colours from `ui/theme.rs` and text sizes from `ts()`. Reuse
-  `ui/widgets` before adding a one-off control.
+- Take colours and text sizes from `ui/theme.rs` (`palette` and `TypeRole`).
+  Reuse `ui/widgets` before adding a one-off control.
 - Meters, scopes, and latency figures come from the live snapshot.
 - Screenshot runs use `--screenshot <file>` and `RIGWERK_PAGE`
   (`console`, `board`, `tuner`, `setup`). `devices` and `guide` open Setup;

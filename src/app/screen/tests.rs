@@ -1,5 +1,44 @@
-use super::{format_ms, Chrome, Sheet};
+use super::{format_ms, Chrome, ConfirmAction, Sheet};
 use crate::app::settings::rate_label;
+
+#[test]
+fn every_confirm_action_arms_and_takes() {
+    let mut app = crate::app::blank_app();
+    for action in [
+        ConfirmAction::RemovePath(1),
+        ConfirmAction::LoadSession(2),
+        ConfirmAction::DeleteSession(3),
+        ConfirmAction::AddNamBlock(4),
+    ] {
+        assert!(!app.confirm_armed(action));
+        app.arm_confirm(action);
+        assert!(app.confirm_armed(action));
+        assert!(app.take_confirm(action));
+        assert!(!app.confirm_armed(action));
+        assert!(!app.take_confirm(action), "a second take finds nothing");
+    }
+}
+
+#[test]
+fn arming_one_action_replaces_another() {
+    let mut app = crate::app::blank_app();
+    app.arm_confirm(ConfirmAction::RemovePath(0));
+    app.arm_confirm(ConfirmAction::DeleteSession(1));
+    assert!(!app.confirm_armed(ConfirmAction::RemovePath(0)));
+    assert!(app.confirm_armed(ConfirmAction::DeleteSession(1)));
+    assert!(!app.take_confirm(ConfirmAction::RemovePath(0)));
+    assert!(app.take_confirm(ConfirmAction::DeleteSession(1)));
+    assert!(app.chrome.confirm.is_none(), "the take cleared it");
+}
+
+#[test]
+fn cancelling_reports_only_an_armed_confirm() {
+    let mut app = crate::app::blank_app();
+    assert!(!app.cancel_confirm());
+    app.arm_confirm(ConfirmAction::LoadSession(0));
+    assert!(app.cancel_confirm());
+    assert!(!app.cancel_confirm());
+}
 
 #[test]
 fn times_and_rates_follow_the_scale() {

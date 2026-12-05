@@ -11,7 +11,7 @@ fn a_session_row_exposes_its_name_and_delete_control() {
     let facts = "48 kHz · 64 smp · ≈ 2.7 ms";
     let tree = accesskit_frame(|ui| {
         assert_eq!(
-            session_row(ui, "Clean", "Mic → Phones", facts, true, false, false),
+            session_row(ui, "Clean", "Mic → Phones", facts, true, false, false).0,
             SessionAction::None
         );
     });
@@ -72,6 +72,7 @@ fn enter_on_a_focused_session_row_loads_it() {
             false,
             false,
         )
+        .0
     };
     let _ = run_frame(&ctx, test_input(None), |ui| {
         assert_eq!(show(ui), SessionAction::None);

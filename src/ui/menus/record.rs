@@ -1,7 +1,7 @@
 use eframe::egui;
 use egui::{CornerRadius, RichText, Stroke};
 
-use crate::app::record::{dry_input_label, lost_samples_label, record_source};
+use crate::app::record::{dry_input_label, lost_samples_label, record_source, take_label};
 use crate::app::RigWerkApp;
 use crate::ui::theme::{font, palette, tune_button_visuals, tune_ghost_visuals, Face, TypeRole};
 use rigwerk_audio::{EngineState, RecordPhase, RecordSource};
@@ -15,12 +15,7 @@ impl RigWerkApp {
             RecordPhase::Recording | RecordPhase::Arming | RecordPhase::Finishing
         );
         let running = self.engine_state() == EngineState::Running || recording;
-        let label = if recording {
-            let elapsed = crate::app::record::format_elapsed(status.frames, status.rate);
-            format!("Rec {elapsed}")
-        } else {
-            "Rec".to_owned()
-        };
+        let label = take_label(&status);
         let text = if recording {
             colours.error
         } else {
