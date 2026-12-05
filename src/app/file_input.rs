@@ -55,6 +55,12 @@ impl FileInput {
         index == 0 || self.file().is_none_or(|file| file.channels > 1)
     }
 
+    /// Whether input `index` reaches the paths from this source.  A mono
+    /// file has no In 2; the saved In 2 enable stays as it was.
+    pub(crate) fn carries(&self, index: usize) -> bool {
+        !self.is_file() || self.has_channel(index)
+    }
+
     /// `elapsed / length`.
     pub(crate) fn time_line(&self) -> String {
         match self.file() {

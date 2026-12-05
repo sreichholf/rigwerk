@@ -244,12 +244,13 @@ Left to right:
   *Also record the dry input* *(new)*, and the last take's path,
   selectable to copy.
   - *Also record the dry input* is a preference (`#[serde(default)]`).  It
-    writes the input channels that are on to `<take name> dry.wav` beside
-    the take: same first frame, same length, mono when one channel is on.
-    The line under it names them: `Dry input: In 1 (mono)`, `Dry input: In
-    1 + In 2`, or `Dry input: none (In 1 and In 2 are off)`, when no dry
-    file is written.  The writer thread in `audio::record` opens both
-    files.
+    writes the input channels that reach the paths to `<take name>
+    dry.wav` beside the take: same first frame, same length, mono when
+    only one channel reaches the paths.  A mono file input has In 1 only,
+    even with *In 2* on, so its dry file is `In 1 (mono)`.  The line under
+    it names them: `Dry input: In 1 (mono)`, `Dry input: In 1 + In 2`, or
+    `Dry input: none (In 1 and In 2 are off)`, when no dry file is
+    written.  The writer thread in `audio::record` opens both files.
   - The last-take line lists both files, each selectable to copy.
   - *Reamp this take* *(new)*, once a take with a dry file has finished and
     while that file is on disk: the input switches to *File*, loads that

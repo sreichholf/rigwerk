@@ -7,8 +7,12 @@ use super::{
     lost_samples_label, record_source, record_source_for, recording_path, resolved_record_folder,
     sanitize_take_name, stamp_from_unix,
 };
+use crate::app::file_input::{FileInput, InputSource};
 use crate::app::settings::ExtraOutputPref;
-use rigwerk_audio::{DryInput, DryTake, OutputMode, RecordPhase, RecordSource, TakeStart};
+use rigwerk_audio::{
+    DryInput, DryTake, InputFileInfo, InputFileStatus, OutputMode, RecordPhase, RecordSource,
+    TakeStart,
+};
 
 fn extra_output(name: &str) -> ExtraOutputPref {
     ExtraOutputPref {
@@ -320,4 +324,49 @@ fn a_dry_take_is_armed_only_when_asked_and_an_input_is_on() {
     );
     app.input_channels = [false, false];
     assert_eq!(app.dry_take(&take), None);
+}
+
+fn file_with_channels(channels: u16) -> FileInput {
+    FileInput {
+        source: InputSource::File,
+        status: InputFileStatus {
+            file: Some(InputFileInfo {
+                path: PathBuf::from("take dry.wav"),
+                rate: 48_000,
+                channels,
+                frames: 48_000,
+            }),
+            run_rate: 48_000,
+            ..InputFileStatus::default()
+        },
+        ..FileInput::default()
+    }
+}
+
+#[test]
+fn a_mono_file_takes_a_dry_in_1_and_keeps_the_in_2_enable() {
+    let mut app = crate::app::blank_app();
+    app.set_record_dry(true);
+    app.input_channels = [true, true];
+    app.file_input = file_with_channels(1);
+    let take = Path::new("takes").join("take.wav");
+
+    assert_eq!(app.dry_input(), Some(DryInput::In1));
+    assert_eq!(dry_input_label(app.dry_input()), "Dry input: In 1 (mono)");
+    assert_eq!(
+        app.dry_take(&take).map(|dry| dry.input),
+        Some(DryInput::In1)
+    );
+    app.input_channels = [false, true];
+    assert_eq!(app.dry_input(), None);
+    assert_eq!(app.input_channels, [false, true]);
+
+    app.input_channels = [true, true];
+    app.file_input = file_with_channels(2);
+    assert_eq!(app.dry_input(), Some(DryInput::Both));
+
+    app.file_input = file_with_channels(1);
+    app.file_input.source = InputSource::Device;
+    assert_eq!(app.dry_input(), Some(DryInput::Both));
+    assert_eq!(app.input_channels, [true, true]);
 }

@@ -162,7 +162,7 @@ impl RigWerkApp {
     /// In 1 or In 2.  A mono file has no In 2.
     pub(super) fn input_channel_chip(&mut self, ui: &mut egui::Ui, index: usize) {
         let label = ["In 1", "In 2"][index];
-        let present = !self.file_input.is_file() || self.file_input.has_channel(index);
+        let present = self.file_input.carries(index);
         let mut on = self.input_channels[index] && present;
         let response = ui
             .add_enabled_ui(present, |ui| chip(ui, &mut on, label))

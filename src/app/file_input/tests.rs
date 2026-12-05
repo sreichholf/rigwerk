@@ -2,8 +2,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::{clock, recent_dry_takes, FileInput, InputSource};
+use crate::app::record::dry_input_label;
 use crate::app::RigWerkApp;
-use rigwerk_audio::{EngineState, InputFileInfo, InputFileStatus, RecordPhase, RecordSource};
+use rigwerk_audio::{
+    DryInput, EngineState, InputFileInfo, InputFileStatus, RecordPhase, RecordSource,
+};
 
 struct TempDir(PathBuf);
 
@@ -470,4 +473,27 @@ fn a_file_that_fails_to_reopen_does_not_hold_the_next_take() {
     );
     app.stop_recording();
     wait_phase(&mut app, RecordPhase::Idle);
+}
+
+#[test]
+fn a_loaded_mono_file_drops_in_2_from_the_dry_take_until_device_or_stereo() {
+    let dir = TempDir::new("mono-dry");
+    let mono = wav(&dir.0, "mono.wav", 1, 48_000);
+    let stereo = wav(&dir.0, "stereo.wav", 2, 48_000);
+    let mut app = app();
+    app.input_channels = [true, true];
+
+    assert!(app.load_input_file(&mono));
+    app.set_input_source(InputSource::File);
+    assert_eq!(app.dry_input(), Some(DryInput::In1));
+    assert_eq!(dry_input_label(app.dry_input()), "Dry input: In 1 (mono)");
+    assert_eq!(app.input_channels, [true, true]);
+
+    app.set_input_source(InputSource::Device);
+    assert_eq!(app.dry_input(), Some(DryInput::Both));
+
+    app.set_input_source(InputSource::File);
+    assert!(app.load_input_file(&stereo));
+    assert_eq!(app.dry_input(), Some(DryInput::Both));
+    assert_eq!(app.input_channels, [true, true]);
 }

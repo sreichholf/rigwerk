@@ -365,9 +365,10 @@ impl RigWerkApp {
     }
 
     /// The input sides a dry take would write now.  The take latches them
-    /// when it is armed.
+    /// when it is armed.  A mono file has no In 2, whatever its enable says.
     pub(crate) fn dry_input(&self) -> Option<DryInput> {
-        DryInput::from_enabled(self.input_channels[0], self.input_channels[1])
+        let heard = |index: usize| self.input_channels[index] && self.file_input.carries(index);
+        DryInput::from_enabled(heard(0), heard(1))
     }
 
     fn dry_take(&self, take: &Path) -> Option<DryTake> {

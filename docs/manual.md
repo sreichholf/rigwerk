@@ -391,10 +391,11 @@ defaults to `Recordings` in your home folder.
 
 **Dry take and reamping.** Tick *Also record the dry input* in the Rec
 menu and each take gets a second file beside it, `<take name> dry.wav`:
-the input channels that are on (In 1, In 2 or both), as you played them,
-before the input gain and any path, lined up sample for sample with the
-take. The menu names
-the channels it will write, and the last-take line lists both files.
+the input channels that reach the paths (In 1, In 2 or both), as you
+played them, before the input gain and any path, lined up sample for
+sample with the take. A mono file input has In 1 only, even with In 2
+enabled. The menu names the channels it will write, and the last-take
+line lists both files.
 
 With In 1 and In 2 both off, the menu reads `Dry input: none (In 1 and
 In 2 are off)` and no dry file is written.
