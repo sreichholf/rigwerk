@@ -6,6 +6,7 @@ mod gauge;
 use eframe::egui;
 use egui::{Align, Align2, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
+use crate::app::screenshot;
 use crate::app::tuner::{
     StringFace, TunerDisplay, TunerListen, REFERENCE_MAX_HZ, REFERENCE_MIN_HZ,
 };
@@ -115,59 +116,99 @@ impl RigWerkApp {
         let state = self.engine_state();
         let mut actions = Actions::default();
 
-        if muted {
-            muted_strip(ui, colours);
-            ui.add_space(6.0);
-        }
+        // The settings bar is pinned, so its controls stay reachable at the
+        // minimum window; the body scrolls above it.
+        let two_rows = ui.available_width() - 24.0 < BAR_ONE_ROW_MIN;
+        let row_h = ui.fonts_mut(|fonts| fonts.row_height(&small_font())) + 4.0 + 32.0;
+        // The stopped bar carries one more line under the groups.
+        let idle_h = if active {
+            0.0
+        } else {
+            ui.fonts_mut(|fonts| fonts.row_height(&small_font())) + 8.0
+        };
+        let bar_h = row_h * if two_rows { 2.0 } else { 1.0 }
+            + if two_rows { 8.0 } else { 0.0 }
+            + 16.0
+            + idle_h;
+        egui::Panel::bottom("tuner_bar")
+            .exact_size(bar_h)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(colours.bg))
+            .show(ui, |ui| {
+                bottom_bar(ui, &view, active, &mut actions, colours, two_rows);
+            });
 
-        {
-            // Decide the face before borrowing the frame.  `follow_face`
-            // writes the remembered string, and `frame` holds that borrow.
-            let face = if view.listen == TunerListen::All && view.preset.is_some() {
-                self.tuner.follow_face()
-            } else {
-                StringFace::default()
-            };
-            let frame = self.tuner.frame();
-            let lead = lead_reading(frame, &view, face);
-            readout(ui, &lead, view.tuning(), active, colours);
-            ui.add_space(4.0);
-            if active {
-                match (view.display, view.listen, view.tuning()) {
-                    (TunerDisplay::Strobe, TunerListen::All, Some(tuning)) => {
-                        gauge::strobes(ui, &string_gauges(frame, tuning, &lead), colours);
-                    }
-                    (TunerDisplay::Strobe, _, _) => {
-                        gauge::strobe(ui, lead.cents, lead.state, lead.valid, colours);
-                    }
-                    (TunerDisplay::Needle, TunerListen::All, Some(tuning)) => {
-                        gauge::needles(
-                            ui,
-                            &string_gauges(frame, tuning, &lead),
-                            view.tolerance.cents(),
-                            colours,
-                        );
-                    }
-                    (TunerDisplay::Needle, _, _) => gauge::needle(
-                        ui,
-                        lead.cents,
-                        lead.state,
-                        lead.valid,
-                        view.tolerance.cents(),
-                        colours,
-                    ),
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(colours.bg))
+            .show(ui, |ui| {
+                let mut page_scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
+                if let Some(offset) = self
+                    .screenshot
+                    .as_ref()
+                    .and_then(|_| screenshot::screenshot_scroll())
+                {
+                    page_scroll = page_scroll.vertical_scroll_offset(offset);
                 }
-            } else {
-                idle_panel(ui, state, &mut actions, colours);
-            }
-            ui.add_space(6.0);
-            level_and_confidence(ui, &lead, active, colours);
-            ui.add_space(8.0);
-            strings_section(ui, frame, &view, &lead, active, &mut actions, colours);
-        }
+                page_scroll.show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    if muted {
+                        muted_strip(ui, colours);
+                        ui.add_space(6.0);
+                    }
 
-        ui.add_space(10.0);
-        bottom_bar(ui, &view, active, &mut actions, colours);
+                    {
+                        // Decide the face before borrowing the frame.  `follow_face`
+                        // writes the remembered string, and `frame` holds that borrow.
+                        let face = if view.listen == TunerListen::All && view.preset.is_some() {
+                            self.tuner.follow_face()
+                        } else {
+                            StringFace::default()
+                        };
+                        let frame = self.tuner.frame();
+                        let lead = lead_reading(frame, &view, face);
+                        readout(ui, &lead, view.tuning(), active, colours);
+                        ui.add_space(4.0);
+                        if active {
+                            match (view.display, view.listen, view.tuning()) {
+                                (TunerDisplay::Strobe, TunerListen::All, Some(tuning)) => {
+                                    gauge::strobes(
+                                        ui,
+                                        &string_gauges(frame, tuning, &lead),
+                                        colours,
+                                    );
+                                }
+                                (TunerDisplay::Strobe, _, _) => {
+                                    gauge::strobe(ui, lead.cents, lead.state, lead.valid, colours);
+                                }
+                                (TunerDisplay::Needle, TunerListen::All, Some(tuning)) => {
+                                    gauge::needles(
+                                        ui,
+                                        &string_gauges(frame, tuning, &lead),
+                                        view.tolerance.cents(),
+                                        colours,
+                                    );
+                                }
+                                (TunerDisplay::Needle, _, _) => gauge::needle(
+                                    ui,
+                                    lead.cents,
+                                    lead.state,
+                                    lead.valid,
+                                    view.tolerance.cents(),
+                                    colours,
+                                ),
+                            }
+                        } else {
+                            idle_panel(ui, state, &mut actions, colours);
+                        }
+                        ui.add_space(6.0);
+                        level_and_confidence(ui, &lead, active, colours);
+                        ui.add_space(8.0);
+                        strings_section(ui, frame, &view, &lead, active, &mut actions, colours);
+                    }
+
+                    ui.add_space(10.0);
+                });
+            });
         self.apply_tuner_actions(actions);
     }
 
@@ -831,12 +872,17 @@ fn idle_panel(ui: &mut egui::Ui, state: EngineState, actions: &mut Actions, colo
     }
 }
 
+/// Below this inner width the bar splits into two rows.  One row needs
+/// about 1120 pt at the default type size.
+const BAR_ONE_ROW_MIN: f32 = 1180.0;
+
 fn bottom_bar(
     ui: &mut egui::Ui,
     view: &View,
     active: bool,
     actions: &mut Actions,
     colours: &Palette,
+    two_rows: bool,
 ) {
     egui::Frame::new()
         .fill(colours.strip)
@@ -844,104 +890,148 @@ fn bottom_bar(
         .corner_radius(CornerRadius::same(4))
         .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.horizontal_wrapped(|ui| {
-                group(ui, "Tuning", colours, |ui| {
-                    tuning_picker(ui, view, actions, colours);
+            ui.spacing_mut().item_spacing.y = 8.0;
+            if two_rows {
+                ui.horizontal(|ui| {
+                    for index in 0..4 {
+                        bar_group(ui, index, view, actions, colours);
+                    }
                 });
-                group(ui, "A4", colours, |ui| {
-                    let step = |ui: &mut egui::Ui, label: &str| {
-                        let name = if label == "−" {
-                            "Lower A4"
-                        } else {
-                            "Raise A4"
-                        };
-                        OutlineButton::new(label).name(name).show(ui).clicked()
+                ui.horizontal(|ui| {
+                    for index in 4..7 {
+                        bar_group(ui, index, view, actions, colours);
+                    }
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    for index in 0..7 {
+                        bar_group(ui, index, view, actions, colours);
+                    }
+                });
+            }
+            if !active {
+                ui.label(
+                    RichText::new("The gauge starts with the bridge")
+                        .font(font(Face::Sans, TypeRole::GridHeader))
+                        .color(colours.text3),
+                );
+            }
+        });
+}
+
+/// One group of the bottom bar.  Kept in one place so the narrow layout can
+/// split the seven groups across rows without duplicating them.
+fn bar_group(
+    ui: &mut egui::Ui,
+    index: usize,
+    view: &View,
+    actions: &mut Actions,
+    colours: &Palette,
+) {
+    match index {
+        0 => {
+            group(ui, "Tuning", colours, |ui| {
+                tuning_picker(ui, view, actions, colours);
+            });
+        }
+        1 => {
+            group(ui, "A4", colours, |ui| {
+                let step = |ui: &mut egui::Ui, label: &str| {
+                    let name = if label == "−" {
+                        "Lower A4"
+                    } else {
+                        "Raise A4"
                     };
-                    if step(ui, "−") {
-                        actions.reference_hz = Some(
-                            (view.reference_hz - 1.0).clamp(REFERENCE_MIN_HZ, REFERENCE_MAX_HZ),
-                        );
-                    }
-                    ui.label(
-                        RichText::new(format!("{:.0}", view.reference_hz))
-                            .font(font(Face::MonoMedium, TypeRole::Control))
-                            .color(colours.text),
-                    );
-                    if step(ui, "+") {
-                        actions.reference_hz = Some(
-                            (view.reference_hz + 1.0).clamp(REFERENCE_MIN_HZ, REFERENCE_MAX_HZ),
-                        );
-                    }
-                });
-                group(ui, "In tune within", colours, |ui| {
-                    let mut choice = TunerTolerance::ALL
-                        .iter()
-                        .position(|tolerance| *tolerance == view.tolerance)
-                        .unwrap_or(1);
-                    let labels: Vec<&str> = TunerTolerance::ALL
-                        .iter()
-                        .map(|tolerance| tolerance.label())
-                        .collect();
-                    if segmented(ui, &mut choice, &labels).changed() {
-                        actions.tolerance = TunerTolerance::ALL.get(choice).copied();
-                    }
-                });
-                group(ui, "Input", colours, |ui| {
-                    let mut choice = TunerChannel::ALL
-                        .iter()
-                        .position(|channel| *channel == view.channel)
-                        .unwrap_or(2);
-                    let labels: Vec<&str> = TunerChannel::ALL
-                        .iter()
-                        .map(|channel| channel.label())
-                        .collect();
-                    if segmented(ui, &mut choice, &labels).changed() {
-                        actions.channel = TunerChannel::ALL.get(choice).copied();
-                    }
-                });
-                group(ui, "Listen", colours, |ui| {
-                    let mut single = view.listen == TunerListen::Single;
-                    if chip(ui, &mut single, "Single note").changed() {
-                        actions.listen = Some(TunerListen::Single);
-                    }
-                    let mut all = view.listen == TunerListen::All;
-                    let response = ui.add_enabled_ui(view.preset.is_some(), |ui| {
-                        chip(ui, &mut all, "All strings")
-                    });
-                    if response.inner.changed() {
-                        actions.listen = Some(TunerListen::All);
-                    }
-                    if view.preset.is_none() {
-                        response
-                            .inner
-                            .on_disabled_hover_text("Pick a tuning to listen to each string");
-                    }
-                });
-                group(ui, "Mute while tuning", colours, |ui| {
-                    let mut on = view.auto_mute;
-                    let label = if on { "On" } else { "Off" };
-                    if chip(ui, &mut on, label).changed() {
-                        actions.auto_mute = Some(on);
-                    }
-                });
-                group(ui, "Display", colours, |ui| {
-                    // `TunerDisplay` stores Strobe first.  The control lists
-                    // Needle first, so the index is not the enum's order.
-                    let mut choice = display_choice(view.display);
-                    if segmented(ui, &mut choice, &["Needle", "Strobe"]).changed() {
-                        actions.display = Some(display_from_choice(choice));
-                    }
-                });
-                if !active {
-                    ui.label(
-                        RichText::new("The gauge starts with the bridge")
-                            .font(font(Face::Sans, TypeRole::GridHeader))
-                            .color(colours.text3),
-                    );
+                    OutlineButton::new(label).name(name).show(ui).clicked()
+                };
+                if step(ui, "−") {
+                    actions.reference_hz =
+                        Some((view.reference_hz - 1.0).clamp(REFERENCE_MIN_HZ, REFERENCE_MAX_HZ));
+                }
+                ui.label(
+                    RichText::new(format!("{:.0}", view.reference_hz))
+                        .font(font(Face::MonoMedium, TypeRole::Control))
+                        .color(colours.text),
+                );
+                if step(ui, "+") {
+                    actions.reference_hz =
+                        Some((view.reference_hz + 1.0).clamp(REFERENCE_MIN_HZ, REFERENCE_MAX_HZ));
                 }
             });
-        });
+        }
+        2 => {
+            group(ui, "In tune within", colours, |ui| {
+                let mut choice = TunerTolerance::ALL
+                    .iter()
+                    .position(|tolerance| *tolerance == view.tolerance)
+                    .unwrap_or(1);
+                let labels: Vec<&str> = TunerTolerance::ALL
+                    .iter()
+                    .map(|tolerance| tolerance.label())
+                    .collect();
+                if segmented(ui, &mut choice, &labels).changed() {
+                    actions.tolerance = TunerTolerance::ALL.get(choice).copied();
+                }
+            });
+        }
+        3 => {
+            group(ui, "Input", colours, |ui| {
+                let mut choice = TunerChannel::ALL
+                    .iter()
+                    .position(|channel| *channel == view.channel)
+                    .unwrap_or(2);
+                let labels: Vec<&str> = TunerChannel::ALL
+                    .iter()
+                    .map(|channel| channel.label())
+                    .collect();
+                if segmented(ui, &mut choice, &labels).changed() {
+                    actions.channel = TunerChannel::ALL.get(choice).copied();
+                }
+            });
+        }
+        4 => {
+            group(ui, "Listen", colours, |ui| {
+                let mut single = view.listen == TunerListen::Single;
+                if chip(ui, &mut single, "Single note").changed() {
+                    actions.listen = Some(TunerListen::Single);
+                }
+                let mut all = view.listen == TunerListen::All;
+                let response = ui.add_enabled_ui(view.preset.is_some(), |ui| {
+                    chip(ui, &mut all, "All strings")
+                });
+                if response.inner.changed() {
+                    actions.listen = Some(TunerListen::All);
+                }
+                if view.preset.is_none() {
+                    response
+                        .inner
+                        .on_disabled_hover_text("Pick a tuning to listen to each string");
+                }
+            });
+        }
+        5 => {
+            group(ui, "Mute while tuning", colours, |ui| {
+                let mut on = view.auto_mute;
+                let label = if on { "On" } else { "Off" };
+                if chip(ui, &mut on, label).changed() {
+                    actions.auto_mute = Some(on);
+                }
+            });
+        }
+        6 => {
+            group(ui, "Display", colours, |ui| {
+                // `TunerDisplay` stores Strobe first.  The control lists
+                // Needle first, so the index is not the enum's order.
+                let mut choice = display_choice(view.display);
+                if segmented(ui, &mut choice, &["Needle", "Strobe"]).changed() {
+                    actions.display = Some(display_from_choice(choice));
+                }
+            });
+        }
+        _ => {}
+    }
 }
 
 /// Index into the Display control, `["Needle", "Strobe"]`.

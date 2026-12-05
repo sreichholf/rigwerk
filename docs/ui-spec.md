@@ -388,8 +388,11 @@ is not saved.
   (`1.3 ms`, hover *The chain's latency*), the DSP load, a meter, the level
   fader and its value, *M*, *S*, then the pan and its value (`C`, `L40`;
   double-click centres it).  *Bypass all* shows while the row is open
-  and the path has an effect.  A narrow column hides the meter and the level
-  value, then the DSP load, *Bypass all* and *Source*.  The pan stays.
+  and the path has an effect.  The name never drops; it shortens with an
+  ellipsis.  A narrow column hides the meter and the level value, then the
+  DSP load, *Bypass all* and *Source*.  The pan stays; its track shortens
+  at the narrowest column, and the level fader shortens to 64 pt before
+  the name floor gives way.
 - In signal order: *Double*, *Pitch* (neither on a return), *Comp* when it
   sits before the EQ, *Pre EQ* and a *Gate* before the effects on the upper
   tier; the NAM stages, the effects, *Comp* when it sits after the effects
@@ -542,6 +545,10 @@ tuner screen (`app/tuner.rs`, `app/bridge.rs`).
   Extended, Bass), *A4* (−/+), *In tune within* (±3, ±5, ±10), *Input*
   (L, R, Sum), *Listen* (Single note, All strings), *Mute while tuning*
   (switch), *Needle* / *Strobe*.
+- The bar is pinned to the bottom.  At the 1040 × 700 minimum it splits into
+  two rows, *Tuning*, *A4*, *In tune within* and *Input* above *Listen*,
+  *Mute while tuning* and *Needle* / *Strobe*.  The note, gauge, level and
+  string cells scroll above it, so every control stays reachable.
 - When the bridge is stopped: *Start the bridge to tune* with *Start*.
 
 ### 3.5 Setup
@@ -655,14 +662,17 @@ It appears at once; nothing tweens.
 - It covers the lower part of the strips, faders included.  While it is
   open each strip shows a 4 pt horizontal meter under its name, and the
   sheet holds the level of what it edits (path sheet: path level; output
-  sheet: output level).  The title bar and status bar keep working.
+  sheet: output level).  It sits between the title bar and the status bar;
+  both stay visible and keep working.  A body taller than the sheet
+  scrolls, with a bottom fade and `n more · scroll`.
 - Esc closes it.  Selecting another stage swaps its content.
 
 ### 4.4 Drawer
 
 A right-side drawer, 460 pt, with a 38 % scrim over the rest (board 3):
-the effect browser and the issues.  It appears at once.  Esc or a click on
-the scrim closes it.
+the effect browser and the issues.  It appears at once.  It sits between
+the title bar and the status bar, and the scrim covers only the console
+body, so both bars stay visible.  Esc or a click on the scrim closes it.
 
 ### 4.5 Controls
 
@@ -786,6 +796,23 @@ table.
   one row per path channel (at most 8) and one for the metronome.
 - **Session menu**: scrolls after 12 sessions, with a filter from 8.
 - **Issues drawer**: scrolls.
+
+### 5.5 Screens at the minimum window
+
+At 1040 × 700 the window has 618 pt between the 52 pt title bar and the
+30 pt status bar, less while a banner shows.  Each screen takes that height
+as follows.
+
+| Screen | What holds | What scrolls or drops |
+|---|---|---|
+| Console | Title bar, strips, the live readings | Paths follow the density steps (§5.2); each chain scrolls inside its strip (§5.3) |
+| Setup | Two columns; *Latency* at the top right; *Done* | The page scrolls; each device list scrolls after five rows plus its pinned *In use* row |
+| Tuner | Title and status bars; the pinned bar in two rows | The note, gauge, level and string cells scroll above the bar |
+| Board | Column header; the master and outputs; every path name, ellipsized | The body scrolls; a path header drops the meter and value, then DSP, *Bypass all* and *Source*; the well scrolls sideways |
+| Sheets | Header; the status bar below | The body scrolls inside the 300 pt minimum with a bottom fade and an approximate `n more · scroll` count |
+| NAM and cab sheets | Header; the two columns side by side | Their lists scroll; at the 300 pt sheet about four 28 pt rows show at once |
+| Drawers | Both bars | The 460 pt drawer sits between them; the list scrolls |
+| Measure latency | The whole window | Nothing; a fixed 520 pt panel, auto-height, always inside the window |
 
 ## 6. Sheets and drawers
 
@@ -939,10 +966,10 @@ empty chain.
 
 ### 6.4 Issues drawer
 
-One row per issue: severity, title, one line of detail, the
-action (*Use Auto buffer*, *Set buffer size to 256*, *Turn Low latency
-off*, *Check driver*, …), *Show*, and *Dismiss* for the warnings that allow
-it (not the limiter warning).  Filter: *All*, *Warnings*,
+One row per issue: severity, title, up to two lines of detail elided after
+the second, the action (*Use Auto buffer*, *Set buffer size to 256*, *Turn
+Low latency off*, *Check driver*, …), *Show*, and *Dismiss* for the
+warnings that allow it (not the limiter warning).  Filter: *All*, *Warnings*,
 *Errors*.  *Show dismissed* at the bottom.
 
 - *Show* closes the drawer and selects the issue's anchor, which also

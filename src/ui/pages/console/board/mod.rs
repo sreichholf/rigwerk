@@ -37,6 +37,16 @@ const MIN_BOARD_H: f32 = 520.0;
 const ADD_H: f32 = 44.0;
 /// The board pan track. Fixed, so a wider readout cannot resize it.
 const PAN_SLIDER_W: f32 = 96.0;
+/// The shortened pan track on a path column narrower than [`PAN_SHORT_BELOW`];
+/// the pan itself stays.
+const PAN_SLIDER_NARROW_W: f32 = 64.0;
+const PAN_SHORT_BELOW: f32 = 480.0;
+/// The path name keeps this much before the optional header items are
+/// considered.  It fits the name, its caret and the menu's padding.
+const NAME_MIN_W: f32 = 72.0;
+/// The level fader gives up width before the name drops, but stops here;
+/// below it the track is no longer usable.
+const LEVEL_MIN_W: f32 = 64.0;
 const ADD_GAP: f32 = 12.0;
 /// The lower tier starts this far above the well, so its inset shadow shows
 /// behind the first row of pedals.
@@ -694,8 +704,9 @@ impl RigWerkApp {
         hui.shrink_clip_rect(content.intersect(ui.clip_rect()));
         hui.spacing_mut().item_spacing.x = 6.0;
 
-        // The pan stays. The meter and the level readout go first, then
-        // the DSP load, Bypass all and Source. What is left is the name.
+        // The pan, the name and its chevron never drop.  Source is the last
+        // optional item to go, then Bypass all, the DSP load, and the meter
+        // with its level value; each needs the items nearer the name too.
         let gap = hui.spacing().item_spacing.x;
         let text_w =
             |text: &str, face, role| crate::ui::widgets::text_width(&hui, text, &font(face, role));
@@ -709,14 +720,24 @@ impl RigWerkApp {
         let source_w = (text_w(&snap.source, Face::SansMedium, TypeRole::Control) + 22.0)
             .clamp(90.0, 190.0)
             + gap;
-        let bypass_w = text_w("Bypass all", Face::Sans, TypeRole::Control) + 20.0 + gap;
+        let wants_bypass = !snap.collapsed && snap.effects > 0;
+        let bypass_w = if wants_bypass {
+            text_w("Bypass all", Face::Sans, TypeRole::Control) + 20.0 + gap
+        } else {
+            0.0
+        };
         let dsp_w = text_w(&dsp_text, Face::Mono, TypeRole::Secondary) + gap;
         let readout_w = 56.0 + gap;
         let meter_w = 56.0 + gap;
         // "L100" is the widest readout. A label sized to its text would
         // grow the slot as the pan moves and shove the slider sideways.
         let pan_value_w = text_w("L100", Face::Mono, TypeRole::GridHeader);
-        let fixed = (pan_value_w + gap + PAN_SLIDER_W)
+        let pan_w = if content.width() < PAN_SHORT_BELOW {
+            PAN_SLIDER_NARROW_W
+        } else {
+            PAN_SLIDER_W
+        };
+        let fixed = (pan_value_w + gap + pan_w)
             + gap
             + if snap.is_return { 0.0 } else { 28.0 + gap }
             + 28.0
@@ -725,28 +746,18 @@ impl RigWerkApp {
             + gap
             + text_w(&latency, Face::Mono, TypeRole::Secondary)
             + gap
-            + 72.0
+            + NAME_MIN_W
             + gap
             + 24.0;
-        let mut room = (content.width() - fixed).max(0.0);
+        // The fader stays at 96 pt unless the name floor needs the points;
+        // it stops at its floor so the chevron stays on the card too.
+        let level_w = (96.0 - (fixed - content.width()).max(0.0)).max(LEVEL_MIN_W);
+        let fixed = fixed - 96.0 + level_w;
+        let room = (content.width() - fixed).max(0.0);
         let show_source = room >= source_w;
-        if show_source {
-            room -= source_w;
-        }
-        let wants_bypass = !snap.collapsed && snap.effects > 0;
-        let show_bypass = wants_bypass && show_source && room >= bypass_w;
-        if show_bypass {
-            room -= bypass_w;
-        }
-        let show_dsp = (if wants_bypass {
-            show_bypass
-        } else {
-            show_source
-        }) && room >= dsp_w;
-        if show_dsp {
-            room -= dsp_w;
-        }
-        let show_readout = show_dsp && room >= readout_w + meter_w;
+        let show_bypass = wants_bypass && room >= source_w + bypass_w;
+        let show_dsp = room >= source_w + bypass_w + dsp_w;
+        let show_readout = room >= source_w + bypass_w + dsp_w + readout_w + meter_w;
 
         // Same order as the mixer strip: level, M, S, then the pan.
         // The header lays out right to left, so the pan is allocated first.
@@ -762,7 +773,7 @@ impl RigWerkApp {
         if pan_slider(
             &mut hui,
             &mut pan,
-            PAN_SLIDER_W,
+            pan_w,
             colours.accent,
             &format!("{} pan", snap.name),
         )
@@ -801,7 +812,7 @@ impl RigWerkApp {
             0.1,
             SliderStyle::named(colours.meter, format!("{} level", snap.name))
                 .value(shown)
-                .width(96.0),
+                .width(level_w),
         )
         .changed()
         {
@@ -849,14 +860,14 @@ impl RigWerkApp {
                 },
             );
         }
-        let name_w = (hui.available_width() - 30.0).max(0.0);
-        if name_w > 24.0 {
-            hui.allocate_ui_with_layout(
-                Vec2::new(name_w, content.height()),
-                Layout::left_to_right(Align::Center),
-                |ui| self.path_name(ui, snap.slot, &snap.name),
-            );
-        }
+        // The fixed budget reserves the name; the floor keeps it readable even
+        // when the fader has already given up its points.
+        let name_w = (hui.available_width() - 30.0).max(NAME_MIN_W);
+        hui.allocate_ui_with_layout(
+            Vec2::new(name_w, content.height()),
+            Layout::left_to_right(Align::Center),
+            |ui| self.path_name(ui, snap.slot, &snap.name),
+        );
         if chevron(&mut hui, !snap.collapsed, &snap.name).clicked() {
             self.set_path_collapsed(snap.slot, !snap.collapsed);
         }

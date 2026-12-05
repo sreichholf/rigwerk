@@ -23,7 +23,7 @@ use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
-use crate::ui::widgets::{row_info, segmented, OutlineButton, CONTROL_H};
+use crate::ui::widgets::{row_info, scroll_fade, segmented, OutlineButton, CONTROL_H, ROW_H};
 
 impl RigWerkApp {
     pub(crate) fn sheet_title(&self, sheet: Sheet) -> String {
@@ -205,7 +205,7 @@ impl RigWerkApp {
             );
             return;
         }
-        egui::ScrollArea::vertical()
+        let output = egui::ScrollArea::vertical()
             .id_salt(("sheet_body", format!("{sheet:?}")))
             .max_height(height)
             .auto_shrink([false, true])
@@ -225,6 +225,12 @@ impl RigWerkApp {
                     unreachable!("the NAM and cab sheets fill the body above")
                 }
             });
+        let hidden =
+            output.content_size.y - output.state.clamped_offset().y - output.inner_rect.height();
+        if hidden > 1.0 {
+            let below = (hidden / ROW_H).ceil() as usize;
+            scroll_fade(ui, output.inner_rect, below, palette(ui.ctx()).sheet);
+        }
     }
 }
 

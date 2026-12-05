@@ -98,13 +98,17 @@ impl eframe::App for RigWerkApp {
                 bottom: 12,
             }
         };
-        egui::CentralPanel::default()
+        let body = egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(colours.bg).inner_margin(margin))
             .show(root, |ui| {
-                // The console scrolls inside its own panes, so it stays outside
-                // the page ScrollArea.
+                // The console scrolls inside its own panes, and the tuner
+                // scrolls above its pinned bar, so neither takes the page
+                // ScrollArea below.
                 if self.page == Page::Console {
                     return self.console_page(ui);
+                }
+                if self.page == Page::Tuner {
+                    return self.tuner_page(ui);
                 }
                 let mut page_scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
                 if let Some(offset) = self
@@ -116,17 +120,13 @@ impl eframe::App for RigWerkApp {
                 }
                 page_scroll.show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
-                    if self.page != Page::Tuner {
-                        ui.add_space(4.0);
-                    }
-                    match self.page {
-                        Page::Console => self.console_page(ui),
-                        Page::Tuner => self.tuner_page(ui),
-                        Page::Setup => self.setup_page(ui),
-                    }
-                    ui.add_space(if self.page == Page::Tuner { 2.0 } else { 18.0 });
+                    ui.add_space(4.0);
+                    self.setup_page(ui);
+                    ui.add_space(18.0);
                 });
-            });
+            })
+            .response
+            .rect;
 
         if self.show_about {
             // Fixed outer size so the frame, including its right border, stays
@@ -237,8 +237,8 @@ impl eframe::App for RigWerkApp {
                 });
         }
 
-        self.sheet_host(&ctx);
-        self.drawer_host(&ctx);
+        self.sheet_host(&ctx, body);
+        self.drawer_host(&ctx, body);
         self.handle_shell_keys(&ctx);
         self.cancel_confirm_after_press(&ctx);
     }

@@ -1,5 +1,46 @@
 use super::*;
+use eframe::App as _;
 use rigwerk_audio::TunerReading;
+
+use crate::ui::widgets::{node_named, run_frame, test_input};
+
+#[test]
+fn the_pinned_bar_keeps_every_group_at_the_minimum_window() {
+    let ctx = egui::Context::default();
+    crate::ui::theme::configure_style(&ctx);
+    ctx.enable_accesskit();
+    let mut app = crate::app::blank_app();
+    app.page = crate::app::Page::Tuner;
+    app.engine.state = rigwerk_audio::EngineState::Idle;
+    let mut input = test_input(None);
+    input.screen_rect = Some(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(1040.0, 700.0),
+    ));
+    let mut frame = eframe::Frame::_new_kittest();
+    // A content-sized panel takes one pass to settle; the second is the
+    // one the user sees.
+    let _ = run_frame(&ctx, input.clone(), |ui| app.ui(ui, &mut frame));
+    let tree = run_frame(&ctx, input, |ui| app.ui(ui, &mut frame))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+
+    // The two-row bar is two rows at this width, and both ends of it stay
+    // above the status bar: neither Strobe nor the A4 buttons can fall off.
+    let status_top = 700.0 - 30.0;
+    for name in ["Lower A4", "Raise A4", "Needle", "Strobe"] {
+        let bounds = node_named(&tree, name).bounds().expect(name);
+        assert!(
+            bounds.x0 >= 0.0 && bounds.x1 <= 1040.0,
+            "{name} leaves the window: {bounds:?}"
+        );
+        assert!(
+            bounds.y1 <= status_top,
+            "{name} is under the status bar: {bounds:?}"
+        );
+    }
+}
 
 fn lead(string: Option<usize>, midi: i16) -> Lead {
     Lead {

@@ -233,14 +233,15 @@ fn issue_row(ui: &mut egui::Ui, issue: &LiveIssue) -> Option<RowClick> {
                     .font(font(Face::SansMedium, TypeRole::Control))
                     .color(colours.text),
             );
-            ui.add(
-                egui::Label::new(
-                    RichText::new(&issue.detail)
-                        .font(font(Face::Sans, TypeRole::Body))
-                        .color(colours.text2),
-                )
-                .truncate(),
+            let mut detail = egui::text::LayoutJob::simple(
+                issue.detail.clone(),
+                font(Face::Sans, TypeRole::Body),
+                colours.text2,
+                ui.available_width().max(1.0),
             );
+            detail.wrap.max_rows = 2;
+            detail.wrap.overflow_character = Some('…');
+            ui.add(egui::Label::new(detail));
             ui.label(
                 RichText::new(&issue.place)
                     .font(font(Face::Sans, TypeRole::Secondary))

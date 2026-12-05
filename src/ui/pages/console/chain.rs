@@ -7,17 +7,16 @@
 //! left below that scroll get the same fade as the effects group.
 
 use eframe::egui;
-use egui::{Rect, Stroke, Vec2};
+use egui::{Stroke, Vec2};
 
 use super::DensityStep;
 use crate::app::chain::ChainStage;
 use crate::app::screen::{format_ms, Sheet};
 use crate::app::RigWerkApp;
-use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, TypeRole};
+use crate::ui::theme::palette;
 use crate::ui::widgets::{
-    add_effect_row, chain_event, chain_row, effects_header, format_db, ChainEvent, ChainMark,
-    ChainRow, EffectDrag, NamDrag, CHAIN_ROW_H,
+    add_effect_row, chain_event, chain_row, effects_header, format_db, scroll_fade, ChainEvent,
+    ChainMark, ChainRow, EffectDrag, NamDrag, CHAIN_ROW_H,
 };
 use rigwerk_audio::{NamPosition, StagePlacement, MAX_EFFECTS};
 
@@ -26,7 +25,6 @@ const ROW_PITCH: f32 = CHAIN_ROW_H + 4.0;
 /// The effects header follows the bypass chip, which is taller than a
 /// chain row.  The fit uses that height so the tail is not reserved short.
 const HEADER_H: f32 = 32.0;
-const FADE_H: f32 = 22.0;
 /// A dragged row scrolls the list inside this distance of an edge.
 const EDGE: f32 = 16.0;
 
@@ -508,7 +506,7 @@ impl RigWerkApp {
                     output.inner_rect.height(),
                 );
                 if below > 0 {
-                    fade(ui, output.inner_rect, below);
+                    scroll_fade(ui, output.inner_rect, below, palette(ui.ctx()).strip);
                 }
             }
         }
@@ -794,7 +792,7 @@ impl RigWerkApp {
                     output.inner_rect.height(),
                 );
                 if below > 0 {
-                    fade(ui, output.inner_rect, below);
+                    scroll_fade(ui, output.inner_rect, below, palette(ui.ctx()).strip);
                 }
             } else {
                 paint(ui);
@@ -844,30 +842,6 @@ impl RigWerkApp {
             _ => {}
         }
     }
-}
-
-fn fade(ui: &egui::Ui, viewport: Rect, below: usize) {
-    let colours = palette(ui.ctx());
-    let rect = Rect::from_min_max(
-        egui::pos2(viewport.left(), viewport.bottom() - FADE_H),
-        viewport.max,
-    );
-    let mut mesh = egui::Mesh::default();
-    let clear = colours.strip.gamma_multiply(0.0);
-    mesh.colored_vertex(rect.left_top(), clear);
-    mesh.colored_vertex(rect.right_top(), clear);
-    mesh.colored_vertex(rect.left_bottom(), colours.strip);
-    mesh.colored_vertex(rect.right_bottom(), colours.strip);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(1, 3, 2);
-    ui.painter().add(egui::Shape::mesh(mesh));
-    ui.painter().text(
-        egui::pos2(rect.center().x, rect.bottom() - 6.0),
-        egui::Align2::CENTER_CENTER,
-        format!("{below} more · scroll"),
-        font(Face::Sans, TypeRole::GridHeader),
-        colours.text2,
-    );
 }
 
 #[cfg(test)]
