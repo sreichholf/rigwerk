@@ -58,8 +58,6 @@ code review has landed; that history is in git.
   file at frame `start + k × file rate / run rate`, with no added delay,
   so a file sample between two output frames lands as the interpolation
   of the two.  A file with more than two channels plays its first two.  A bridge restart reopens the file where it stood, paused.
-- Turning *Loop* on while the last second of a file is already queued
-  does not loop that pass; the next play from the start does.
 - A take started with the file input (Rec on a stopped file) is sample
   exact only where the file reaches the clock output 1:1: a PipeWire
   duplex graph, or a bridge with drift correction off at one rate.  The

@@ -14,6 +14,10 @@
 //! ring then holds run-rate frames; positions stay in the file's frames,
 //! mapped through the ratio.  A loop wrap feeds the same resampler.
 //!
+//! The reader runs up to the ring's length ahead, so it always queues the
+//! next pass at the end and the callback decides Loop when playback gets
+//! there: with Loop off it stops on the ring frame where the file ends.
+//!
 //! The reader holds a `Weak` feed, so it ends with the run that owns it.
 
 use std::collections::VecDeque;
@@ -31,7 +35,7 @@ use super::resampler::FrameResampler;
 pub const FILE_RING_FRAMES: usize = 1 << 16;
 const CHUNK_FRAMES: usize = 4096;
 const READER_POLL: Duration = Duration::from_millis(2);
-/// `end_after` while the reader has not reached the end.
+/// `end_after` while the reader may push more.
 const OPEN_ENDED: u64 = u64::MAX;
 /// Queued frames before a parked file counts as ready to start.
 const READY_FRAMES: u64 = 8192;
@@ -167,7 +171,8 @@ pub struct FileFeed {
     rate: AtomicU32,
     frames: AtomicU64,
     start: AtomicU64,
-    /// Ring frames of this generation the reader will push in all.
+    /// Ring frames of this generation the reader will push in all, short
+    /// of the file's end on a truncated file.
     end_after: AtomicU64,
     /// The callback's generation.
     acked: AtomicU64,
@@ -369,12 +374,19 @@ impl FileFeed {
             wanted = true;
         }
         let playing = settled && current && wanted;
-        let available = if playing { queued } else { 0 };
+        let limit = self.limit(self.looping.load(Ordering::Relaxed));
+        let popped = self.popped.load(Ordering::Relaxed);
+        let available = if playing {
+            queued.min(limit.saturating_sub(popped))
+        } else {
+            0
+        };
         Some(FileBlock {
             tail,
             available,
             taken: 0,
             playing,
+            limit,
         })
     }
 
@@ -388,15 +400,14 @@ impl FileFeed {
         }
         let popped = self.popped.load(Ordering::Relaxed) + block.taken;
         self.popped.store(popped, Ordering::Relaxed);
-        let end = self.end_after.load(Ordering::Acquire);
-        let ended = end != OPEN_ENDED && popped >= end;
+        let ended = popped >= block.limit.min(self.end_after.load(Ordering::Acquire));
         if ended {
             self.playing.store(false, Ordering::Relaxed);
             self.ended.store(true, Ordering::Relaxed);
         }
         let frames = self.frames.load(Ordering::Relaxed);
         let at = self.start.load(Ordering::Relaxed) + self.file_frames(popped);
-        let position = if ended || !self.looping.load(Ordering::Relaxed) || frames == 0 {
+        let position = if ended || frames == 0 {
             at.min(frames)
         } else {
             at % frames
@@ -412,6 +423,35 @@ impl FileFeed {
             return ring_frames;
         }
         (u128::from(ring_frames) * u128::from(rate) / u128::from(out_rate)) as u64
+    }
+
+    /// The ring frames of this generation playback may reach.  Without a
+    /// loop, the end of the pass it is in; an end it reached while looping
+    /// already wrapped.
+    fn limit(&self, looping: bool) -> u64 {
+        let end_after = self.end_after.load(Ordering::Acquire);
+        let frames = self.frames.load(Ordering::Relaxed);
+        if looping || frames == 0 {
+            return end_after;
+        }
+        let popped = self.popped.load(Ordering::Relaxed);
+        let start = self.start.load(Ordering::Relaxed);
+        let end = if popped == 0 {
+            frames
+        } else {
+            ((start + self.file_frames(popped)) / frames + 1) * frames
+        };
+        end_after.min(self.ring_frames(end.saturating_sub(start)))
+    }
+
+    /// File frames from `start` as the ring frames that read before them.
+    fn ring_frames(&self, file_frames: u64) -> u64 {
+        let rate = self.rate.load(Ordering::Relaxed);
+        let out_rate = self.out_rate.load(Ordering::Relaxed);
+        if rate == out_rate || out_rate == 0 || rate == 0 {
+            return file_frames;
+        }
+        (u128::from(file_frames) * u128::from(out_rate)).div_ceil(u128::from(rate)) as u64
     }
 
     fn reached_end(&self) -> bool {
@@ -444,6 +484,8 @@ pub struct FileBlock {
     available: u64,
     taken: u64,
     playing: bool,
+    /// [`FileFeed::limit`] under the Loop flag this block began with.
+    limit: u64,
 }
 
 impl FileBlock {
@@ -533,7 +575,7 @@ impl FileReader {
         };
         let frames = source.info.frames;
         if self.at >= frames {
-            if feed.looping.load(Ordering::Relaxed) && frames > 0 && source.seek(0) {
+            if frames > 0 && source.seek(0) {
                 self.at = 0;
             } else {
                 self.finish(feed);
@@ -547,8 +589,6 @@ impl FileReader {
         self.at += read as u64;
         if read < count {
             // A truncated file ends where its data does.
-            self.finish(feed);
-        } else if self.at >= frames && !feed.looping.load(Ordering::Relaxed) {
             self.finish(feed);
         }
         true
@@ -610,8 +650,9 @@ impl FileReader {
         feed.out_rate.store(self.out_rate, Ordering::Release);
     }
 
-    /// Up to `budget` ring frames.  Past the file's end the resampler reads
-    /// silence, and the generation ends on the first frame read beyond it.
+    /// Up to `budget` ring frames.  Past a truncated file's end the resampler
+    /// reads silence, and the generation ends on the first frame read beyond
+    /// it.
     fn resample(&mut self, feed: &FileFeed, budget: usize) {
         self.scratch.clear();
         let mut finished = false;
@@ -627,7 +668,7 @@ impl FileReader {
                 break;
             }
             let wanted = resampler.wanted();
-            self.decode(feed, wanted);
+            self.decode(wanted);
             let queue = &mut self.queue;
             let Some(resampler) = self.resampler.as_mut() else {
                 return;
@@ -643,8 +684,8 @@ impl FileReader {
         }
     }
 
-    /// Queues at least `wanted` file frames, wrapping on a loop.
-    fn decode(&mut self, feed: &FileFeed, wanted: usize) {
+    /// Queues at least `wanted` file frames, wrapping at the end.
+    fn decode(&mut self, wanted: usize) {
         let Some(source) = self.source.as_mut() else {
             self.decode_end = Some(self.decoded);
             return;
@@ -652,7 +693,7 @@ impl FileReader {
         let frames = source.info.frames;
         while self.queue.len() < wanted && self.decode_end.is_none() {
             if self.at >= frames {
-                if feed.looping.load(Ordering::Relaxed) && frames > 0 && source.seek(0) {
+                if frames > 0 && source.seek(0) {
                     self.at = 0;
                 } else {
                     self.decode_end = Some(self.decoded);

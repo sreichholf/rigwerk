@@ -273,15 +273,15 @@ fn play(feed: &FileFeed, reader: &mut FileReader, frames: usize, run_rate: u32) 
     lefts
 }
 
-/// Everything until the end, and the ring frames the reader pushed in all.
+/// Everything until the end, and the ring frames that played in all.
 fn play_to_end(feed: &FileFeed, reader: &mut FileReader) -> (Vec<f32>, u64) {
     let mut lefts = Vec::new();
     while !feed.status(None, RATE).ended {
         lefts.extend(play(feed, reader, 512, RATE));
     }
-    let pushed = feed.end_after.load(Ordering::Relaxed);
-    lefts.truncate(pushed as usize);
-    (lefts, pushed)
+    let played = feed.popped.load(Ordering::Relaxed);
+    lefts.truncate(played as usize);
+    (lefts, played)
 }
 
 /// From interpolated rising zero crossings, skipping the edges.
@@ -576,7 +576,11 @@ fn the_reader_thread_fills_the_ring_and_ends_with_its_run() {
 
     let weak = Arc::downgrade(&feed);
     drop(feed);
-    assert!(weak.upgrade().is_none());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while weak.upgrade().is_some() {
+        assert!(Instant::now() < deadline, "the reader never ended");
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 /// In File mode the tuner tap still hears the device.  The ring takes the
@@ -696,4 +700,79 @@ fn a_take_start_waits_for_a_pending_seek() {
     assert_eq!(started.next(&feed), (step(500), -step(500)));
     feed.end_block(started);
     assert_eq!(feed.take_start_mark(), Some(2));
+}
+
+fn looping_feed(path: &Path) -> (FileFeed, FileReader) {
+    let feed = FileFeed::new();
+    let mut reader = FileReader::default();
+    feed.set_active(true);
+    feed.set_looping(true);
+    park(&feed, path, 0);
+    settle(&feed, &mut reader);
+    feed.set_playing(true);
+    (feed, reader)
+}
+
+/// The reader has queued the next passes; the end still stops.
+#[test]
+fn loop_off_after_the_reader_wrapped_stops_at_the_end() {
+    let dir = TempDir::new("loop-off");
+    let path = ramp_wav(&dir.0, "take.wav", 2, RATE, 1_000);
+    let (feed, mut reader) = looping_feed(&path);
+    play(&feed, &mut reader, 1_200, RATE);
+
+    feed.set_looping(false);
+    assert_eq!(feed.shown_position(), 200);
+    let lefts = play(&feed, &mut reader, 1_000, RATE);
+
+    let expected: Vec<f32> = (200..1_000).map(step).collect();
+    assert_eq!(&lefts[..800], &expected[..]);
+    assert_eq!(&lefts[800..], &[0.0; 200]);
+    let status = feed.status(None, RATE);
+    assert!(status.ended);
+    assert!(!status.playing);
+    assert_eq!(status.position, 1_000);
+}
+
+#[test]
+fn loop_on_after_the_reader_reached_the_end_plays_on_from_0() {
+    let dir = TempDir::new("loop-on");
+    let path = ramp_wav(&dir.0, "take.wav", 2, RATE, 1_000);
+    let (feed, mut reader) = playing_feed(&path);
+    play(&feed, &mut reader, 600, RATE);
+
+    feed.set_looping(true);
+    let lefts = play(&feed, &mut reader, 600, RATE);
+
+    let expected: Vec<f32> = (600..1_000).chain(0..200).map(step).collect();
+    assert_eq!(lefts, expected);
+    let status = feed.status(None, RATE);
+    assert!(status.playing);
+    assert!(!status.ended);
+    assert_eq!(status.position, 200);
+}
+
+/// 30 000 frames at 44.1 kHz are 32 653.06 ring frames at 48 kHz.
+#[test]
+fn loop_off_in_a_resampled_file_stops_on_its_file_end() {
+    let dir = TempDir::new("resampled-loop-off");
+    let path = ramp_wav(&dir.0, "take.wav", 2, 44_100, 30_000);
+    let (feed, mut reader) = looping_feed(&path);
+    play(&feed, &mut reader, 48_000, RATE);
+
+    feed.set_looping(false);
+    assert_eq!(feed.shown_position(), 44_100 - 30_000);
+    play_to_end(&feed, &mut reader);
+
+    assert_eq!(feed.popped.load(Ordering::Relaxed), 2 * 32_653 + 1);
+    assert_eq!(feed.status(None, RATE).position, 30_000);
+
+    feed.set_looping(true);
+    feed.seek(29_000);
+    settle(&feed, &mut reader);
+    feed.set_playing(true);
+    feed.set_looping(false);
+    feed.set_looping(true);
+    play(&feed, &mut reader, 2_400, RATE);
+    assert_eq!(feed.shown_position(), 2_400 * 441 / 480 - 1_000);
 }
