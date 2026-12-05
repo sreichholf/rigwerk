@@ -5,7 +5,9 @@
 //! The gate key is the input after the double, delayed so a POST gate
 //! does not open a chain latency early.  The key line is fed while the
 //! gate runs, whatever its key, so a switch to the input key has history
-//! instead of a latency of silence.  The double's delay is not
+//! instead of a latency of silence.  A return runs its Input-slot
+//! compressor and Before-effects gate on the send sum it is fed: that is
+//! its input.  The double's delay is not
 //! latency.  DSP time restarts when the block length changes.
 
 use std::sync::atomic::Ordering;

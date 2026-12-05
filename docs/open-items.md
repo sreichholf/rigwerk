@@ -335,16 +335,11 @@ hard parts held up: click-free control changes, latency accounting, the
 lock-free model handoff and the drift loop.  The review's fixes — the
 gate key line fed while the gate runs, the gate reading unity once it is
 open, the settings setters recovering a poisoned lock, the
-ramp retarget doc — have landed; the history is in git.  One
-review correction: the settings-lock finding misread `Mutex::lock`,
-which blocks on a busy lock, so a knob move was never dropped under
+ramp retarget doc, and the doc line that a return's Input placements act
+on its send sum — have landed; the history is in git.  One review
+correction: the settings-lock finding misread `Mutex::lock`, which
+blocks on a busy lock, so a knob move was never dropped under
 contention; only a poisoned lock dropped it.
-
-- **Returns and the Input placements.**  An `Input`-slot compressor and
-  a `BeforeEffects` gate also run on a return path, acting on its send
-  sum.  Unlike *Double* and the pitch shifter, whose module docs say
-  they never run on a return, this is stated nowhere.  If it is
-  intended, one doc line in `audio/mixer/path.rs` pins it.
 
 The resampler's transition-band limit is already the **Resampler** bullet
 above, so it is not repeated here.
