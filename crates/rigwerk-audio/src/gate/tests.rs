@@ -336,3 +336,15 @@ pub fn a_key_that_is_not_a_number_reads_as_silence() {
     assert_eq!(gate.phase(), GatePhase::Closed);
     assert!(gate.envelope().is_finite());
 }
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn an_open_gate_reads_exactly_zero_reduction() {
+    // The attack pole's f32 fixed point stalls a few ulps short of unity,
+    // which would read as a permanent hair of reduction.
+    let mut gate = loud_gate();
+    run(&mut gate, 0.25, RATE as usize);
+    // Discard the opening ramp's reduction.
+    let _ = gate.take_reduction_db();
+    run(&mut gate, 0.25, RATE as usize);
+    assert_eq!(gate.take_reduction_db(), 0.0);
+}

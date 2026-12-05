@@ -37,6 +37,10 @@ pub const MAX_HOLD_MS: f32 = 1_000.0;
 const DETECTOR_ATTACK_MS: f32 = 0.5;
 const DETECTOR_RELEASE_MS: f32 = 20.0;
 
+/// Gain this close to unity reports no reduction, so the attack pole's
+/// fixed point a few ulps short of it does not read as a hair of it.
+const UNITY_SNAP: f32 = 0.9995;
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GateSettings {
@@ -218,7 +222,14 @@ impl NoiseGate {
     /// Once per block.  No allocation.
     pub fn take_reduction_db(&mut self) -> f32 {
         let lowest = std::mem::replace(&mut self.lowest, 1.0);
-        (-20.0 * lowest.max(1.0e-6).log10()).max(0.0)
+        // The attack pole's f32 fixed point sits a few ulps short of unity,
+        // so an open gate would report a permanent hair of reduction.  The
+        // reading thresholds it; the audio path stays bit-identical.
+        if lowest >= UNITY_SNAP {
+            0.0
+        } else {
+            (-20.0 * lowest.max(1.0e-6).log10()).max(0.0)
+        }
     }
 
     #[cfg(any(test, feature = "test-support"))]
