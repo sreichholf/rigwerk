@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use super::AudioEngine;
-use crate::record::{RecordPhase, RecordSource};
+use crate::record::{RecordPhase, RecordSource, TakeStart};
 use crate::{AsioPanelSide, EngineState, StartConfig};
 
 pub fn recording_file(name: &str) -> std::path::PathBuf {
@@ -143,21 +143,21 @@ pub fn a_missing_metadata_tool_is_kept_when_the_quantum_is_restored() {
 pub fn arm_recording_refuses_a_clock_with_no_opened_endpoint() {
     let engine = AudioEngine::new(48_000);
     let path = recording_file("clock-closed");
-    assert!(!engine.arm_recording(path.clone(), RecordSource::Clock));
+    assert!(!engine.arm_recording(path.clone(), RecordSource::Clock, None, TakeStart::Now));
     engine
         .shared
         .set_output(48_000, 64, crate::OutputMode::Standard, "test");
     assert!(
-        !engine.arm_recording(path.clone(), RecordSource::Clock),
+        !engine.arm_recording(path.clone(), RecordSource::Clock, None, TakeStart::Now),
         "a rate without a channel count is not an endpoint"
     );
     engine.shared.clock_output.set_channels(2);
     engine.shared.output_rate.store(0, Ordering::Relaxed);
-    assert!(!engine.arm_recording(path.clone(), RecordSource::Clock));
+    assert!(!engine.arm_recording(path.clone(), RecordSource::Clock, None, TakeStart::Now));
     engine
         .shared
         .set_output(48_000, 64, crate::OutputMode::Standard, "test");
-    assert!(engine.arm_recording(path.clone(), RecordSource::Clock));
+    assert!(engine.arm_recording(path.clone(), RecordSource::Clock, None, TakeStart::Now));
     wait_until_recording(&engine);
     assert_eq!(engine.recording_status().rate, 48_000);
     assert_eq!(engine.recording_status().channels, 2);
@@ -175,13 +175,28 @@ pub fn arm_recording_uses_the_extra_outputs_opened_rate() {
         .set_output(44_100, 64, crate::OutputMode::Standard, "test");
     engine.shared.extra_outputs[0].set_channels(2);
     assert!(
-        !engine.arm_recording(path.clone(), RecordSource::ExtraOutput(0)),
+        !engine.arm_recording(
+            path.clone(),
+            RecordSource::ExtraOutput(0),
+            None,
+            TakeStart::Now
+        ),
         "a generic extra output with no opened rate does not borrow the clock rate"
     );
-    assert!(!engine.arm_recording(path.clone(), RecordSource::ExtraOutput(99)));
+    assert!(!engine.arm_recording(
+        path.clone(),
+        RecordSource::ExtraOutput(99),
+        None,
+        TakeStart::Now
+    ));
 
     engine.shared.extra_output_bus(0).set_playback_rate(48_000);
-    assert!(engine.arm_recording(path.clone(), RecordSource::ExtraOutput(0)));
+    assert!(engine.arm_recording(
+        path.clone(),
+        RecordSource::ExtraOutput(0),
+        None,
+        TakeStart::Now
+    ));
     wait_until_recording(&engine);
     assert_eq!(engine.recording_status().rate, 48_000);
     assert_eq!(engine.recording_status().channels, 2);
@@ -192,14 +207,24 @@ pub fn arm_recording_uses_the_extra_outputs_opened_rate() {
     // resampler.  That is the one fallback to the clock rate.
     engine.shared.extra_output_bus(0).set_playback_rate(0);
     engine.shared.direct.store(true, Ordering::Relaxed);
-    assert!(engine.arm_recording(path.clone(), RecordSource::ExtraOutput(0)));
+    assert!(engine.arm_recording(
+        path.clone(),
+        RecordSource::ExtraOutput(0),
+        None,
+        TakeStart::Now
+    ));
     wait_until_recording(&engine);
     assert_eq!(engine.recording_status().rate, 44_100);
     engine.disarm_recording();
     wait_until_idle(&engine);
 
     engine.shared.extra_outputs[0].set_channels(0);
-    assert!(!engine.arm_recording(path.clone(), RecordSource::ExtraOutput(0)));
+    assert!(!engine.arm_recording(
+        path.clone(),
+        RecordSource::ExtraOutput(0),
+        None,
+        TakeStart::Now
+    ));
     let _ = std::fs::remove_file(path);
 }
 
@@ -211,7 +236,7 @@ pub fn arm_recording_stop_lets_the_writer_finish() {
         .set_output(48_000, 64, crate::OutputMode::Standard, "test");
     engine.shared.clock_output.set_channels(2);
     let path = recording_file("stop");
-    assert!(engine.arm_recording(path.clone(), RecordSource::Clock));
+    assert!(engine.arm_recording(path.clone(), RecordSource::Clock, None, TakeStart::Now));
     wait_until_recording(&engine);
     engine.stop();
     wait_until_idle(&engine);
@@ -327,4 +352,71 @@ pub fn a_lingering_bridge_refuses_a_second_start_with_the_same_message() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(!engine.teardown_pending(), "the helper bridge did not end");
+}
+
+fn file_input_wav(name: &str, rate: u32) -> std::path::PathBuf {
+    let path = recording_file(name);
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: rate,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).expect("wav");
+    for _ in 0..4_800 {
+        writer.write_sample(0i16).expect("sample");
+    }
+    writer.finalize().expect("close");
+    path
+}
+
+/// A restart keeps the loaded file where it stood, paused.
+#[test]
+fn a_new_run_reopens_the_input_file_where_it_stood() {
+    let path = file_input_wav("reopen", 48_000);
+    let mut engine = AudioEngine::new(48_000);
+    engine.state = EngineState::Running;
+    let info = engine.load_input_file(&path).expect("load");
+    assert_eq!((info.rate, info.channels, info.frames), (48_000, 1, 4_800));
+    engine.set_file_input(true);
+    engine.seek_input_file(1_200);
+    engine.set_input_file_playing(true);
+    assert!(engine.input_file_status().playing);
+
+    engine.replace_run();
+
+    let status = engine.input_file_status();
+    assert_eq!(status.file, Some(info));
+    assert_eq!(status.position, 1_200);
+    assert!(!status.playing);
+    assert!(engine.shared.file_feed.is_active());
+    assert_eq!(engine.take_input_file_error(), None);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn a_file_gone_before_a_new_run_is_dropped_with_a_reason() {
+    let path = file_input_wav("gone", 48_000);
+    let mut engine = AudioEngine::new(48_000);
+    engine.load_input_file(&path).expect("load");
+    std::fs::remove_file(&path).expect("remove");
+
+    engine.replace_run();
+
+    assert_eq!(engine.input_file_status().file, None);
+    assert!(engine.take_input_file_error().is_some());
+}
+
+#[test]
+fn the_status_carries_the_run_rate_a_file_is_resampled_to() {
+    let path = file_input_wav("rate", 44_100);
+    let mut engine = AudioEngine::new(48_000);
+    engine
+        .load_input_file(&path)
+        .expect("a file at another rate loads");
+
+    let status = engine.input_file_status();
+    assert_eq!(status.file.map(|file| file.rate), Some(44_100));
+    assert_eq!(status.run_rate, 48_000);
+    let _ = std::fs::remove_file(&path);
 }

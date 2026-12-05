@@ -209,7 +209,7 @@ pub fn a_generic_extra_output_is_aligned_on_the_clock_callback() {
         });
     }
     let mut extra_output = Vec::new();
-    let mut frame = [0.0; crate::output_map::FRAME_LANES];
+    let mut frame = [0.0; crate::ring::RING_LANES];
     while bus.pop_frame(&mut frame) {
         extra_output.push([frame[0], frame[1]]);
     }

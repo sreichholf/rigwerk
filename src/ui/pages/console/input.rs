@@ -1,26 +1,101 @@
 use eframe::egui;
 use egui::{CornerRadius, Rect, Sense, Stroke, Vec2};
 
-use super::{level_block, strip_detail, strip_parts, LevelBlock, StripLayout};
+use super::{group_label_in, level_block, strip_detail, strip_parts, LevelBlock, StripLayout};
+use crate::app::file_input::{file_name, InputSource};
 use crate::app::screen::{SetupSection, Sheet};
-use crate::app::settings::{INPUT_GAIN_MAX_DB, INPUT_GAIN_MIN_DB};
+use crate::app::settings::{rate_label, INPUT_GAIN_MAX_DB, INPUT_GAIN_MIN_DB};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, TypeRole};
-use crate::ui::widgets::{asio_panel_chip, chip, fit_text, horizontal_meter, row_info, FaderRange};
+use crate::ui::theme::{control_face, font, palette, TypeRole};
+use crate::ui::widgets::{
+    asio_panel_chip, chip, fit_text, horizontal_meter, popover, row_info, segmented_hinted,
+    text_width, FaderRange,
+};
 use rigwerk_audio::{AsioPanelSide, EngineState};
 
 const SCOPE_H: f32 = 56.0;
+const PLAY_SIZE: f32 = 32.0;
+const POSITION_H: f32 = 16.0;
 
 impl RigWerkApp {
-    pub(super) fn input_strip(&mut self, ui: &mut egui::Ui, rect: Rect, layout: StripLayout) {
+    /// *File* in the accent while a file plays into the paths.
+    pub(super) fn input_group_label(&self, ui: &egui::Ui, at: egui::Pos2) -> f32 {
         let colours = palette(ui.ctx());
-        let (_, mut top, mut bottom) = strip_parts(ui, rect, layout, Sense::hover());
-        let device = self.active_input().clone();
+        if self.file_input.is_file() {
+            group_label_in(ui, at, "File", colours.accent_text)
+        } else {
+            group_label_in(ui, at, "Input", colours.text3)
+        }
+    }
 
+    pub(super) fn input_strip(&mut self, ui: &mut egui::Ui, rect: Rect, layout: StripLayout) {
+        let (_, mut top, mut bottom) = strip_parts(ui, rect, layout, Sense::hover());
+        self.input_source_switch(&mut top);
+        if self.file_input.is_file() {
+            self.input_file_name(&mut top);
+        } else {
+            self.input_device_name(&mut top);
+        }
+        if layout.sheet_open {
+            horizontal_meter(
+                &mut top,
+                self.meters.in_l.max(self.meters.in_r),
+                "Input meter",
+            );
+        }
+
+        top.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for index in 0..2 {
+                self.input_channel_chip(ui, index);
+            }
+        });
+        if self.file_input.is_file() {
+            self.input_file_transport(&mut top);
+        }
+
+        let scope = self.mini_scope(&mut top);
+        if scope.clicked() {
+            self.open_sheet(Sheet::Scope);
+        }
+
+        if !self.file_input.is_file() {
+            self.input_driver_panel(&mut top);
+        }
+
+        let mut events = level_block(
+            &mut bottom,
+            layout,
+            &LevelBlock {
+                id: egui::Id::unique("console_input_meter"),
+                levels: &[self.meters.in_l, self.meters.in_r],
+                level_db: self.input_gain,
+                range: FaderRange {
+                    min_db: INPUT_GAIN_MIN_DB,
+                    max_db: INPUT_GAIN_MAX_DB,
+                },
+                name: "Input gain",
+                show_scale: true,
+                mute: None,
+                solo: None,
+                pan: None,
+                dim: false,
+                trim_line: None,
+            },
+        );
+        if let Some(gain) = events.level.take() {
+            self.set_input_gain(gain);
+        }
+    }
+
+    /// The device's name, to Setup › Devices, and its driver line.
+    pub(super) fn input_device_name(&mut self, ui: &mut egui::Ui) {
+        let colours = palette(ui.ctx());
+        let device = self.active_input().clone();
         let name_font = font(Face::SansMedium, TypeRole::Control);
         let marked = self.anchor_severity(crate::app::issues::Anchor::Input);
-        let name = top
+        let name = ui
             .horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let room = ui.available_width() - if marked.is_some() { 18.0 } else { 0.0 };
@@ -58,56 +133,191 @@ impl RigWerkApp {
             self.open_setup(SetupSection::Devices);
         }
         strip_detail(
-            &mut top,
+            ui,
             &format!("{} · {} ch", device.backend, device.channels.max(1)),
         );
-        if layout.sheet_open {
-            horizontal_meter(
-                &mut top,
-                self.meters.in_l.max(self.meters.in_r),
-                "Input meter",
-            );
-        }
+    }
 
-        top.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            for (index, label) in ["In 1", "In 2"].into_iter().enumerate() {
-                let mut on = self.input_channels[index];
-                if chip(ui, &mut on, label).changed() {
-                    self.set_input_channel(index, on);
+    /// Device or File.  The device stays the clock either way.
+    pub(super) fn input_source_switch(&mut self, ui: &mut egui::Ui) {
+        let mut choice = usize::from(self.file_input.is_file());
+        let response = segmented_hinted(
+            ui,
+            &mut choice,
+            &["Device", "File"],
+            &[
+                "The input device plays into the paths",
+                "A WAV file plays into the paths.  The device stays the clock, and the tuner keeps listening to it.",
+            ],
+        );
+        if response.changed() {
+            self.set_input_source(if choice == 1 {
+                InputSource::File
+            } else {
+                InputSource::Device
+            });
+        }
+    }
+
+    /// In 1 or In 2.  A mono file has no In 2.
+    pub(super) fn input_channel_chip(&mut self, ui: &mut egui::Ui, index: usize) {
+        let label = ["In 1", "In 2"][index];
+        let present = !self.file_input.is_file() || self.file_input.has_channel(index);
+        let mut on = self.input_channels[index] && present;
+        let response = ui
+            .add_enabled_ui(present, |ui| chip(ui, &mut on, label))
+            .inner
+            .on_disabled_hover_text("A mono file has only In 1");
+        if response.changed() {
+            self.set_input_channel(index, on);
+        }
+    }
+
+    /// The file's name with its menu, and what it is.
+    pub(super) fn input_file_name(&mut self, ui: &mut egui::Ui) {
+        let colours = palette(ui.ctx());
+        let name = self
+            .file_input
+            .file()
+            .map_or_else(|| "No file".to_owned(), |file| file_name(&file.path));
+        let name_font = font(Face::SansMedium, TypeRole::Control);
+        let caret = " ▾";
+        let room = ui.available_width() - text_width(ui, caret, &name_font) - 8.0;
+        let shown = fit_text(ui, &name, &name_font, room.max(8.0));
+        let button = ui
+            .scope(|ui| {
+                ui.spacing_mut().button_padding = Vec2::new(3.0, 1.0);
+                crate::ui::theme::tune_ghost_visuals(ui);
+                ui.add(
+                    egui::Button::new(
+                        egui::RichText::new(format!("{shown}{caret}"))
+                            .font(name_font)
+                            .color(colours.text),
+                    )
+                    .frame_when_inactive(false),
+                )
+            })
+            .inner
+            .on_hover_text(format!(
+                "{name}: open a file, a recent dry take, or its folder"
+            ));
+        row_info(&button, egui::Role::Button, true, name, None, None);
+        popover(ui, &button, |ui| self.input_file_menu(ui));
+
+        let resampled = self.file_input.resampled_to();
+        let detail = match self.file_input.file() {
+            Some(file) => format!(
+                "WAV · {} ch · {}{}",
+                file.channels,
+                rate_label(file.rate),
+                if resampled.is_some() {
+                    " · resampled"
+                } else {
+                    ""
+                }
+            ),
+            None => "Open a WAV from the menu".to_owned(),
+        };
+        let shown = strip_detail(ui, &detail);
+        if let Some(run_rate) = resampled {
+            shown.on_hover_text(format!("Resampled to {}", rate_label(run_rate)));
+        }
+    }
+
+    fn input_file_menu(&mut self, ui: &mut egui::Ui) {
+        let colours = palette(ui.ctx());
+        ui.set_min_width(220.0);
+        let item = |text: &str| {
+            egui::RichText::new(text)
+                .font(font(Face::Sans, TypeRole::Control))
+                .color(colours.text)
+        };
+        if ui.button(item("Open file…")).clicked() {
+            ui.close();
+            self.browse_input_file();
+            return;
+        }
+        let takes = self.recent_dry_takes();
+        if !takes.is_empty() {
+            ui.separator();
+            ui.label(
+                egui::RichText::new("Recent dry takes")
+                    .font(font(Face::Sans, TypeRole::Secondary))
+                    .color(colours.text3),
+            );
+            for take in takes {
+                if ui
+                    .button(item(&file_name(&take)))
+                    .on_hover_text(take.display().to_string())
+                    .clicked()
+                {
+                    ui.close();
+                    self.load_input_file(&take);
+                    return;
                 }
             }
-        });
-
-        let scope = self.mini_scope(&mut top);
-        if scope.clicked() {
-            self.open_sheet(Sheet::Scope);
         }
+        ui.separator();
+        if ui
+            .add_enabled(
+                self.input_file_folder().is_some(),
+                egui::Button::new(item("Show in folder")),
+            )
+            .clicked()
+        {
+            ui.close();
+            self.show_input_file_in_folder();
+        }
+    }
 
-        self.input_driver_panel(&mut top);
-
-        let mut events = level_block(
-            &mut bottom,
-            layout,
-            &LevelBlock {
-                id: egui::Id::unique("console_input_meter"),
-                levels: &[self.meters.in_l, self.meters.in_r],
-                level_db: self.input_gain,
-                range: FaderRange {
-                    min_db: INPUT_GAIN_MIN_DB,
-                    max_db: INPUT_GAIN_MAX_DB,
-                },
-                name: "Input gain",
-                show_scale: true,
-                mute: None,
-                solo: None,
-                pan: None,
-                dim: false,
-                trim_line: None,
-            },
+    /// Play/pause, Loop, the position bar and `elapsed / length`, then why
+    /// the last open failed.
+    pub(super) fn input_file_transport(&mut self, ui: &mut egui::Ui) {
+        let colours = palette(ui.ctx());
+        let loaded = self.file_input.file().is_some();
+        let running = self.engine_state() == EngineState::Running;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let play = play_button(ui, self.file_input.status.playing, loaded && running);
+            let play = if loaded && !running {
+                play.on_hover_text("Start the bridge to play the file")
+            } else {
+                play
+            };
+            if play.clicked() {
+                self.toggle_input_file_playing();
+            }
+            let mut looping = self.file_input.looping;
+            if chip(ui, &mut looping, "Loop")
+                .on_hover_text("Start again at the end")
+                .changed()
+            {
+                self.set_input_file_loop(looping);
+            }
+        });
+        let time = self.file_input.time_line();
+        if let Some(fraction) = position_bar(
+            ui,
+            self.file_input.progress(),
+            self.file_input.file().is_some(),
+            &time,
+        ) {
+            self.seek_input_file(fraction);
+        }
+        ui.label(
+            egui::RichText::new(time)
+                .font(font(Face::Mono, TypeRole::Secondary))
+                .color(colours.text2),
         );
-        if let Some(gain) = events.level.take() {
-            self.set_input_gain(gain);
+        if let Some(problem) = self.file_input.error.clone() {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(problem)
+                        .font(font(Face::Sans, TypeRole::Secondary))
+                        .color(colours.error_text),
+                )
+                .wrap(),
+            );
         }
     }
 
@@ -170,6 +380,102 @@ impl RigWerkApp {
             }
         }
     }
+}
+
+/// Painted: the bundled faces lack the play and pause glyphs.
+fn play_button(ui: &mut egui::Ui, playing: bool, enabled: bool) -> egui::Response {
+    let colours = palette(ui.ctx());
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(PLAY_SIZE), sense);
+    let (fill, stroke, ink) = control_face(
+        colours,
+        playing,
+        enabled && response.hovered(),
+        enabled && response.is_pointer_button_down_on(),
+        colours.slot,
+        if enabled { colours.text } else { colours.text3 },
+    );
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(3), fill);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(3),
+        Stroke::new(1.0, stroke),
+        egui::StrokeKind::Inside,
+    );
+    let centre = rect.center();
+    if playing {
+        for dx in [-3.5, 3.5] {
+            painter.rect_filled(
+                Rect::from_center_size(centre + Vec2::new(dx, 0.0), Vec2::new(4.0, 12.0)),
+                CornerRadius::same(1),
+                ink,
+            );
+        }
+    } else {
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                centre + Vec2::new(-4.0, -6.5),
+                centre + Vec2::new(6.5, 0.0),
+                centre + Vec2::new(-4.0, 6.5),
+            ],
+            ink,
+            Stroke::NONE,
+        ));
+    }
+    let name = if playing { "Pause" } else { "Play" };
+    row_info(&response, egui::Role::Button, enabled, name, None, None);
+    response.on_hover_text(if playing {
+        "Pause the file"
+    } else {
+        "Play the file from here"
+    })
+}
+
+/// A click or a drag seeks.  The result is the fraction of the file.
+fn position_bar(ui: &mut egui::Ui, progress: f32, enabled: bool, time: &str) -> Option<f32> {
+    let colours = palette(ui.ctx());
+    let width = ui.available_width().max(8.0);
+    let sense = if enabled {
+        Sense::click_and_drag()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, POSITION_H), sense);
+    let painter = ui.painter();
+    let track = Rect::from_center_size(rect.center(), Vec2::new(width, 4.0));
+    painter.rect_filled(track, CornerRadius::same(2), colours.well);
+    if enabled {
+        let x = track.left() + track.width() * progress.clamp(0.0, 1.0);
+        painter.rect_filled(
+            Rect::from_min_max(track.min, egui::pos2(x, track.bottom())),
+            CornerRadius::same(2),
+            colours.accent,
+        );
+        let radius = if response.hovered() || response.dragged() {
+            6.0
+        } else {
+            5.0
+        };
+        painter.circle_filled(egui::pos2(x, rect.center().y), radius, colours.accent);
+    }
+    row_info(
+        &response,
+        egui::Role::Slider,
+        enabled,
+        "File position",
+        None,
+        Some(time.to_owned()),
+    );
+    if !(response.clicked() || response.dragged()) {
+        return None;
+    }
+    let pointer = response.interact_pointer_pos()?;
+    Some(((pointer.x - rect.left()) / rect.width()).clamp(0.0, 1.0))
 }
 
 pub(super) fn issue_marker(

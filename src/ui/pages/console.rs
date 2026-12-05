@@ -142,7 +142,7 @@ impl RigWerkApp {
         x += strips_width(outputs, widths.output) + ADD_GAP;
         let add_output_rect = Rect::from_min_size(egui::pos2(x, top), Vec2::new(ADD_W, strip_h));
 
-        group_label(ui, egui::pos2(input_rect.left(), full.top()), "Input");
+        self.input_group_label(ui, egui::pos2(input_rect.left(), full.top()));
         let paths_label = format!("Paths · {} of {MAX_PATHS}", slots.len());
         let label_end = group_label(ui, egui::pos2(paths_left, full.top()), &paths_label);
         if layout_density.scroll.is_some() {
@@ -460,16 +460,18 @@ fn header_action(
 }
 
 fn group_label(ui: &egui::Ui, at: egui::Pos2, text: &str) -> f32 {
-    let colours = palette(ui.ctx());
+    group_label_in(ui, at, text, palette(ui.ctx()).text3)
+}
+
+fn group_label_in(ui: &egui::Ui, at: egui::Pos2, text: &str, colour: egui::Color32) -> f32 {
     let galley = ui.painter().layout_no_wrap(
         text.to_owned(),
         font(Face::SansMedium, TypeRole::Body),
-        colours.text3,
+        colour,
     );
     let width = galley.size().x;
     let y = at.y + (LABEL_H - galley.size().y) / 2.0;
-    ui.painter()
-        .galley(egui::pos2(at.x, y), galley, colours.text3);
+    ui.painter().galley(egui::pos2(at.x, y), galley, colour);
     at.x + width
 }
 
@@ -625,11 +627,11 @@ fn strip_name(ui: &mut egui::Ui, name: &str, colour: egui::Color32) -> egui::Res
     ui.label(RichText::new(shown).font(text_font).color(colour))
 }
 
-fn strip_detail(ui: &mut egui::Ui, text: &str) {
+fn strip_detail(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let colours = palette(ui.ctx());
     let text_font = font(Face::Sans, TypeRole::Secondary);
     let shown = fit_text(ui, text, &text_font, ui.available_width());
-    ui.label(RichText::new(shown).font(text_font).color(colours.text3));
+    ui.label(RichText::new(shown).font(text_font).color(colours.text3))
 }
 
 pub(super) fn trim_line(prefix: &str, db: f32) -> Option<String> {

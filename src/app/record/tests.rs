@@ -1,12 +1,14 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use super::{
-    default_record_folder, folder_from_env, format_elapsed, lost_samples_label, record_source,
-    record_source_for, recording_path, resolved_record_folder, sanitize_take_name, stamp_from_unix,
+    default_record_folder, dry_input_label, dry_take_path, folder_from_env, format_elapsed,
+    lost_samples_label, record_source, record_source_for, recording_path, resolved_record_folder,
+    sanitize_take_name, stamp_from_unix,
 };
 use crate::app::settings::ExtraOutputPref;
-use rigwerk_audio::RecordSource;
+use rigwerk_audio::{DryInput, DryTake, OutputMode, RecordPhase, RecordSource, TakeStart};
 
 fn extra_output(name: &str) -> ExtraOutputPref {
     ExtraOutputPref {
@@ -199,13 +201,123 @@ fn record_path_appends_a_suffix_when_the_take_exists() {
     assert!(!third.exists());
 }
 
+/// A finished take replaces the dry file *Reamp this take* loads, and a
+/// recorder with no take does not.
+#[test]
+fn a_later_take_without_a_dry_file_drops_reamp() {
+    let mut app = crate::app::blank_app();
+    app.engine
+        .shared
+        .set_output(48_000, 64, OutputMode::Standard, "test");
+    app.engine.shared.clock_output.set_channels(2);
+    let dir = Scratch::new();
+    let kept = dir.0.join("keep dry.wav");
+    std::fs::write(&kept, b"wav").expect("dry file");
+    app.last_dry_take = Some(kept.clone());
+
+    // No take on this run: a bridge restart must not forget it.
+    app.engine_recording_status();
+    assert_eq!(app.last_dry_take.as_deref(), Some(kept.as_path()));
+
+    let dry = dir.0.join("first dry.wav");
+    assert!(app.engine.arm_recording(
+        dir.0.join("first.wav"),
+        RecordSource::Clock,
+        Some(DryTake {
+            path: dry.clone(),
+            input: DryInput::Both,
+        }),
+        TakeStart::Now,
+    ));
+    app.engine.disarm_recording();
+    wait_until_idle(&mut app);
+    assert_eq!(app.last_dry_take.as_deref(), Some(dry.as_path()));
+
+    assert!(app.engine.arm_recording(
+        dir.0.join("second.wav"),
+        RecordSource::Clock,
+        None,
+        TakeStart::Now,
+    ));
+    app.engine.disarm_recording();
+    wait_until_idle(&mut app);
+    assert!(app.last_dry_take.is_none());
+}
+
+fn wait_until_idle(app: &mut crate::app::RigWerkApp) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let status = app.engine_recording_status();
+        if status.phase == RecordPhase::Idle && status.path.is_some() {
+            return;
+        }
+        assert!(Instant::now() < deadline, "the take never finished");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// The writer path itself needs a running bridge and a real WAV, so headless
 /// this only proves the idle read reaches the engine's recorder.
 #[test]
 fn the_recording_status_reads_the_idle_writer() {
-    let app = crate::app::blank_app();
+    let mut app = crate::app::blank_app();
     let status = app.engine_recording_status();
     assert!(matches!(status.phase, rigwerk_audio::RecordPhase::Idle));
     assert_eq!(status.frames, 0);
     assert!(status.error.is_none());
+    assert!(status.dry_path.is_none());
+}
+
+#[test]
+fn a_dry_take_sits_beside_its_take() {
+    let take = Path::new("takes").join("Gig 20261113-094700-2.wav");
+    assert_eq!(
+        dry_take_path(&take),
+        Path::new("takes").join("Gig 20261113-094700-2 dry.wav")
+    );
+}
+
+#[test]
+fn a_left_over_dry_take_moves_the_next_take_on() {
+    let dir = Scratch::new();
+    let stamp = "20261113-094700";
+    let first = recording_path(&dir.0, "take", stamp);
+    std::fs::write(dry_take_path(&first), b"").expect("dry take");
+    let next = recording_path(&dir.0, "take", stamp);
+    assert_eq!(
+        next.file_name().and_then(|name| name.to_str()),
+        Some("take 20261113-094700-2.wav")
+    );
+}
+
+#[test]
+fn the_dry_input_follows_in_1_and_in_2() {
+    let mut app = crate::app::blank_app();
+    app.input_channels = [true, true];
+    assert_eq!(app.dry_input(), Some(DryInput::Both));
+    assert_eq!(dry_input_label(app.dry_input()), "Dry input: In 1 + In 2");
+    app.input_channels = [true, false];
+    assert_eq!(dry_input_label(app.dry_input()), "Dry input: In 1 (mono)");
+    app.input_channels = [false, true];
+    assert_eq!(dry_input_label(app.dry_input()), "Dry input: In 2 (mono)");
+    app.input_channels = [false, false];
+    assert_eq!(app.dry_input(), None);
+}
+
+#[test]
+fn a_dry_take_is_armed_only_when_asked_and_an_input_is_on() {
+    let mut app = crate::app::blank_app();
+    let take = Path::new("takes").join("take.wav");
+    assert_eq!(app.dry_take(&take), None);
+    app.set_record_dry(true);
+    app.input_channels = [false, true];
+    assert_eq!(
+        app.dry_take(&take),
+        Some(DryTake {
+            path: Path::new("takes").join("take dry.wav"),
+            input: DryInput::In2,
+        })
+    );
+    app.input_channels = [false, false];
+    assert_eq!(app.dry_take(&take), None);
 }

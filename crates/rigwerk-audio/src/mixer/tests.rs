@@ -6,7 +6,7 @@ use super::super::output::{block_chunks, write_frame};
 use super::super::output_map::{
     old_write_frame, ChannelMap, DeviceFrame, OutputDeviceSettings, PathMapSettings, UnusedChannels,
 };
-use super::super::record::{push_device_frame, RecordPhase, RecordSource};
+use super::super::record::{push_device_frame, RecordPhase, RecordSource, TakeStart};
 use super::super::rt_guard::RtGuard;
 use super::super::shared::Shared;
 use super::super::types::BufferMode;
@@ -1130,7 +1130,7 @@ pub fn the_ring_path_pushes_finished_frames_into_active_extra_output_rings() {
         "every finished clock frame should land in the extra output ring"
     );
     // Default maps on both: the extra output carries what the clock plays.
-    let mut frame = [0.0; crate::output_map::FRAME_LANES];
+    let mut frame = [0.0; crate::ring::RING_LANES];
     for expected in &clock {
         assert!(shared.extra_output_bus(0).pop_frame(&mut frame));
         assert_eq!([frame[0], frame[1]], *expected);
@@ -1188,7 +1188,7 @@ pub fn a_generic_extra_output_gets_its_own_sum_of_the_paths() {
     let clock = device_frames(&mut mixer, &shared, 2, 600);
     assert_eq!(clock[599], vec![0.5, -0.25]);
     assert_eq!(bus.ring_frames(), 600);
-    let mut frame = [0.0; crate::output_map::FRAME_LANES];
+    let mut frame = [0.0; crate::ring::RING_LANES];
     for _ in 0..600 {
         assert!(bus.pop_frame(&mut frame));
     }
@@ -1888,9 +1888,14 @@ pub fn recording_keeps_the_limited_device_frame() {
     assert_eq!(shared.clock_output.channels() as usize, channels);
     let path = recording_file("limited");
     assert!(
-        shared
-            .recorder
-            .arm(path.clone(), rate, channels, RecordSource::Clock),
+        shared.recorder.arm(
+            path.clone(),
+            rate,
+            channels,
+            RecordSource::Clock,
+            None,
+            TakeStart::Now
+        ),
         "arming the clock endpoint"
     );
     wait_until_recording(&shared.recorder);
@@ -1925,6 +1930,209 @@ pub fn recording_keeps_the_limited_device_frame() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// Input frames, silent but for a pulse every 50th whose height counts
+/// up, so a pulse's position and height say which input frame it was.
+pub fn pulse_input(shared: &Shared, frames: usize) -> Vec<f32> {
+    let mut pushed = Vec::with_capacity(frames);
+    for index in 0..frames {
+        let sample = if index % 50 == 7 {
+            0.001 * (index / 50 + 1) as f32
+        } else {
+            0.0
+        };
+        shared.push_frame(sample, -sample);
+        pushed.push(sample);
+    }
+    pushed
+}
+
+/// `(frame, value)` of every non-zero sample on `channel`.
+pub fn pulses(samples: &[f32], channels: usize, channel: usize) -> Vec<(usize, f32)> {
+    samples
+        .chunks_exact(channels)
+        .enumerate()
+        .filter(|(_, frame)| frame[channel] != 0.0)
+        .map(|(index, frame)| (index, frame[channel]))
+        .collect()
+}
+
+/// Armed mid-stream, the take and the dry take hold the same frames: the
+/// same count, and every pulse on the same frame of both.  The dry take is
+/// the input frame before the input gain.
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_dry_take_lines_up_with_the_clock_take() {
+    use super::super::record::{DryInput, DryTake};
+
+    let (mut mixer, shared) = steady_mixer((0.0, 0.0));
+    shared.set_output(48_000, 64, crate::OutputMode::Standard, "test");
+    mixer.publish_device_channels(&shared);
+    // Drain the steady silence down to the bridge buffer.
+    let frames = 64;
+    mixer.prepare(frames);
+    let pushed = pulse_input(&shared, 4_000);
+    let render = |mixer: &mut OutputMixer| {
+        mixer.render(&shared, frames, |_, mapped| {
+            push_device_frame(&shared.recorder, RecordSource::Clock, mapped, 2);
+        });
+    };
+    for _ in 0..80 {
+        render(&mut mixer);
+    }
+    let path = recording_file("dry-clock");
+    let dry_path = recording_file("dry-clock dry");
+    let dry = DryTake {
+        path: dry_path.clone(),
+        input: DryInput::Both,
+    };
+    assert!(shared.recorder.arm(
+        path.clone(),
+        48_000,
+        2,
+        RecordSource::Clock,
+        Some(dry),
+        TakeStart::Now
+    ));
+    wait_until_recording(&shared.recorder);
+    for _ in 0..50 {
+        render(&mut mixer);
+    }
+    shared.recorder.disarm();
+    let status = wait_until_idle(&shared.recorder);
+    assert_eq!(status.dry_path, Some(dry_path.display().to_string()));
+
+    let take = read_f32_wav(&path);
+    let dry = read_f32_wav(&dry_path);
+    assert_eq!(take.len(), dry.len(), "the same number of frames");
+    let dry_pulses = pulses(&dry, 2, 0);
+    assert!(dry_pulses.len() >= 40, "{} pulses", dry_pulses.len());
+    // The dry take is that input frame, before the input gain.
+    let heights: Vec<f32> = pushed.iter().copied().filter(|v| *v != 0.0).collect();
+    let first = heights
+        .iter()
+        .position(|height| *height == dry_pulses[0].1)
+        .expect("a pushed pulse");
+    for (pulse, height) in dry_pulses.iter().zip(&heights[first..]) {
+        assert_eq!(pulse.1, *height);
+    }
+    assert_eq!(
+        pulses(&dry, 2, 1),
+        dry_pulses
+            .iter()
+            .map(|(index, value)| (*index, -value))
+            .collect::<Vec<_>>()
+    );
+    // A dry path with no latency plays each pulse on the frame it came in.
+    let take_frames: Vec<usize> = pulses(&take, 2, 0).iter().map(|p| p.0).collect();
+    let dry_frames: Vec<usize> = dry_pulses.iter().map(|p| p.0).collect();
+    assert_eq!(take_frames, dry_frames);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&dry_path);
+}
+
+/// Direct mode hands the input over in the same cycle; a mono dry take of
+/// In 2 keeps only the right side.
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_direct_dry_take_of_in_2_is_mono() {
+    use super::super::record::{DryInput, DryTake};
+
+    let (mut mixer, shared) = steady_mixer((0.0, 0.0));
+    shared.direct.store(true, Ordering::Relaxed);
+    shared.set_output(48_000, 64, crate::OutputMode::Standard, "test");
+    mixer.publish_device_channels(&shared);
+    let path = recording_file("dry-direct");
+    let dry_path = recording_file("dry-direct dry");
+    let dry = DryTake {
+        path: dry_path.clone(),
+        input: DryInput::In2,
+    };
+    assert!(shared.recorder.arm(
+        path.clone(),
+        48_000,
+        2,
+        RecordSource::Clock,
+        Some(dry),
+        TakeStart::Now
+    ));
+    wait_until_recording(&shared.recorder);
+    let frames = 64;
+    mixer.prepare(frames);
+    let left: Vec<f32> = (0..frames).map(|index| index as f32 * 0.001).collect();
+    let right: Vec<f32> = left.iter().map(|value| -value).collect();
+    for _ in 0..4 {
+        mixer.render_direct_devices(&shared, &left, &right, |device, _, mapped| {
+            if device == 0 {
+                push_device_frame(&shared.recorder, RecordSource::Clock, mapped, 2);
+            }
+        });
+    }
+    shared.recorder.disarm();
+    let _status = wait_until_idle(&shared.recorder);
+    let take = read_f32_wav(&path);
+    let dry = read_f32_wav(&dry_path);
+    assert_eq!(take.len(), frames * 4 * 2);
+    assert_eq!(dry.len(), frames * 4);
+    for block in dry.chunks_exact(frames) {
+        assert_eq!(sample_bits(block), sample_bits(&right));
+    }
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&dry_path);
+}
+
+/// The dry file stays at the input level.  The paths hear the input gain.
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn the_input_gain_scales_the_paths_and_not_the_dry_take() {
+    use super::super::record::{DryInput, DryTake};
+
+    let (mut mixer, shared) = steady_mixer((0.0, 0.0));
+    shared.input_gain.store(2.0f32.to_bits(), Ordering::Relaxed);
+    shared.direct.store(true, Ordering::Relaxed);
+    shared.set_output(48_000, 64, crate::OutputMode::Standard, "test");
+    mixer.publish_device_channels(&shared);
+    let path = recording_file("dry-gain");
+    let dry_path = recording_file("dry-gain dry");
+    assert!(shared.recorder.arm(
+        path.clone(),
+        48_000,
+        2,
+        RecordSource::Clock,
+        Some(DryTake {
+            path: dry_path.clone(),
+            input: DryInput::Both,
+        }),
+        TakeStart::Now
+    ));
+    wait_until_recording(&shared.recorder);
+    let frames = 32;
+    mixer.prepare(frames);
+    let left = vec![0.25f32; frames];
+    let right = vec![-0.125f32; frames];
+    let mut heard = Vec::new();
+    mixer.render_direct_taps(&shared, &left, &right, |index, frame| {
+        if index == frames - 1 {
+            heard = frame.to_vec();
+        }
+    });
+    // The direct writer is a separate call: record one more block.
+    mixer.render_direct_devices(&shared, &left, &right, |device, _, mapped| {
+        if device == 0 {
+            push_device_frame(&shared.recorder, RecordSource::Clock, mapped, 2);
+        }
+    });
+    shared.recorder.disarm();
+    let _status = wait_until_idle(&shared.recorder);
+    let dry = read_f32_wav(&dry_path);
+    let block = &dry[dry.len() - frames * 2..];
+    for pair in block.chunks_exact(2) {
+        assert_eq!(pair, [0.25, -0.125]);
+    }
+    assert!(
+        (heard[0] - 0.5).abs() < 1.0e-5 && (heard[1] + 0.25).abs() < 1.0e-5,
+        "the paths should hear the gain once, got {heard:?}"
+    );
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&dry_path);
+}
+
 /// Clock pushes while an extra output endpoint is armed stay out of the file.
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn recording_a_extra_output_source_ignores_clock_frames() {
@@ -1932,9 +2140,14 @@ pub fn recording_a_extra_output_source_ignores_clock_frames() {
     shared.extra_outputs[0].set_channels(2);
     shared.extra_output_bus(0).set_playback_rate(48_000);
     let path = recording_file("extra output");
-    assert!(shared
-        .recorder
-        .arm(path.clone(), 48_000, 2, RecordSource::ExtraOutput(0),));
+    assert!(shared.recorder.arm(
+        path.clone(),
+        48_000,
+        2,
+        RecordSource::ExtraOutput(0),
+        None,
+        TakeStart::Now
+    ));
     wait_until_recording(&shared.recorder);
 
     let clock = DeviceFrame::from_lanes(&[0.9, -0.9], 2);
@@ -2159,7 +2372,7 @@ pub fn the_extra_output_mask_ticks_there_and_not_on_the_clock() {
         }
         let clock = device_frames(&mut mixer, &shared, 2, 64);
         let mut popped = Vec::new();
-        let mut frame = [0.0; crate::output_map::FRAME_LANES];
+        let mut frame = [0.0; crate::ring::RING_LANES];
         while bus.pop_frame(&mut frame) {
             popped.push(frame[..4].to_vec());
         }
@@ -2493,7 +2706,7 @@ pub fn a_extra_output_that_resumes_feeding_does_not_play_stale_ticks() {
         bus.set_device_channels(2);
         bus.reset_playback();
         arm_click(&shared);
-        let mut frame = [0.0; crate::output_map::FRAME_LANES];
+        let mut frame = [0.0; crate::ring::RING_LANES];
         let mut block = |fed: bool| {
             shared
                 .extra_output_ring_active(0)
@@ -2618,7 +2831,7 @@ pub fn a_narrow_extra_output_ring_gets_the_tick_free_lanes_from_the_mixer() {
         shared
             .extra_output_ring_active(0)
             .store(true, Ordering::Relaxed);
-        let mut frame = [0.0; crate::output_map::FRAME_LANES];
+        let mut frame = [0.0; crate::ring::RING_LANES];
         let mut out = Vec::new();
         for _ in 0..8 {
             let _ = device_frames(&mut mixer, &shared, 2, 64);
@@ -3052,4 +3265,169 @@ pub fn a_kernel_for_another_output_rate_is_not_adopted() {
         "the callback built a kernel"
     );
     assert!(out.iter().any(|frame| frame[0].abs() > 0.1));
+}
+
+/// How the file reaches the clock mixer in [`file_take`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FileBridge {
+    /// One cycle: the input stage feeds `render_direct`.
+    Direct,
+    /// The bridge ring, 1:1 (drift steering off, one rate).
+    Ring,
+    /// The bridge ring through the drift resampler.
+    Resampled,
+}
+
+/// The file [`file_take`] plays: [`pulse_input`]'s pulses, `-x` on In 2.
+pub fn pulse_file(frames: usize) -> (std::path::PathBuf, Vec<f32>) {
+    let path = recording_file("pulse-file");
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: 48_000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).expect("wav");
+    let mut left = Vec::with_capacity(frames);
+    for index in 0..frames {
+        let sample = if index % 50 == 7 {
+            0.001 * (index / 50 + 1) as f32
+        } else {
+            0.0
+        };
+        writer.write_sample(sample).expect("left");
+        writer.write_sample(-sample).expect("right");
+        left.push(sample);
+    }
+    writer.finalize().expect("close");
+    (path, left)
+}
+
+/// A take armed with [`TakeStart::WithFile`] on a parked file input, the
+/// way the bridge runs it: an input stage per block, then the clock mixer.
+/// Returns the take, its dry take (both stereo) and the file's In 1.
+pub fn file_take(bridge: FileBridge) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+    use super::super::file_input::WavSource;
+    use super::super::input::InputStage;
+    use super::super::record::{DryInput, DryTake};
+
+    let (mut mixer, shared) = steady_mixer((0.0, 0.0));
+    shared.set_output(48_000, 64, crate::OutputMode::Standard, "test");
+    shared
+        .drift_enabled
+        .store(bridge == FileBridge::Resampled, Ordering::Relaxed);
+    shared
+        .direct
+        .store(bridge == FileBridge::Direct, Ordering::Relaxed);
+    mixer.publish_device_channels(&shared);
+    let frames = 64;
+    mixer.prepare(frames);
+    let (file, left) = pulse_file(6_000);
+    shared
+        .file_feed
+        .load(WavSource::open(&file).expect("open"), 0)
+        .expect("reader");
+    shared.file_feed.set_active(true);
+
+    let mut input_l = vec![0.0f32; frames];
+    let mut input_r = vec![0.0f32; frames];
+    let mut block = |mixer: &mut OutputMixer| {
+        let mut stage = InputStage::new(&shared);
+        for index in 0..frames {
+            // The device hears a steady tone the file must replace.
+            let (l, r) = stage.frame(&shared, 0.5, 0.5);
+            if bridge == FileBridge::Direct {
+                input_l[index] = l;
+                input_r[index] = r;
+            } else {
+                shared.push_frame(l, r);
+            }
+        }
+        stage.publish(&shared);
+        let write = |_: usize, mapped: &DeviceFrame| {
+            push_device_frame(&shared.recorder, RecordSource::Clock, mapped, 2);
+        };
+        if bridge == FileBridge::Direct {
+            mixer.render_direct(&shared, &input_l, &input_r, write);
+        } else {
+            mixer.render(&shared, frames, write);
+        }
+    };
+    let started = std::time::Instant::now();
+    while !shared.file_feed.status(None, 48_000).ready {
+        assert!(started.elapsed().as_secs() < 5, "the file never queued");
+        block(&mut mixer);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    // Long enough that the ring holds only the paused file's silence.
+    for _ in 0..100 {
+        block(&mut mixer);
+    }
+
+    let path = recording_file("file-take");
+    let dry_path = recording_file("file-take dry");
+    let dry = DryTake {
+        path: dry_path.clone(),
+        input: DryInput::Both,
+    };
+    assert!(shared.recorder.arm(
+        path.clone(),
+        48_000,
+        2,
+        RecordSource::Clock,
+        Some(dry),
+        TakeStart::WithFile
+    ));
+    shared.file_feed.set_start_with_take(true);
+    wait_until_recording(&shared.recorder);
+    for _ in 0..250 {
+        block(&mut mixer);
+    }
+    shared.recorder.disarm();
+    let _status = wait_until_idle(&shared.recorder);
+    let take = read_f32_wav(&path);
+    let dry = read_f32_wav(&dry_path);
+    for file in [&path, &dry_path, &file] {
+        let _ = std::fs::remove_file(file);
+    }
+    (take, dry, left)
+}
+
+/// Rec on a parked file: the take's first frame carries the file's first
+/// sample, and the dry take is the file, frame for frame.
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_take_started_with_the_file_lines_up_with_it() {
+    for bridge in [FileBridge::Direct, FileBridge::Ring] {
+        let (take, dry, file) = file_take(bridge);
+        assert_eq!(take.len(), dry.len(), "the same number of frames");
+        assert!(dry.len() / 2 > file.len(), "the whole file was taken");
+        let heard: Vec<f32> = dry.chunks_exact(2).map(|frame| frame[0]).collect();
+        assert_eq!(sample_bits(&heard[..file.len()]), sample_bits(&file));
+        assert!(heard[file.len()..].iter().all(|sample| *sample == 0.0));
+        let expected: Vec<usize> = pulses(&file, 1, 0).iter().map(|p| p.0).collect();
+        let played: Vec<usize> = pulses(&take, 2, 0).iter().map(|p| p.0).collect();
+        assert_eq!(played, expected);
+    }
+}
+
+/// Through the drift resampler the take starts on the output frame read
+/// nearest the file's first sample.  The steering then moves the file by
+/// its ppm (here it drains the pre-roll's excess fill), so only the first
+/// pulses must peak on their own frames.
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_resampled_take_started_with_the_file_peaks_on_its_frames() {
+    let (take, dry, file) = file_take(FileBridge::Resampled);
+    assert_eq!(take.len(), dry.len());
+    let heard: Vec<f32> = take.chunks_exact(2).map(|frame| frame[0].abs()).collect();
+    let expected = pulses(&file[..1_000], 1, 0);
+    assert_eq!(expected.len(), 20);
+    for (frame, _) in expected {
+        let window = &heard[frame.saturating_sub(3)..frame + 4];
+        let peak = window
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(index, _)| frame.saturating_sub(3) + index);
+        assert_eq!(peak, Some(frame), "pulse at {frame}");
+    }
 }

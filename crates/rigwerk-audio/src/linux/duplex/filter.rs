@@ -174,7 +174,8 @@ unsafe fn process_cycle(data: &mut ProcessData, position: *mut spa_sys::spa_io_p
             // Calibration raw is taken before the gain.  This callback
             // both captures and plays, so the physical loop is still seen.
             let (left, right) = stage.frame(shared, raw_l, raw_r);
-            shared.push_scope_in(left, right);
+            let gain = stage.gain();
+            shared.push_scope_in(left * gain, right * gain);
             scratch_l[index] = left;
             scratch_r[index] = right;
         }

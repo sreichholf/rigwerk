@@ -40,6 +40,8 @@ rigwerk-audio = { path = "crates/rigwerk-audio" }
 # main-thread claim, VST3/LV2 fixtures).  Cargo unifies dev features for test
 # targets only, so a normal build does not compile them.
 rigwerk-audio = { path = "crates/rigwerk-audio", features = ["test-support"] }
+# The file input tests write the WAVs they open.
+hound = "3.5.1"
 
 [target.'cfg(windows)'.dependencies]
 # `realtime` registers cpal's own WASAPI stream threads with MMCSS "Audio"

@@ -31,6 +31,22 @@ pub fn resampler_converts_44k_to_48k_at_the_right_speed() {
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn wanted_is_what_the_next_output_fetches() {
+    for (source, output) in [(44_100, 48_000), (96_000, 48_000), (8_000, 48_000)] {
+        let mut resampler = FrameResampler::<(f32, f32)>::new(source, output);
+        for _ in 0..1_000 {
+            let wanted = resampler.wanted();
+            let mut fetched = 0;
+            resampler.next(|| {
+                fetched += 1;
+                (0.0, 0.0)
+            });
+            assert_eq!(fetched, wanted, "{source} -> {output}");
+        }
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn resampler_consumes_every_source_frame_when_downsampling() {
     let mut fetched = 0usize;
     let mut resampler = FrameResampler::new(96_000, 48_000);

@@ -134,6 +134,15 @@ fn the_driver_line_marks_a_rate_the_graph_has_not_reported() {
     assert!(!app.drivers_line().ends_with(" (asked)"));
 }
 
+#[test]
+fn the_driver_line_names_the_file_before_the_output() {
+    let mut app = blank_app();
+    let output = app.selected_output().backend.clone();
+    app.file_input.source = crate::app::file_input::InputSource::File;
+
+    assert_eq!(app.drivers_line(), format!("File → {output} · 48 kHz"));
+}
+
 fn sheet_frame(
     ctx: &egui::Context,
     app: &mut crate::app::RigWerkApp,

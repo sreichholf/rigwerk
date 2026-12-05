@@ -48,8 +48,9 @@ pub fn peaks(shared: &Shared) -> (f32, f32) {
 }
 
 /// Powers of two, so the gain product is exact.  Gain 2 and a muted left
-/// keep the raw, tapped and pushed values distinct: the tap is pre-mute,
-/// the ring is post-mute, and the peaks follow the ring.
+/// keep the raw, tapped and pushed values distinct: the tap is pre-mute
+/// and after the gain, the ring is post-mute and before the gain, and the
+/// peaks follow the gain.
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn a_stereo_input_pushes_the_driver_frames_and_publishes_the_peaks() {
     let shared = Arc::new(Shared::new(48_000));
@@ -60,7 +61,7 @@ pub fn a_stereo_input_pushes_the_driver_frames_and_publishes_the_peaks() {
 
     run_input(&shared, &left, Some(&right));
 
-    assert_eq!(ring(&shared), vec![(0.0, -0.25), (0.0, 1.5), (0.0, -1.0)]);
+    assert_eq!(ring(&shared), vec![(0.0, -0.125), (0.0, 0.75), (0.0, -0.5)]);
     assert_eq!(
         tap(&shared, 3),
         vec![(1.0, -0.25), (-0.5, 1.5), (0.25, -1.0)]

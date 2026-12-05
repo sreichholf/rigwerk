@@ -26,6 +26,7 @@ const BANNED: &[&str] = &[
     "splice",
     "lookahead",
     "doubler",
+    "reamp track",
 ];
 
 /// The platform's own term (`quantum` in PipeWire, `endpoint` in WASAPI).

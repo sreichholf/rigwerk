@@ -10,6 +10,10 @@
 //! [`Recorder::push`] has dropped its hold.  The WAV sizes are patched
 //! about once a second, so a crash leaves a readable file.
 //!
+//! A dry take rides in the same ring as the take, each frame beside the
+//! device frame it was staged into, so both files start on the same frame
+//! and end on the same one.  A full ring drops both.
+//!
 //! A take omits the metronome and the calibration click unless
 //! [`Recorder::set_with_click`] is set.  The flag is read per frame.  A
 //! generic extra output with more than 4 channels cannot carry the
@@ -25,10 +29,65 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::output_map::{DeviceFrame, FRAME_LANES};
+use super::output_map::{DeviceFrame, FRAME_LANES, INPUT_LANES};
 
 /// Ring depth at the armed rate.
 pub const RECORD_SECONDS: u32 = 5;
+
+/// The take's lanes, then the dry take's.
+const RECORD_LANES: usize = FRAME_LANES + INPUT_LANES;
+
+/// The input sides a dry take writes.  One side is a mono file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DryInput {
+    In1,
+    In2,
+    Both,
+}
+
+impl DryInput {
+    /// `None` when both inputs are off: there is nothing to write.
+    pub fn from_enabled(in1: bool, in2: bool) -> Option<Self> {
+        match (in1, in2) {
+            (true, true) => Some(Self::Both),
+            (true, false) => Some(Self::In1),
+            (false, true) => Some(Self::In2),
+            (false, false) => None,
+        }
+    }
+
+    pub fn channels(self) -> usize {
+        match self {
+            Self::Both => 2,
+            Self::In1 | Self::In2 => 1,
+        }
+    }
+
+    #[inline]
+    fn write(self, input: [f32; INPUT_LANES], out: &mut [f32]) {
+        match self {
+            Self::In1 => out[0] = input[0],
+            Self::In2 => out[0] = input[1],
+            Self::Both => out[..2].copy_from_slice(&input),
+        }
+    }
+}
+
+/// A second file beside the take, at its rate and on its frames.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DryTake {
+    pub path: PathBuf,
+    pub input: DryInput,
+}
+
+/// When an armed take writes its first frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TakeStart {
+    Now,
+    /// Held until the clock mixer reaches the frame that carries the file
+    /// input's first sample ([`Recorder::release_hold`]).
+    WithFile,
+}
 
 /// Which callback may feed the armed take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +125,7 @@ pub struct RecordStatus {
     pub channels: usize,
     pub error: Option<String>,
     pub path: Option<String>,
+    pub dry_path: Option<String>,
 }
 
 /// Float WAVEFORMATEXTENSIBLE header, through the data-size field.
@@ -89,6 +149,7 @@ const SOURCE_CLOCK: u64 = 0;
 const HEADER_INTERVAL: Duration = Duration::from_secs(1);
 /// Writer sleep when the queue is empty.  The audio thread never sleeps.
 const IDLE_POLL: Duration = Duration::from_millis(5);
+const PENDING_BYTES: usize = 16 * 1024;
 
 /// Copied out of the mutex before any file call.
 struct TakeRequest {
@@ -96,6 +157,7 @@ struct TakeRequest {
     rate: u32,
     channels: usize,
     source: RecordSource,
+    dry: Option<DryTake>,
 }
 
 /// The audio thread never locks this.  The writer holds it only to move
@@ -104,6 +166,7 @@ struct Meta {
     request: Option<TakeRequest>,
     error: Option<String>,
     path: Option<String>,
+    dry_path: Option<String>,
 }
 
 struct Inner {
@@ -119,6 +182,8 @@ struct Inner {
     rate: AtomicU32,
     channels: AtomicUsize,
     source: AtomicU64,
+    /// Pushes are dropped while set.  Stored before the writer starts.
+    held: AtomicBool,
     stop: AtomicBool,
     ring: AtomicPtr<RecordRing>,
     meta: Mutex<Meta>,
@@ -135,12 +200,14 @@ impl Inner {
             rate: AtomicU32::new(0),
             channels: AtomicUsize::new(0),
             source: AtomicU64::new(SOURCE_CLOCK),
+            held: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             ring: AtomicPtr::new(std::ptr::null_mut()),
             meta: Mutex::new(Meta {
                 request: None,
                 error: None,
                 path: None,
+                dry_path: None,
             }),
         }
     }
@@ -148,18 +215,24 @@ impl Inner {
 
 /// SPSC: the armed callback writes a frame, then release-stores `head`.
 /// The writer acquire-loads `head`, reads, then release-stores `tail`.
-/// Slots are `f32` bits.
+/// Slots are `f32` bits.  A slot holds the take's channels, then the dry
+/// take's.
 struct RecordRing {
     slots: Vec<AtomicU32>,
     capacity: u64,
+    /// The take's channels.
+    take: usize,
+    dry: Option<DryInput>,
+    /// Both files' channels together.
     channels: usize,
     head: AtomicU64,
     tail: AtomicU64,
 }
 
 impl RecordRing {
-    fn new(rate: u32, channels: usize) -> Self {
-        let channels = channels.clamp(1, FRAME_LANES);
+    fn new(rate: u32, take: usize, dry: Option<DryInput>) -> Self {
+        let take = take.clamp(1, FRAME_LANES);
+        let channels = take + dry.map_or(0, DryInput::channels);
         let capacity = (rate as usize)
             .saturating_mul(RECORD_SECONDS as usize)
             .max(1);
@@ -168,6 +241,8 @@ impl RecordRing {
                 .map(|_| AtomicU32::new(0))
                 .collect(),
             capacity: capacity as u64,
+            take,
+            dry,
             channels,
             head: AtomicU64::new(0),
             tail: AtomicU64::new(0),
@@ -176,16 +251,21 @@ impl RecordRing {
 
     /// `false` when full: the caller counts an overrun and drops the frame.
     /// Never blocks.
-    fn push(&self, frame: &[f32]) -> bool {
+    fn push(&self, frame: &[f32], input: [f32; INPUT_LANES]) -> bool {
         let capacity = self.capacity;
         let head = self.head.load(Ordering::Relaxed);
         let tail = self.tail.load(Ordering::Acquire);
         if head.wrapping_sub(tail) >= capacity {
             return false;
         }
+        let mut lanes = [0.0f32; RECORD_LANES];
+        let take = self.take.min(frame.len());
+        lanes[..take].copy_from_slice(&frame[..take]);
+        if let Some(dry) = self.dry {
+            dry.write(input, &mut lanes[self.take..self.channels]);
+        }
         let index = (head % capacity) as usize * self.channels;
-        for (channel, slot) in self.slots[index..index + self.channels].iter().enumerate() {
-            let sample = frame.get(channel).copied().unwrap_or(0.0);
+        for (sample, slot) in lanes.iter().zip(&self.slots[index..index + self.channels]) {
             slot.store(sample.to_bits(), Ordering::Relaxed);
         }
         self.head.store(head.wrapping_add(1), Ordering::Release);
@@ -220,8 +300,8 @@ struct RingGuard<'a> {
 }
 
 impl<'a> RingGuard<'a> {
-    fn publish(inner: &'a Inner, rate: u32, channels: usize) -> Self {
-        let ptr = Box::into_raw(Box::new(RecordRing::new(rate, channels)));
+    fn publish(inner: &'a Inner, rate: u32, take: usize, dry: Option<DryInput>) -> Self {
+        let ptr = Box::into_raw(Box::new(RecordRing::new(rate, take, dry)));
         inner.ring.store(ptr, Ordering::Release);
         Self { inner, live: true }
     }
@@ -324,8 +404,10 @@ impl Recorder {
     }
 
     /// Audio thread.  Wait-free: never allocates, locks, or writes.
+    /// `input` is the frame `frame` was rendered from; it is written only
+    /// when the take was armed with a dry take.
     #[inline]
-    pub fn push(&self, source: RecordSource, frame: &[f32]) {
+    pub fn push(&self, source: RecordSource, frame: &[f32], input: [f32; INPUT_LANES]) {
         let inner = &self.inner;
         // A stale "not recording" only drops a frame.  The slow path
         // re-checks under `inflight` before it touches the pointer.
@@ -337,7 +419,10 @@ impl Recorder {
         // that spin, so the free cannot run until this push has returned.
         inner.inflight.fetch_add(1, Ordering::SeqCst);
         let _hold = Inflight(&inner.inflight);
-        if inner.phase.load(Ordering::SeqCst) != PHASE_RECORDING {
+        // After the SeqCst load, so this take's `held` is visible.
+        if inner.phase.load(Ordering::SeqCst) != PHASE_RECORDING
+            || inner.held.load(Ordering::Relaxed)
+        {
             return;
         }
         if inner.source.load(Ordering::Acquire) != encode_source(source) {
@@ -352,7 +437,7 @@ impl Recorder {
         // store that leaves `Recording` and a spin until `inflight` is 0.
         // This push observed `Recording` while holding `inflight`.
         let ring = unsafe { &*ptr };
-        if ring.push(frame) {
+        if ring.push(frame, input) {
             inner.frames.fetch_add(1, Ordering::Relaxed);
         } else {
             inner.overruns.fetch_add(1, Ordering::Relaxed);
@@ -362,10 +447,21 @@ impl Recorder {
     /// Returns immediately: no file, no ring, no join.  `false` only when a
     /// take is in progress or the previous writer has not exited.  A `rate`
     /// of 0 fails on the writer without blocking; this still returns true.
-    pub fn arm(&self, path: PathBuf, rate: u32, channels: usize, source: RecordSource) -> bool {
+    pub fn arm(
+        &self,
+        path: PathBuf,
+        rate: u32,
+        channels: usize,
+        source: RecordSource,
+        dry: Option<DryTake>,
+        start: TakeStart,
+    ) -> bool {
         if !self.try_begin() {
             return false;
         }
+        self.inner
+            .held
+            .store(start == TakeStart::WithFile, Ordering::Relaxed);
         let channels = channels.clamp(1, FRAME_LANES);
         // A disarm from the previous take must not stick.  Anything set
         // after this store belongs to the take we just accepted.
@@ -378,11 +474,13 @@ impl Recorder {
             let mut meta = lock_meta(&self.inner.meta);
             meta.error = None;
             meta.path = Some(path.display().to_string());
+            meta.dry_path = dry.as_ref().map(|dry| dry.path.display().to_string());
             meta.request = Some(TakeRequest {
                 path,
                 rate,
                 channels,
                 source,
+                dry,
             });
         }
         self.inner.writers.fetch_add(1, Ordering::AcqRel);
@@ -407,15 +505,27 @@ impl Recorder {
         true
     }
 
+    /// Audio thread.  The next push is the take's first frame.
+    #[inline]
+    pub fn release_hold(&self) {
+        self.inner.held.store(false, Ordering::Relaxed);
+    }
+
+    /// Audio thread.
+    #[inline]
+    pub fn is_recording(&self) -> bool {
+        self.inner.phase.load(Ordering::Relaxed) == PHASE_RECORDING
+    }
+
     /// Returns immediately.  Does not join and does not write.
     pub fn disarm(&self) {
         self.inner.stop.store(true, Ordering::Release);
     }
 
     pub fn status(&self) -> RecordStatus {
-        let (error, path) = {
+        let (error, path, dry_path) = {
             let meta = lock_meta(&self.inner.meta);
-            (meta.error.clone(), meta.path.clone())
+            (meta.error.clone(), meta.path.clone(), meta.dry_path.clone())
         };
         RecordStatus {
             phase: phase_from_u8(self.inner.phase.load(Ordering::Acquire)),
@@ -426,6 +536,7 @@ impl Recorder {
             channels: self.inner.channels.load(Ordering::Relaxed),
             error,
             path,
+            dry_path,
         }
     }
 
@@ -477,7 +588,7 @@ pub fn push_device_frame(
             mapped.record_sample(channel)
         };
     }
-    recorder.push(source, &frame[..count]);
+    recorder.push(source, &frame[..count], mapped.input());
 }
 
 fn encode_source(source: RecordSource) -> u64 {
@@ -540,34 +651,30 @@ fn record_take(inner: &Inner, publish: &mut Publish<'_>) {
         publish.terminal = PHASE_IDLE;
         return;
     }
-    if let Err(err) = ensure_parent(&request.path) {
-        fail_writer(inner, publish, &err.to_string());
-        return;
-    }
-    let mut file = match File::create(&request.path) {
-        Ok(file) => file,
+    let mut take = match WavOut::create(&request.path, request.rate, request.channels) {
+        Ok(take) => take,
         Err(err) => {
             fail_writer(inner, publish, &err.to_string());
             return;
         }
     };
-    let header = match wav_header(request.rate, request.channels) {
-        Ok(header) => header,
-        Err(err) => {
-            fail_writer(inner, publish, &err.to_string());
-            return;
-        }
+    let dry_input = request.dry.as_ref().map(|dry| dry.input);
+    let mut dry = match &request.dry {
+        Some(dry) => match WavOut::create(&dry.path, request.rate, dry.input.channels()) {
+            Ok(file) => Some(file),
+            Err(err) => {
+                fail_writer(inner, publish, &format!("dry take: {err}"));
+                return;
+            }
+        },
+        None => None,
     };
-    if let Err(err) = file.write_all(&header) {
-        fail_writer(inner, publish, &err.to_string());
-        return;
-    }
     if inner.stop.load(Ordering::Acquire) {
         publish.terminal = PHASE_IDLE;
         return;
     }
 
-    let mut guard = RingGuard::publish(inner, request.rate, request.channels);
+    let mut guard = RingGuard::publish(inner, request.rate, request.channels, dry_input);
     inner
         .source
         .store(encode_source(request.source), Ordering::Release);
@@ -579,20 +686,18 @@ fn record_take(inner: &Inner, publish: &mut Publish<'_>) {
     // that acquire/SeqCst-loads `Recording` therefore sees both.
     inner.phase.store(PHASE_RECORDING, Ordering::SeqCst);
 
-    let mut data_bytes = 0u64;
-    let mut pending = Vec::with_capacity(16 * 1024);
     let mut next_header = Instant::now() + HEADER_INTERVAL;
     let mut failed: Option<String> = None;
     loop {
         if inner.stop.load(Ordering::Acquire) {
             break;
         }
-        if let Err(err) = drain_ring(inner, &mut file, &mut pending, &mut data_bytes) {
+        if let Err(err) = drain_ring(inner, &mut take, dry.as_mut()) {
             failed = Some(err.to_string());
             break;
         }
         if Instant::now() >= next_header {
-            if let Err(err) = patch_sizes(&mut file, data_bytes) {
+            if let Err(err) = patch_both(&mut take, dry.as_mut()) {
                 failed = Some(err.to_string());
                 break;
             }
@@ -605,7 +710,7 @@ fn record_take(inner: &Inner, publish: &mut Publish<'_>) {
         // Queued samples are dropped.  The header covers bytes already
         // written.  `Failed` is published when this thread exits.
         fail_writer(inner, publish, &message);
-        let _ = patch_sizes(&mut file, data_bytes);
+        let _ = patch_both(&mut take, dry.as_mut());
         return;
     }
 
@@ -615,18 +720,72 @@ fn record_take(inner: &Inner, publish: &mut Publish<'_>) {
     while inner.inflight.load(Ordering::SeqCst) != 0 {
         std::hint::spin_loop();
     }
-    if let Err(err) = drain_ring(inner, &mut file, &mut pending, &mut data_bytes) {
+    if let Err(err) = drain_ring(inner, &mut take, dry.as_mut()) {
         fail_writer(inner, publish, &err.to_string());
-        let _ = patch_sizes(&mut file, data_bytes);
+        let _ = patch_both(&mut take, dry.as_mut());
         return;
     }
     guard.release();
-    if let Err(err) = patch_sizes(&mut file, data_bytes) {
+    if let Err(err) = patch_both(&mut take, dry.as_mut()) {
         fail_writer(inner, publish, &err.to_string());
         return;
     }
-    drop(file);
+    drop(take);
+    drop(dry);
     publish.terminal = PHASE_IDLE;
+}
+
+/// Writer thread only.  One open WAV and its unwritten bytes.
+struct WavOut {
+    file: File,
+    pending: Vec<u8>,
+    data_bytes: u64,
+}
+
+impl WavOut {
+    fn create(path: &Path, rate: u32, channels: usize) -> io::Result<Self> {
+        ensure_parent(path)?;
+        let mut file = File::create(path)?;
+        file.write_all(&wav_header(rate, channels)?)?;
+        Ok(Self {
+            file,
+            pending: Vec::with_capacity(PENDING_BYTES),
+            data_bytes: 0,
+        })
+    }
+
+    fn put(&mut self, samples: &[f32]) -> io::Result<()> {
+        for sample in samples {
+            self.pending.extend_from_slice(&sample.to_le_bytes());
+        }
+        if self.pending.len() >= PENDING_BYTES {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if self.pending.is_empty() {
+            return Ok(());
+        }
+        self.file.write_all(&self.pending)?;
+        self.data_bytes += self.pending.len() as u64;
+        self.pending.clear();
+        Ok(())
+    }
+
+    fn patch(&mut self) -> io::Result<()> {
+        patch_sizes(&mut self.file, self.data_bytes)
+    }
+}
+
+/// The dry take's sizes are patched even when the take's patch fails.
+fn patch_both(take: &mut WavOut, dry: Option<&mut WavOut>) -> io::Result<()> {
+    let result = take.patch();
+    match dry {
+        Some(dry) => result.and(dry.patch()),
+        None => result,
+    }
 }
 
 fn ensure_parent(path: &Path) -> io::Result<()> {
@@ -703,12 +862,7 @@ fn patch_sizes(file: &mut File, data_bytes: u64) -> io::Result<()> {
 }
 
 /// Writer thread only.  This is the disk write.
-fn drain_ring(
-    inner: &Inner,
-    file: &mut File,
-    pending: &mut Vec<u8>,
-    data_bytes: &mut u64,
-) -> io::Result<()> {
+fn drain_ring(inner: &Inner, take: &mut WavOut, mut dry: Option<&mut WavOut>) -> io::Result<()> {
     let ptr = inner.ring.load(Ordering::Acquire);
     if ptr.is_null() {
         return Ok(());
@@ -717,27 +871,17 @@ fn drain_ring(
     // Pushes may run alongside this drain only while the phase is still
     // `Recording`; the final drain runs after `inflight` has hit 0.
     let ring = unsafe { &*ptr };
-    let channels = ring.channels;
-    let mut frame = [0.0f32; FRAME_LANES];
-    pending.clear();
-    while ring.pop(&mut frame[..channels]) {
-        for sample in &frame[..channels] {
-            pending.extend_from_slice(&sample.to_le_bytes());
-        }
-        if pending.len() >= 16 * 1024 {
-            write_pending(file, pending, data_bytes)?;
+    let mut frame = [0.0f32; RECORD_LANES];
+    while ring.pop(&mut frame[..ring.channels]) {
+        take.put(&frame[..ring.take])?;
+        if let Some(dry) = dry.as_deref_mut() {
+            dry.put(&frame[ring.take..ring.channels])?;
         }
     }
-    if !pending.is_empty() {
-        write_pending(file, pending, data_bytes)?;
+    take.flush()?;
+    if let Some(dry) = dry {
+        dry.flush()?;
     }
-    Ok(())
-}
-
-fn write_pending(file: &mut File, pending: &mut Vec<u8>, data_bytes: &mut u64) -> io::Result<()> {
-    file.write_all(pending)?;
-    *data_bytes += pending.len() as u64;
-    pending.clear();
     Ok(())
 }
 

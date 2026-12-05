@@ -283,6 +283,24 @@ impl<F: ResampleFrame> FrameResampler<F> {
         self.lanes = lanes;
     }
 
+    /// Source frames fetched since the last reset.  The next fetch is
+    /// frame number `fetched()`, on the scale of [`Self::read_position`].
+    pub fn fetched(&self) -> i64 {
+        self.next_index
+    }
+
+    /// The source position the next output is read at.
+    pub fn read_position(&self) -> f64 {
+        self.read_pos
+    }
+
+    /// Source frames the next [`Self::next`] fetches, for a caller that
+    /// cannot always fetch.
+    pub fn wanted(&self) -> usize {
+        let through = self.read_pos.floor() as i64 + self.half as i64;
+        usize::try_from(through + 1 - self.next_index).unwrap_or(0)
+    }
+
     /// Forgets the history.  The next output starts at the next source frame.
     pub fn reset(&mut self) {
         self.read_pos = 0.0;

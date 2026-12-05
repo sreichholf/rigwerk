@@ -208,7 +208,9 @@ impl AsioCallbackContext {
                 None => raw_left,
             };
             let (left, right) = stage.frame(&self.shared, raw_left, raw_right);
-            self.shared.push_frame(left, right);
+            let gain = stage.gain();
+            self.shared
+                .push_input(left, right, left * gain, right * gain);
         }
         stage.publish(&self.shared);
     }

@@ -237,6 +237,8 @@ impl RigWerkApp {
         self.apply_gains();
         self.engine
             .set_master(self.mute, self.input_channels, self.drift);
+        // A session does not store File mode.
+        self.set_input_source(crate::app::file_input::InputSource::Device);
         self.apply_bridge_buffer();
         self.selected_session = Some(index);
         self.pending_delete = None;

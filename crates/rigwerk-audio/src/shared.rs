@@ -69,6 +69,7 @@ use super::types::{BufferMode, OutputMode, Snapshot};
 
 use super::asio_panel::AsioPanelRequests;
 use super::calibration::Calibration;
+use super::file_input::FileFeed;
 use super::record::Recorder;
 
 pub use super::scope::SCOPE_LEN;
@@ -200,6 +201,8 @@ pub struct Shared {
     /// Arming starts the writer, which keeps its own `Arc` so it can finish
     /// after this run is dropped.
     pub recorder: Arc<Recorder>,
+    /// The `Arc` the reader thread upgrades from its `Weak`.
+    pub file_feed: Arc<FileFeed>,
     /// The engine keeps a clone, so a bridge-thread drop of this run does
     /// not destroy them.
     nam_park: Arc<NamPark>,
@@ -303,6 +306,7 @@ impl Shared {
             calibration: Calibration::new(),
             asio_panel: AsioPanelRequests::new(),
             recorder: Arc::new(Recorder::new()),
+            file_feed: Arc::new(FileFeed::new()),
             nam_park,
             cab_park,
             slot_park,
@@ -363,6 +367,9 @@ impl Shared {
             Ordering::Relaxed,
         );
         self.recorder.set_with_click(previous.recorder.with_click());
+        // The engine reloads the file itself; only the mode moves here.
+        self.file_feed.set_active(previous.file_feed.is_active());
+        self.file_feed.set_looping(previous.file_feed.is_looping());
         self.clock_output
             .adopt_settings_from(&previous.clock_output);
         let count = previous.extra_output_count.load(Ordering::Relaxed);
@@ -1239,8 +1246,18 @@ impl Shared {
     /// A full ring counts an overrun and drops the frame.  The scope still
     /// sees it.
     pub fn push_frame(&self, left: f32, right: f32) {
-        // Observe capture even when the play ring is full and this frame drops.
+        self.store_frame(left, right);
         self.scope_in.push(0.5 * (left + right));
+    }
+
+    /// The ring keeps the frame before the input gain, so a dry take of it
+    /// plays back through that fader once.  The scope shows the gained frame.
+    pub fn push_input(&self, dry_left: f32, dry_right: f32, heard_left: f32, heard_right: f32) {
+        self.store_frame(dry_left, dry_right);
+        self.scope_in.push(0.5 * (heard_left + heard_right));
+    }
+
+    fn store_frame(&self, left: f32, right: f32) {
         let head = self.head.load(Ordering::Relaxed);
         let tail = self.tail.load(Ordering::Acquire);
         if head.wrapping_sub(tail) >= self.capacity_frames as u64 {
@@ -1313,6 +1330,16 @@ impl Shared {
     pub fn copy_scope(&self, input: &mut [f32], output: &mut [f32]) {
         self.scope_in.copy_into(input);
         self.scope_out.copy_into(output);
+    }
+
+    /// The index the next [`Self::push_frame`] writes.
+    pub fn ring_head(&self) -> u64 {
+        self.head.load(Ordering::Relaxed)
+    }
+
+    /// The index the next [`Self::pop_frame`] reads.
+    pub fn ring_tail(&self) -> u64 {
+        self.tail.load(Ordering::Relaxed)
     }
 
     /// Called by the one output consumer.  Never blocks.

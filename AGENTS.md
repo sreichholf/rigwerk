@@ -97,7 +97,12 @@ tests.
 apt-get install -y pipewire pipewire-bin wireplumber dbus
 export XDG_RUNTIME_DIR=$(mktemp -d) && chmod 700 "$XDG_RUNTIME_DIR"
 pipewire &
-dbus-run-session -- wireplumber &   # without D-Bus it exits; nothing links
+# WirePlumber 0.4 exits without systemd-logind (its bluez monitor);
+# an empty 90-enable-all.lua in its config dir keeps bluez off.
+mkdir -p "$XDG_RUNTIME_DIR/wp/wireplumber/bluetooth.lua.d"
+: > "$XDG_RUNTIME_DIR/wp/wireplumber/bluetooth.lua.d/90-enable-all.lua"
+XDG_CONFIG_HOME="$XDG_RUNTIME_DIR/wp" \
+  dbus-run-session -- wireplumber &  # without D-Bus it exits; nothing links
 pw-cli create-node adapter '{ factory.name=support.null-audio-sink
   node.name=test_sink media.class=Audio/Sink audio.position=[FL FR]
   object.linger=true }'

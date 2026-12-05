@@ -449,6 +449,10 @@ pub fn frame_lanes(channels: usize) -> usize {
     channels.min(SLOTS)
 }
 
+/// In 1 and In 2 after the channel switches, before the input gain.
+/// A dry take records them.  The paths hear them after the gain.
+pub const INPUT_LANES: usize = 2;
+
 /// Played lanes, and click-free lanes with no tick and no calibration
 /// click.  Both share the level, the music ceiling, the mute and the
 /// duck.
@@ -457,6 +461,9 @@ pub struct DeviceFrame {
     /// The click-free frame, lane for lane.  Equal to `samples` while no
     /// tick sounds and the click limiter is at unity.
     record: [f32; SLOTS],
+    /// The input frame this device frame came from, never mapped, ducked
+    /// or limited, so a dry take lines up with the take.
+    input: [f32; INPUT_LANES],
     channels: usize,
 }
 
@@ -490,6 +497,7 @@ impl DeviceFrame {
         let mut frame = Self {
             samples: self.samples,
             record: self.record,
+            input: self.input,
             channels: self.channels,
         };
         if gain == 1.0 && click == 0.0 {
@@ -544,8 +552,20 @@ impl DeviceFrame {
         Self {
             samples,
             record: clean,
+            input: [0.0; INPUT_LANES],
             channels,
         }
+    }
+
+    #[inline]
+    pub fn with_input(mut self, input: [f32; INPUT_LANES]) -> Self {
+        self.input = input;
+        self
+    }
+
+    #[inline]
+    pub fn input(&self) -> [f32; INPUT_LANES] {
+        self.input
     }
 }
 
@@ -654,10 +674,17 @@ impl DeviceMapper {
             frame: DeviceFrame {
                 samples: [0.0; SLOTS],
                 record: [0.0; SLOTS],
+                input: [0.0; INPUT_LANES],
                 channels,
             },
             peaks: [0.0; MAX_OUTPUT_CHANNELS],
         }
+    }
+
+    /// Carried on every frame mapped until the next call.
+    #[inline]
+    pub fn set_input(&mut self, input: [f32; INPUT_LANES]) {
+        self.frame.input = input;
     }
 
     /// Fixed storage, so this is safe on the callback.  The next block

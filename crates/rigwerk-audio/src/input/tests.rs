@@ -154,10 +154,10 @@ pub fn both_sides_muted_leave_an_all_zero_ring_and_an_intact_tap() {
     assert_eq!(peaks(&shared), (0.0, 0.0));
 }
 
-/// The gain is applied before the tap and the peaks, so the tuner sees the
-/// level the ring carries.
+/// The gain is applied before the tap and the peaks.  The ring stays
+/// before it, so a dry take of those frames is not gained twice on playback.
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
-pub fn input_gain_scales_the_ring_the_tap_and_the_peaks() {
+pub fn input_gain_scales_the_tap_and_the_peaks_but_not_the_ring() {
     let shared = Shared::new(48_000);
     shared.input_gain.store(2.0f32.to_bits(), Ordering::Relaxed);
     let frames = [(0.25, -0.125), (-0.5, 0.0625)];
@@ -165,7 +165,7 @@ pub fn input_gain_scales_the_ring_the_tap_and_the_peaks() {
 
     run_block(&shared, &frames);
 
-    assert_eq!(ring(&shared), scaled.to_vec());
+    assert_eq!(ring(&shared), frames.to_vec());
     assert_eq!(tap(&shared, scaled.len()), scaled.to_vec());
     assert_eq!(peaks(&shared), (1.0, 0.25));
 }
@@ -193,8 +193,8 @@ pub fn a_calibration_capture_records_the_raw_frame_before_the_gain() {
     assert_eq!(shared.calibration.copy_capture(&mut left, &mut right), 2);
     assert_eq!(left, vec![0.25, 0.25]);
     assert_eq!(right, vec![-0.125, -0.125]);
-    // The same frames reach the ring and the tap after the gain.
-    assert_eq!(ring(&shared), vec![(0.5, -0.25); 4]);
+    // The ring is before the gain.  The tap is after it.
+    assert_eq!(ring(&shared), vec![(0.25, -0.125); 4]);
     assert_eq!(tap(&shared, 4), vec![(0.5, -0.25); 4]);
 }
 

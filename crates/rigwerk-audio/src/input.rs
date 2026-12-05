@@ -1,6 +1,10 @@
 //! [`InputStage`] is the capture order every backend shares.  The tuner
 //! tap is taken before the channel mute, so a muted channel still reaches
-//! the tuner, and the scope sees the post-mute frame.
+//! the tuner, and the scope sees the post-mute frame.  In File mode the
+//! file replaces the frame after the tap: the tuner keeps the device, and
+//! the channel mute and the meter get the file.  The returned frame is
+//! before the input gain.  The mixer applies that gain, so a dry take of
+//! this frame plays back through the same fader once.
 //!
 //! The mono copy, the sink, and when the block size is noted stay in each
 //! backend: the sites disagree.  A calibration arm is re-read per frame,
@@ -13,6 +17,7 @@ use cpal::traits::{DeviceTrait, HostTrait};
 use cpal::{BufferSize, FromSample, Sample, SizedSample};
 
 use super::denormal::DenormalGuard;
+use super::file_input::FileBlock;
 use super::panic_guard::contain;
 use super::shared::{CallbackFailure, Shared};
 use super::thread_priority::PromoteOnce;
@@ -24,6 +29,7 @@ pub struct InputStage {
     enabled_r: bool,
     peak_l: f32,
     peak_r: f32,
+    file: Option<FileBlock>,
 }
 
 impl InputStage {
@@ -36,27 +42,44 @@ impl InputStage {
             enabled_r: shared.input_enabled[1].load(Ordering::Relaxed),
             peak_l: 0.0,
             peak_r: 0.0,
+            file: shared.file_feed.begin_block(
+                shared.source_rate.load(Ordering::Relaxed),
+                shared.recorder.is_recording(),
+                shared.ring_head(),
+            ),
         }
     }
 
+    pub fn gain(&self) -> f32 {
+        self.gain
+    }
+
+    /// After the channel switches, before the input gain.
     pub fn frame(&mut self, shared: &Shared, raw_l: f32, raw_r: f32) -> (f32, f32) {
         // Raw, so a hot input gain is not mistaken for the device clipping.
         shared.capture_calibration(raw_l, raw_r);
-        let mut left = raw_l * self.gain;
-        let mut right = raw_r * self.gain;
-        shared.tap_frame(left, right);
+        // The tuner hears the device with the fader, and never the file.
+        shared.tap_frame(raw_l * self.gain, raw_r * self.gain);
+        let (mut left, mut right) = if let Some(file) = self.file.as_mut() {
+            file.next(&shared.file_feed)
+        } else {
+            (raw_l, raw_r)
+        };
         if !self.enabled_l {
             left = 0.0;
         }
         if !self.enabled_r {
             right = 0.0;
         }
-        self.peak_l = self.peak_l.max(left.abs());
-        self.peak_r = self.peak_r.max(right.abs());
+        self.peak_l = self.peak_l.max((left * self.gain).abs());
+        self.peak_r = self.peak_r.max((right * self.gain).abs());
         (left, right)
     }
 
-    pub fn publish(&self, shared: &Shared) {
+    pub fn publish(&mut self, shared: &Shared) {
+        if let Some(file) = self.file.take() {
+            shared.file_feed.end_block(file);
+        }
         shared.in_l.store(self.peak_l.to_bits(), Ordering::Relaxed);
         shared.in_r.store(self.peak_r.to_bits(), Ordering::Relaxed);
     }
@@ -86,7 +109,8 @@ where
                 raw_left
             };
             let (left, right) = stage.frame(shared, raw_left, raw_right);
-            shared.push_frame(left, right);
+            let gain = stage.gain();
+            shared.push_input(left, right, left * gain, right * gain);
         }
         stage.publish(shared);
         // A panicked body put nothing in the ring, so this block did not arrive.

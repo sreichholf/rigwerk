@@ -6,16 +6,9 @@ to be missing or broken is in [`open-items.md`](open-items.md), not here.
 
 ## Record the dry input and reamp
 
-Rec records one endpoint (`RecordSource::Clock` or an extra output).
-
-- Record the dry In 1 / In 2 sample-aligned with the take, as extra lanes
-  or a second file.
-- A file input: a WAV played into the paths in place of the device.  A
-  reader thread fills a ring and the callback only pops, the mirror of the
-  recorder's writer thread.
-
-That gives tone dialling without playing, NAM captures compared on the
-same performance, and an offline render.
+Specified: the dry take and the file input are in
+[`ui-spec.md`](ui-spec.md) (§2.1, §3.1, §3.3).  Still ideas: an offline
+render, faster than real time.
 
 ## Two cabinet IRs per path
 
@@ -50,8 +43,8 @@ Next to the tuner and the metronome:
 
 - A looper after the master that follows the metronome tempo.
 - A backing-track player, mixed like the click (not part of the path
-  mix), with a loop section.  It reads its file the way the reamp file
-  input above would.
+  mix), with a loop section.  It reads its file the way the file input
+  does.
 
 ## Loudness-matched A/B
 

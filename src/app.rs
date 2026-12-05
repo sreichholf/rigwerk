@@ -10,6 +10,7 @@ pub(crate) mod chain;
 pub(crate) mod devices;
 pub(crate) mod diagnostics;
 pub(crate) mod driver_check;
+pub(crate) mod file_input;
 pub(crate) mod issues;
 pub(crate) mod latency;
 pub(crate) mod layouts;
@@ -233,6 +234,12 @@ pub struct RigWerkApp {
     /// A held chord pastes once.
     pub(crate) cab_paste_down: bool,
     pub(crate) record_click: bool,
+    /// "Also record the dry input": read when a take is armed.
+    pub(crate) record_dry: bool,
+    /// The last finished take's dry file.  A bridge restart replaces the
+    /// recorder that knew it.
+    pub(crate) last_dry_take: Option<std::path::PathBuf>,
+    pub(crate) file_input: file_input::FileInput,
     pub(crate) sessions: Vec<Session>,
     pub(crate) selected_session: Option<usize>,
     pub(crate) pending_delete: Option<usize>,
@@ -408,6 +415,8 @@ impl RigWerkApp {
             amp_folder: self.nam_folder.clone(),
             cab_folder: self.cab_folder.clone(),
             record_click: self.record_click,
+            record_dry: self.record_dry,
+            input_file: self.file_input.path.clone(),
             metronome_bpm: self.metronome_bpm,
             metronome_rhythm: self.metronome_rhythm,
             metronome_level_db: self.metronome_level_db,
@@ -507,6 +516,9 @@ impl RigWerkApp {
             cab_rescan: true,
             cab_paste_down: false,
             record_click: false,
+            record_dry: false,
+            last_dry_take: None,
+            file_input: file_input::FileInput::default(),
             sessions: Vec::new(),
             selected_session: None,
             pending_delete: None,
@@ -610,6 +622,8 @@ impl RigWerkApp {
             amp_folder: _,
             cab_folder: _,
             record_click: _,
+            record_dry: _,
+            input_file: _,
             metronome_running: _,
             metronome_bpm: _,
             metronome_rhythm: _,
@@ -692,6 +706,8 @@ impl RigWerkApp {
         self.nam_folder = preferences.amp_folder.clone();
         self.cab_folder = preferences.cab_folder.clone();
         self.record_click = preferences.record_click;
+        self.record_dry = preferences.record_dry;
+        self.file_input.path = preferences.input_file.clone();
         // A skipped session or a dropped duplicate moves the index, so
         // the stored name is what the choice follows.  An older file has
         // no name and falls back to the index.

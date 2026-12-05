@@ -16,6 +16,7 @@ use super::asio_panel::AsioPanelSide;
 use super::bridge::run_bridge;
 use super::cab::{CabKernel, CabPark};
 use super::calibration::CalibrationState;
+use super::file_input::{InputFileInfo, InputFileStatus, WavSource};
 #[cfg(target_os = "linux")]
 use super::linux::pipewire;
 #[cfg(target_os = "linux")]
@@ -95,6 +96,11 @@ pub struct AudioEngine {
     /// A new run does not inherit a live model.  The UI reinstalls
     /// captures when this changes.
     run_id: u64,
+    /// Survives a new run: [`Self::replace_run`] reopens it where the
+    /// last run stood.
+    input_file: Option<InputFileInfo>,
+    /// A reopen that failed, for the UI to show once.
+    input_file_error: Option<String>,
 }
 
 impl AudioEngine {
@@ -109,6 +115,8 @@ impl AudioEngine {
             cab_park,
             slot_park,
             run_id: 1,
+            input_file: None,
+            input_file_error: None,
             stop: Arc::new(AtomicBool::new(false)),
             handle: None,
             lingering: Vec::new(),
@@ -791,6 +799,8 @@ impl AudioEngine {
         &self,
         path: std::path::PathBuf,
         source: crate::record::RecordSource,
+        dry: Option<crate::record::DryTake>,
+        start: crate::record::TakeStart,
     ) -> bool {
         let (rate, channels) = match &source {
             crate::record::RecordSource::Clock => (
@@ -810,11 +820,21 @@ impl AudioEngine {
         if rate == 0 || channels == 0 {
             return false;
         }
-        self.shared.recorder.arm(path, rate, channels, source)
+        let armed = self
+            .shared
+            .recorder
+            .arm(path, rate, channels, source, dry, start);
+        if armed {
+            self.shared
+                .file_feed
+                .set_start_with_take(start == crate::record::TakeStart::WithFile);
+        }
+        armed
     }
 
     /// Does not join.  The writer kept its own `Arc` at arm.
     pub fn disarm_recording(&self) {
+        self.shared.file_feed.set_start_with_take(false);
         self.shared.recorder.disarm();
     }
 
@@ -859,8 +879,69 @@ impl AudioEngine {
             Arc::clone(&self.slot_park),
         );
         run.adopt_settings_from(&previous);
+        let file_position = previous.file_feed.shown_position();
         self.shared = Arc::new(run);
         drop(previous);
+        if let Some(file) = self.input_file.take() {
+            let reopened = WavSource::open(&file.path).and_then(|source| {
+                let info = source.info().clone();
+                self.shared
+                    .file_feed
+                    .load(source, file_position)
+                    .map(|()| info)
+            });
+            match reopened {
+                Ok(info) => self.input_file = Some(info),
+                Err(error) => self.input_file_error = Some(error),
+            }
+        }
+    }
+
+    /// Opens the header here, on the UI thread, and parks at 0:00, paused.
+    pub fn load_input_file(&mut self, path: &std::path::Path) -> Result<InputFileInfo, String> {
+        let source = WavSource::open(path)?;
+        let info = source.info().clone();
+        self.shared.file_feed.load(source, 0)?;
+        self.input_file = Some(info.clone());
+        self.input_file_error = None;
+        Ok(info)
+    }
+
+    /// File mode.  The device stays open as the clock either way.
+    pub fn set_file_input(&self, on: bool) {
+        self.shared.file_feed.set_active(on);
+    }
+
+    /// The next input block starts popping.  A pending seek holds it
+    /// back until the reader has settled.  Only a running bridge has a
+    /// callback to pop, so a play without one is refused.
+    pub fn set_input_file_playing(&self, playing: bool) {
+        if playing && self.state != EngineState::Running {
+            return;
+        }
+        self.shared.file_feed.set_playing(playing);
+    }
+
+    pub fn set_input_file_loop(&self, looping: bool) {
+        self.shared.file_feed.set_looping(looping);
+    }
+
+    pub fn seek_input_file(&self, frame: u64) {
+        self.shared.file_feed.seek(frame);
+    }
+
+    /// A stopped or failed run keeps its feed's flag; it plays nothing.
+    pub fn input_file_status(&self) -> InputFileStatus {
+        let mut status = self
+            .shared
+            .file_feed
+            .status(self.input_file.clone(), self.active_rate());
+        status.playing &= self.state == EngineState::Running;
+        status
+    }
+
+    pub fn take_input_file_error(&mut self) -> Option<String> {
+        self.input_file_error.take()
     }
 
     pub fn start(&mut self, config: StartConfig) {

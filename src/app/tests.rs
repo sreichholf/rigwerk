@@ -253,6 +253,18 @@ fn record_the_click_reaches_the_engine_and_the_save() {
 }
 
 #[test]
+fn the_dry_take_choice_reaches_the_save() {
+    let mut app = blank_app();
+    assert!(!app.record_dry);
+    app.set_record_dry(true);
+    let (_, saved) = save_text(&mut app);
+    assert!(saved.record_dry);
+    app.set_record_dry(false);
+    let (_, saved) = save_text(&mut app);
+    assert!(!saved.record_dry);
+}
+
+#[test]
 fn save_writes_the_output_devices() {
     let mut app = blank_app();
     app.clock_output = OutputDeviceSettings {

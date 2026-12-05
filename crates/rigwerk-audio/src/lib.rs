@@ -26,12 +26,14 @@ mod dynamics;
 pub mod engine;
 pub mod eq;
 pub mod extra_output;
+pub mod file_input;
 pub mod nam;
 pub mod onset;
 #[cfg(target_os = "windows")]
 pub use extra_output::is_generic_extra_output;
 pub use extra_output::is_vb_cable_render;
 pub use extra_output::EXTRA_OUTPUT_DRIFT_LIMIT_PPM;
+pub use file_input::{InputFileInfo, InputFileStatus};
 pub mod gate;
 pub mod input;
 pub mod limiter;
@@ -165,7 +167,7 @@ pub use plugins::PluginHandle;
 pub use plugins::MAX_ALIGN;
 pub use plugins::MAX_EFFECTS;
 pub use plugins::{PluginFormat, PluginParamView, PluginPref, PluginView};
-pub use record::{RecordPhase, RecordSource, RecordStatus};
+pub use record::{DryInput, DryTake, RecordPhase, RecordSource, RecordStatus, TakeStart};
 #[cfg(any(test, feature = "test-support"))]
 pub use shared::claim_main_thread;
 pub use shared::CallbackFailure;

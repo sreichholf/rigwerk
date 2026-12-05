@@ -137,6 +137,12 @@ pub(crate) struct Preferences {
     pub(crate) cab_folder: String,
     #[serde(default)]
     pub(crate) record_click: bool,
+    #[serde(default)]
+    pub(crate) record_dry: bool,
+    /// The last file input.  Not written while empty, so an older save
+    /// stays byte-identical.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) input_file: String,
     /// Not part of a session, and not saved.  A launch starts the
     /// click stopped.
     #[serde(skip)]
@@ -249,6 +255,8 @@ impl Default for Preferences {
             amp_folder: String::new(),
             cab_folder: String::new(),
             record_click: false,
+            record_dry: false,
+            input_file: String::new(),
             metronome_running: false,
             metronome_bpm: rigwerk_audio::METRONOME_BPM_DEFAULT,
             metronome_rhythm: rigwerk_audio::ClickRhythm::FourFour,
