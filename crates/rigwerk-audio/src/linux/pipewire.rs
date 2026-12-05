@@ -1,6 +1,12 @@
 //! Desktop-wide `clock.force-quantum` through `pw-metadata`.  It pins every
 //! app on the graph, so it stays behind the low-latency control.  Node
 //! latency for our own streams is set separately.
+//!
+//! Two instances share the one value.  Each writer records its own PID and
+//! process start time beside the force, so recovery undoes a dead writer's
+//! force and leaves a live one alone.  The older global `rigwerk.*-quantum`
+//! keys carry no owner and are never restored: acting on one could undo a
+//! live older instance's force.
 
 use std::env;
 use std::fs;
@@ -181,60 +187,283 @@ pub fn read_forced_quantum() -> Result<u32, String> {
     Ok(metadata_value(&text, "clock.force-quantum").unwrap_or(0))
 }
 
-/// The value to restore and the value this process forced, written before
-/// the quantum so a crash between the two still has a value to use.
-#[cfg(target_os = "linux")]
-const MARKER_PREVIOUS: &str = "rigwerk.previous-quantum";
-#[cfg(target_os = "linux")]
-const MARKER_FORCED: &str = "rigwerk.forced-quantum";
+/// Who wrote a force marker.  The start time in clock ticks keeps a reused
+/// PID from passing for the same writer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ForceOwner {
+    pub(crate) pid: u32,
+    pub(crate) start: u64,
+}
 
+/// The value to restore and the value its owner forced, written before the
+/// quantum so a crash between the two still has a value to use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ForceMarker {
+    pub(crate) owner: ForceOwner,
     pub(crate) previous: u32,
     pub(crate) forced: u32,
 }
 
-/// Only the value this marker wrote is ours to undo.  A store that moved
-/// since then belongs to another app, so its force is left alone.
-pub(crate) fn marker_restore(marker: ForceMarker, current: u32) -> Option<u32> {
-    (marker.forced > 0 && current == marker.forced).then_some(marker.previous)
+const MARKER_PREFIX: &str = "rigwerk.force.";
+
+fn metadata_entries(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    text.lines().filter_map(|line| {
+        let (_, rest) = line.split_once("key:'")?;
+        let (key, rest) = rest.split_once('\'')?;
+        let (_, rest) = rest.split_once("value:'")?;
+        let (value, _) = rest.split_once('\'')?;
+        Some((key, value))
+    })
+}
+
+/// Markers with both halves and a numeric value.  A legacy global key or a
+/// half-written pair is not a marker.
+pub(crate) fn parse_force_markers(text: &str) -> Vec<ForceMarker> {
+    let mut entries: Vec<(ForceOwner, Option<u32>, Option<u32>)> = Vec::new();
+    for (key, value) in metadata_entries(text) {
+        let Some(rest) = key.strip_prefix(MARKER_PREFIX) else {
+            continue;
+        };
+        let mut parts = rest.split('.');
+        let (Some(pid), Some(start), Some(field), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        let (Ok(pid), Ok(start), Ok(value)) = (
+            pid.parse::<u32>(),
+            start.parse::<u64>(),
+            value.parse::<u32>(),
+        ) else {
+            continue;
+        };
+        let owner = ForceOwner { pid, start };
+        let index = match entries.iter().position(|(other, ..)| *other == owner) {
+            Some(index) => index,
+            None => {
+                entries.push((owner, None, None));
+                entries.len() - 1
+            }
+        };
+        match field {
+            "previous" => entries[index].1 = Some(value),
+            "forced" => entries[index].2 = Some(value),
+            _ => {}
+        }
+    }
+    entries
+        .into_iter()
+        .filter_map(|(owner, previous, forced)| {
+            Some(ForceMarker {
+                owner,
+                previous: previous?,
+                forced: forced?,
+            })
+        })
+        .collect()
 }
 
 #[cfg(target_os = "linux")]
-fn read_marker() -> Option<ForceMarker> {
-    let text = read_metadata()?;
-    Some(ForceMarker {
-        previous: metadata_value(&text, MARKER_PREVIOUS)?,
-        forced: metadata_value(&text, MARKER_FORCED)?,
+fn process_start(pid: u32) -> Result<u64, std::io::ErrorKind> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).map_err(|error| error.kind())?;
+    let after_comm = stat.rfind(')').ok_or(std::io::ErrorKind::InvalidData)? + 1;
+    stat[after_comm..]
+        .split_whitespace()
+        .nth(19)
+        .ok_or(std::io::ErrorKind::InvalidData)?
+        .parse()
+        .map_err(|_| std::io::ErrorKind::InvalidData)
+}
+
+/// Only a missing process or a reused PID proves an owner dead.  Any other
+/// read error cannot, so the owner stays live; start time 0 was written
+/// without `/proc` and stays live for the same reason.
+pub(crate) fn owner_is_live(start: u64, observed: Result<u64, std::io::ErrorKind>) -> bool {
+    if start == 0 {
+        return true;
+    }
+    match observed {
+        Ok(actual) => actual == start,
+        Err(std::io::ErrorKind::NotFound) => false,
+        Err(_) => true,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn process_is_live(pid: u32, start: u64) -> bool {
+    owner_is_live(start, process_start(pid))
+}
+
+#[cfg(target_os = "linux")]
+fn own_owner() -> ForceOwner {
+    static OWNER: OnceLock<ForceOwner> = OnceLock::new();
+    *OWNER.get_or_init(|| {
+        let pid = std::process::id();
+        ForceOwner {
+            pid,
+            start: process_start(pid).unwrap_or(0),
+        }
     })
 }
 
 #[cfg(target_os = "linux")]
-fn clear_markers() {
-    let _ = write_metadata(MARKER_PREVIOUS, "none");
-    let _ = write_metadata(MARKER_FORCED, "none");
+fn marker_keys(owner: ForceOwner) -> [String; 2] {
+    let base = format!("{MARKER_PREFIX}{}.{}.", owner.pid, owner.start);
+    [format!("{base}previous"), format!("{base}forced")]
 }
 
-/// Restores a force a previous process left behind.  Two instances share
-/// one store: only the value this marker forced is undone, and a live
-/// second instance loses its force.
+/// The value under a chain of RigWerk forces is the first writer's
+/// previous, so a later instance records that instead of a value another
+/// instance still owns.  Disagreeing writers keep the current value.
+pub(crate) fn chain_root(markers: &[ForceMarker], current: u32) -> u32 {
+    if current == 0 {
+        return 0;
+    }
+    let mut matching = markers.iter().filter(|marker| marker.forced == current);
+    let Some(first) = matching.next() else {
+        return current;
+    };
+    if matching.all(|marker| marker.previous == first.previous) {
+        first.previous
+    } else {
+        current
+    }
+}
+
+/// The previous value a dead instance's force puts back.  A live writer
+/// that owns the same value blocks it, and so do dead writers whose
+/// recorded previous values disagree.
+pub(crate) fn stale_restore(
+    markers: &[ForceMarker],
+    current: u32,
+    own: ForceOwner,
+    alive: impl Fn(u32, u64) -> bool,
+) -> Option<u32> {
+    let matching: Vec<ForceMarker> = markers
+        .iter()
+        .copied()
+        .filter(|marker| marker.forced > 0 && marker.forced == current)
+        .collect();
+    let first = *matching.first()?;
+    if matching
+        .iter()
+        .any(|marker| marker.owner == own || alive(marker.owner.pid, marker.owner.start))
+    {
+        return None;
+    }
+    matching
+        .iter()
+        .all(|marker| marker.previous == first.previous)
+        .then_some(first.previous)
+}
+
+/// What this instance may undo on a clean stop: its own force, and only
+/// while no other live instance owns the same value and no other record of
+/// that value names a different previous.
+pub(crate) fn owned_restore(
+    markers: &[ForceMarker],
+    own: ForceOwner,
+    current: u32,
+    alive: impl Fn(u32, u64) -> bool,
+) -> Option<u32> {
+    let mine = markers.iter().find(|marker| marker.owner == own)?;
+    if mine.forced == 0 || mine.forced != current {
+        return None;
+    }
+    let shared = markers.iter().any(|marker| {
+        marker.owner != own
+            && marker.forced == current
+            && (marker.previous != mine.previous || alive(marker.owner.pid, marker.owner.start))
+    });
+    (!shared).then_some(mine.previous)
+}
+
+/// Dead markers that can no longer describe the current force.
+pub(crate) fn clearable_stale(
+    markers: &[ForceMarker],
+    current: u32,
+    own: ForceOwner,
+    alive: impl Fn(u32, u64) -> bool,
+) -> Vec<ForceOwner> {
+    markers
+        .iter()
+        .filter(|marker| marker.owner != own)
+        .filter(|marker| !alive(marker.owner.pid, marker.owner.start))
+        .filter(|marker| marker.forced != current)
+        .map(|marker| marker.owner)
+        .collect()
+}
+
+pub(crate) fn dead_owners(
+    markers: &[ForceMarker],
+    own: ForceOwner,
+    alive: impl Fn(u32, u64) -> bool,
+) -> Vec<ForceOwner> {
+    markers
+        .iter()
+        .filter(|marker| marker.owner != own)
+        .filter(|marker| !alive(marker.owner.pid, marker.owner.start))
+        .map(|marker| marker.owner)
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn clear_owner(owner: ForceOwner) {
+    for key in marker_keys(owner) {
+        let _ = write_metadata(&key, "none");
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn root_previous(current: u32) -> u32 {
+    if current == 0 {
+        return 0;
+    }
+    let Some(text) = read_metadata() else {
+        return current;
+    };
+    chain_root(&parse_force_markers(&text), current)
+}
+
+/// Restores a force a dead instance left behind.  A live instance's marker
+/// belongs to its running force and is never undone.
 #[cfg(target_os = "linux")]
 pub fn recover_stale_quantum() {
-    let Some(marker) = read_marker() else {
-        return;
-    };
-    let Ok(current) = read_forced_quantum() else {
+    let Some(text) = read_metadata() else {
         // Unread now: a later start can still decide.
         return;
     };
-    match marker_restore(marker, current) {
-        Some(previous) => {
-            let _ = restore_quantum(previous);
+    let current = metadata_value(&text, "clock.force-quantum").unwrap_or(0);
+    let own = own_owner();
+    let markers = parse_force_markers(&text);
+    if let Some(previous) = stale_restore(&markers, current, own, process_is_live) {
+        if restore_quantum(previous).is_ok() {
+            for owner in dead_owners(&markers, own, process_is_live) {
+                clear_owner(owner);
+            }
         }
-        // The force is gone; the marker would restore it again on the next
-        // start.
-        None => clear_markers(),
+    } else {
+        for owner in clearable_stale(&markers, current, own, process_is_live) {
+            clear_owner(owner);
+        }
     }
+}
+
+/// On a clean stop, undoes only this instance's own force and only while no
+/// other live instance owns the same value.
+#[cfg(target_os = "linux")]
+pub fn release_quantum() -> Result<(), String> {
+    let text = read_metadata().ok_or_else(|| {
+        "pw-metadata not available, so the graph buffer was not restored".to_owned()
+    })?;
+    let current = metadata_value(&text, "clock.force-quantum").unwrap_or(0);
+    let own = own_owner();
+    let markers = parse_force_markers(&text);
+    if let Some(previous) = owned_restore(&markers, own, current, process_is_live) {
+        restore_quantum(previous)?;
+    }
+    clear_owner(own);
+    Ok(())
 }
 
 /// `previous` is `None` when the store could not be read, and then nothing
@@ -289,26 +518,26 @@ fn write_metadata(key: &str, value: &str) -> Result<(), String> {
 /// owns the force and must restore the previous value.
 #[cfg(target_os = "linux")]
 pub fn force_low_quantum(frames: u32, previous: u32) -> Result<Option<State>, String> {
-    write_metadata(MARKER_PREVIOUS, &previous.to_string())?;
-    if let Err(error) = write_metadata(MARKER_FORCED, &frames.to_string()) {
-        clear_markers();
+    let previous = root_previous(previous);
+    let own = own_owner();
+    let [previous_key, forced_key] = marker_keys(own);
+    write_metadata(&previous_key, &previous.to_string())?;
+    if let Err(error) = write_metadata(&forced_key, &frames.to_string()) {
+        clear_owner(own);
         return Err(error);
     }
     if let Err(error) = write_metadata("clock.force-quantum", &frames.to_string()) {
         // No force was written, so there is nothing to recover.
-        clear_markers();
+        clear_owner(own);
         return Err(error);
     }
     Ok(state())
 }
 
-/// The error is returned so a failed restore is shown, not discarded.
+/// Writes the value without touching any marker.  The error is returned so
+/// a failed restore is shown, not discarded.
 pub fn restore_quantum(previous: u32) -> Result<(), String> {
-    write_metadata("clock.force-quantum", &previous.to_string())?;
-    // A marker left behind would restore the same value on the next start.
-    #[cfg(target_os = "linux")]
-    clear_markers();
-    Ok(())
+    write_metadata("clock.force-quantum", &previous.to_string())
 }
 
 #[cfg(target_os = "linux")]

@@ -2,8 +2,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::{clock, recent_dry_takes, FileInput, InputSource};
+use crate::app::record::dry_input_label;
 use crate::app::RigWerkApp;
-use rigwerk_audio::{EngineState, InputFileInfo, InputFileStatus};
+use rigwerk_audio::{
+    DryInput, EngineState, InputFileInfo, InputFileStatus, RecordPhase, RecordSource,
+};
 
 struct TempDir(PathBuf);
 
@@ -317,4 +320,180 @@ fn rec_starts_a_stopped_file_with_the_take() {
         TakeStart::WithFile,
         "a resampled file starts with the take"
     );
+}
+
+/// Input blocks of `frames` until `done`, as a running bridge would.
+fn run_blocks_until(
+    app: &mut RigWerkApp,
+    frames: usize,
+    take_recording: bool,
+    done: impl Fn(&InputFileStatus) -> bool,
+) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let feed = &app.engine.shared.file_feed;
+        if let Some(mut block) = feed.begin_block(48_000, take_recording, 0) {
+            for _ in 0..frames {
+                block.next(feed);
+            }
+            feed.end_block(block);
+        }
+        app.refresh_input_file();
+        if done(&app.file_input.status) {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the feed never settled"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn parked_at_the_end(dir: &TempDir) -> RigWerkApp {
+    let path = wav(&dir.0, "take.wav", 2, 48_000);
+    let mut app = app();
+    app.engine.state = EngineState::Running;
+    app.set_input_source(InputSource::File);
+    assert!(app.load_input_file(&path));
+    app.seek_input_file(1.0);
+    run_blocks_until(&mut app, 0, false, |status| status.ended);
+    app
+}
+
+#[test]
+fn play_on_a_file_parked_at_its_end_starts_from_the_top() {
+    let dir = TempDir::new("play-end");
+    let mut app = parked_at_the_end(&dir);
+
+    app.play_input_file();
+    run_blocks_until(&mut app, 0, false, |status| {
+        status.ready && status.position == 0
+    });
+    run_blocks_until(&mut app, 64, false, |_| true);
+
+    assert!(app.file_input.status.playing);
+    assert_eq!(app.file_input.status.position, 64);
+}
+
+#[test]
+fn rec_with_a_file_parked_at_its_end_starts_it_from_the_top() {
+    use rigwerk_audio::TakeStart;
+
+    let dir = TempDir::new("take-end");
+    let mut app = parked_at_the_end(&dir);
+
+    assert_eq!(app.take_start(), TakeStart::WithFile);
+    app.engine.shared.file_feed.set_start_with_take(true);
+    run_blocks_until(&mut app, 64, true, |status| status.playing);
+
+    assert_eq!(app.engine.shared.file_feed.take_start_mark(), Some(0));
+    assert_eq!(app.file_input.status.position, 64);
+}
+
+fn clock_running(app: &mut RigWerkApp) {
+    app.engine.state = EngineState::Running;
+    app.engine
+        .shared
+        .set_output(48_000, 64, rigwerk_audio::OutputMode::Standard, "test");
+    app.engine.shared.clock_output.set_channels(2);
+}
+
+fn wait_phase(app: &mut RigWerkApp, phase: RecordPhase) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while app.engine_recording_status().phase != phase {
+        assert!(std::time::Instant::now() < deadline, "never {phase:?}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// One clock frame, as the mixer pushes it.  Returns the take's frames.
+fn push_clock_frame(app: &mut RigWerkApp) -> u64 {
+    app.engine
+        .shared
+        .recorder
+        .push(RecordSource::Clock, &[0.5, 0.5], [0.0; 2]);
+    app.engine_recording_status().frames
+}
+
+#[test]
+fn a_take_waiting_for_the_file_starts_when_the_strip_goes_to_device() {
+    use rigwerk_audio::TakeStart;
+
+    let dir = TempDir::new("held-device");
+    let path = wav(&dir.0, "take dry.wav", 2, 48_000);
+    let mut app = app();
+    app.set_record_folder(dir.0.to_string_lossy().into_owned());
+    clock_running(&mut app);
+    assert!(app.load_input_file(&path));
+    app.set_input_source(InputSource::File);
+    assert_eq!(app.take_start(), TakeStart::WithFile);
+    app.start_recording();
+    wait_phase(&mut app, RecordPhase::Recording);
+    assert_eq!(push_clock_frame(&mut app), 0, "held for the file");
+
+    app.set_input_source(InputSource::Device);
+    assert_eq!(push_clock_frame(&mut app), 1, "the device starts the take");
+    assert_eq!(app.engine_recording_status().phase, RecordPhase::Recording);
+    app.stop_recording();
+    wait_phase(&mut app, RecordPhase::Idle);
+}
+
+#[test]
+fn a_file_that_fails_to_reopen_does_not_hold_the_next_take() {
+    let dir = TempDir::new("held-reopen");
+    let path = wav(&dir.0, "take dry.wav", 2, 48_000);
+    let mut app = app();
+    app.set_record_folder(dir.0.to_string_lossy().into_owned());
+    clock_running(&mut app);
+    assert!(app.load_input_file(&path));
+    app.set_input_source(InputSource::File);
+    app.start_recording();
+    wait_phase(&mut app, RecordPhase::Recording);
+    assert_eq!(push_clock_frame(&mut app), 0, "held for the file");
+
+    std::fs::remove_file(&path).expect("remove");
+    app.engine.start_preview();
+    clock_running(&mut app);
+    app.publish_input_file();
+    assert!(app.file_input.error.is_some(), "the reopen failed");
+    assert!(app.file_input.is_file());
+    assert_ne!(
+        app.engine_recording_status().phase,
+        RecordPhase::Recording,
+        "a new run does not carry the held take"
+    );
+
+    app.start_recording();
+    wait_phase(&mut app, RecordPhase::Recording);
+    assert_eq!(
+        push_clock_frame(&mut app),
+        1,
+        "the next take starts at once"
+    );
+    app.stop_recording();
+    wait_phase(&mut app, RecordPhase::Idle);
+}
+
+#[test]
+fn a_loaded_mono_file_drops_in_2_from_the_dry_take_until_device_or_stereo() {
+    let dir = TempDir::new("mono-dry");
+    let mono = wav(&dir.0, "mono.wav", 1, 48_000);
+    let stereo = wav(&dir.0, "stereo.wav", 2, 48_000);
+    let mut app = app();
+    app.input_channels = [true, true];
+
+    assert!(app.load_input_file(&mono));
+    app.set_input_source(InputSource::File);
+    assert_eq!(app.dry_input(), Some(DryInput::In1));
+    assert_eq!(dry_input_label(app.dry_input()), "Dry input: In 1 (mono)");
+    assert_eq!(app.input_channels, [true, true]);
+
+    app.set_input_source(InputSource::Device);
+    assert_eq!(app.dry_input(), Some(DryInput::Both));
+
+    app.set_input_source(InputSource::File);
+    assert!(app.load_input_file(&stereo));
+    assert_eq!(app.dry_input(), Some(DryInput::Both));
+    assert_eq!(app.input_channels, [true, true]);
 }

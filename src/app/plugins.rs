@@ -6,6 +6,7 @@ use crate::app::LogTone;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
+use std::time::Instant;
 
 use crate::app::paths::EffectKey;
 use crate::app::screen::Drawer;
@@ -13,7 +14,7 @@ use crate::app::RigWerkApp;
 use rigwerk_audio::clap::{self, ClapCandidate};
 use rigwerk_audio::lv2::{self, Lv2Candidate};
 use rigwerk_audio::vst3;
-use rigwerk_audio::{PluginFormat, PluginPref};
+use rigwerk_audio::{PluginFormat, PluginLogSeverity, PluginPref};
 
 const RECENT_LIMIT: usize = 10;
 
@@ -1196,6 +1197,35 @@ impl RigWerkApp {
                 "Plugin controls reset to the plugin defaults.",
                 LogTone::Teal,
             );
+        }
+    }
+
+    /// Each effect throttles its own lines (see
+    /// [`PluginHandle::poll_log`](rigwerk_audio::PluginHandle::poll_log)).
+    pub(crate) fn poll_plugin_logs(&mut self, now: Instant) {
+        let mut lines = Vec::new();
+        for &slot in &self.path_order {
+            let views = self.engine.plugin_views(slot);
+            for (index, view) in views.iter().enumerate() {
+                let Some(handle) = self.engine.plugin_handle(slot, index) else {
+                    continue;
+                };
+                if let Some(line) = handle.poll_log(now) {
+                    lines.push((view.name.clone(), line));
+                }
+            }
+        }
+        for (name, line) in lines {
+            let mut text = format!("{name}: {}", line.message);
+            if line.truncated {
+                text.push_str(" (truncated)");
+            }
+            let tone = if line.severity == PluginLogSeverity::Warning {
+                LogTone::Amber
+            } else {
+                LogTone::Red
+            };
+            self.push_log(text, tone);
         }
     }
 }

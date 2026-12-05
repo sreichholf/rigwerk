@@ -440,8 +440,12 @@ impl DeviceControls {
 /// reaches them.
 const EXTRA: usize = MAX_OUTPUT_CHANNELS;
 /// Samples a [`DeviceFrame`] holds: one per mapped channel plus the shared
-/// slot.  A generic extra output's ring carries this many lanes at most.
+/// slot.
 pub const SLOTS: usize = MAX_OUTPUT_CHANNELS + 1;
+
+/// A ring's device lanes: the played and click-free frames of a device up
+/// to [`MAX_OUTPUT_CHANNELS`].  Past it the shared slot does not double.
+pub const FRAME_LANES: usize = MAX_OUTPUT_CHANNELS * 2;
 
 /// How many lanes carry every channel of a `channels`-channel device: one
 /// per channel up to [`MAX_OUTPUT_CHANNELS`], then the shared slot.

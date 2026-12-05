@@ -703,3 +703,69 @@ fn the_browser_opens_in_the_drawer() {
     app.close_drawer();
     assert_eq!(app.chrome.drawer, None);
 }
+
+#[test]
+fn a_clap_log_line_reaches_the_activity_log_once() {
+    use crate::app::LogTone;
+    use rigwerk_audio::PluginLogSeverity;
+
+    let _main = rigwerk_audio::claim_main_thread();
+    let _loader = rigwerk_audio::set_test_loader(|_pref, _rate| {
+        Ok((
+            rigwerk_audio::clap::tests::fake_plugin_for_test(false),
+            false,
+        ))
+    });
+    let mut app = crate::app::blank_app();
+    app.engine
+        .add_plugin(
+            app.selected_path,
+            rigwerk_audio::PluginPref {
+                name: "Amp".to_owned(),
+                path: format!("{}amp", rigwerk_audio::TEST_PATH),
+                format: PluginFormat::Clap,
+                class_id: Some("test.amp".to_owned()),
+                ..Default::default()
+            },
+        )
+        .expect("load the fake plugin");
+    let handle = app
+        .engine
+        .plugin_handle(app.selected_path, 0)
+        .expect("loaded");
+    let before = app.log.len();
+    rigwerk_audio::clap::tests::log_on_handle_for_test(
+        &handle,
+        PluginLogSeverity::Warning,
+        c"input is clipping",
+    );
+    let now = std::time::Instant::now();
+    app.poll_plugin_logs(now);
+    assert_eq!(app.log.len(), before + 1);
+    let warning = app.log.last().expect("one line");
+    assert_eq!(warning.tone, LogTone::Amber);
+    assert!(warning.text.contains("Amp"), "{}", warning.text);
+    assert!(
+        warning.text.contains("input is clipping"),
+        "{}",
+        warning.text
+    );
+
+    app.poll_plugin_logs(now);
+    assert_eq!(
+        app.log.len(),
+        before + 1,
+        "the same line is not pushed again"
+    );
+
+    rigwerk_audio::clap::tests::log_on_handle_for_test(
+        &handle,
+        PluginLogSeverity::Fatal,
+        c"render failed",
+    );
+    app.poll_plugin_logs(now + std::time::Duration::from_secs(1));
+    assert_eq!(app.log.len(), before + 2);
+    let error = app.log.last().expect("the failure");
+    assert_eq!(error.tone, LogTone::Red);
+    assert!(error.text.contains("render failed"), "{}", error.text);
+}

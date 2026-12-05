@@ -8,9 +8,10 @@ code review has landed; that history is in git.
 - RigWerk Out, the virtual output, is played by the PipeWire duplex node alone.  The
   two-stream bridge (a mixed bridge, or the duplex fallback) does not
   play it; its other extra outputs play.
-- A take on an extra output with more than four channels still includes the
-  metronome click: only narrower extra outputs carry the click-free lanes
-  through their ring.
+- A take on an extra output with more than eight channels still includes
+  the metronome click: those devices share one lane past channel eight, so
+  the ring carries only their played lanes.  Up to eight channels carry the
+  click-free lanes.
 - The built-in compressor has no look-ahead, so the first transient passes
   at the previous gain; it has no sidechain high-pass, no parallel mix and a
   program-independent release, and there is one instance per path.
@@ -57,8 +58,6 @@ code review has landed; that history is in git.
   file at frame `start + k × file rate / run rate`, with no added delay,
   so a file sample between two output frames lands as the interpolation
   of the two.  A file with more than two channels plays its first two.  A bridge restart reopens the file where it stood, paused.
-- Turning *Loop* on while the last second of a file is already queued
-  does not loop that pass; the next play from the start does.
 - A take started with the file input (Rec on a stopped file) is sample
   exact only where the file reaches the clock output 1:1: a PipeWire
   duplex graph, or a bridge with drift correction off at one rate.  The
@@ -78,17 +77,123 @@ code review has landed; that history is in git.
   opens and closes AGain's editor under Xvfb and on the Windows CI
   runner; nobody has used an editor by hand on our own VST3 host yet.
 
+### How to verify
+
+Manual or hardware checks; none was run for this note.  For each, record
+the build (`git rev-parse --short HEAD`), the OS and version, the device,
+the rate and buffer the driver opened, and the result.
+
+**A sink starving under Low latency.**  On Linux, run the null-sink recipe
+in `AGENTS.md` ("A PipeWire graph without hardware") so `test_sink` is the
+default, and check the monitor alone first:
+
+```bash
+pw-cat -p tone.wav &
+cargo test --locked sink_monitor_reads_the_default_sink -- --ignored --nocapture
+```
+
+With the tone playing it prints `Some(~0.5)`; with the sink idle it prints
+`None`, never `Some(0.0)`.  Then start RigWerk on the same graph, pick the
+`test_sink` output (or the ALSA `pipewire` shim, which follows the default)
+as the clock output, turn Low latency on, and feed the paths a steady
+300 Hz sine: *Open file…* on the input strip, *Loop* on.  Confirm with
+`pw-link -l` that the sink monitor is linked, and that the path meter in
+RigWerk is loud.
+
+- Steady state: no *Output may be silent* row while the tone plays.
+- Starving: saturate the CPU (`stress-ng --cpu 0 --timeout 60s`, or one
+  `yes > /dev/null` per core) until `pw-top` shows xruns on the RigWerk or
+  `test_sink` node, or force a smaller graph buffer (`pw-metadata -n
+  settings 0 clock.force-quantum 32`; write `0` back after, and restart the
+  bridge if it asks).  Pass: *Output went silent under low latency* (error)
+  appears within about 1.5 s and clears about 1 s after the monitor hears
+  the tone again.
+- Desktop mute: mute the RigWerk stream in the desktop mixer while the
+  tone plays.  Pass: *Output may be silent under low latency* (warning,
+  about 3 s), not the error, and it clears on unmute.
+- Fail: the row appears while the monitor hears the signal, never appears
+  over about 10 s of loud sent signal with a silent monitor, or appears
+  while parked (master mute, clock output mute, nothing routed).
+
+**Plugin editors by hand.**  Build the fixtures and run the automated
+open/close first; it exercises the host, not a person:
+
+```bash
+scripts/vst3-fixtures.sh .vst3-fixtures
+RIGWERK_VST3_FIXTURES=.vst3-fixtures/plugins \
+  xvfb-run -a cargo test --locked vst3_fixture_opens_and_closes -- --nocapture
+```
+
+On Windows run the same test without `xvfb-run`.  Then do the by-hand pass
+once on a real X11 desktop (`DISPLAY` set; XWayland counts) and once on
+Windows with `cargo run --release`: in the effect browser, *Add from path*
+to `.vst3-fixtures/plugins/again.vst3` (Shift+Enter adds and opens), or put
+the bundles in a standard VST3 folder and rescan.
+
+- Open the editor (double-click the row, or *Editor*) and move its gain:
+  the level changes, and RigWerk's panel follows the control.
+- Change the value in RigWerk's panel: the editor's control follows.
+- Resize if the editor allows it, move and raise the window, click away
+  and back; audio keeps running throughout.
+- Close it by hand and reopen it: this is the *VSTGUI editor reopened on
+  Linux* case, so record it separately.
+- Remove the effect with its editor open, restart the bridge with it open,
+  and quit RigWerk with it open.
+
+Pass: the window paints and responds, controls follow both ways, audio runs
+while it is open, and close, reopen, removal, restart and quit leave no
+abort, panic or stuck window.  Any abort is a finding, with a backtrace.
+Record the bundle and version, desktop and compositor, GPU driver.
+
+**One real ASIO session.**  This is the case behind the ASIO entry under
+Known limits.  On Windows with a real driver, run the ignored hardware
+test first; it is the only automated part and plays silence:
+
+```powershell
+$env:RIGWERK_IN = "Focusrite USB ASIO"
+$env:RIGWERK_OUT = "Focusrite USB ASIO"
+$env:RIGWERK_OUT_BACKEND = "ASIO"
+cargo test --locked hardware_bridge -- --ignored --nocapture
+```
+
+The test asks for 48 kHz and 128 frames (ASIO uses the driver's own
+buffer), runs 3 s, prints `state`, the opened rates and step, then
+`flow ... ring peak ... dropouts ...`, and stops.  Pass: no error, `Idle`
+within 5 s, `frames > 0`, ring peak > 0; record the dropouts count and the
+step.  Then the rest in the app:
+
+- Callback timing: the status bar, *Latency* and *Clock* panels show the
+  rate and buffer the driver opened.  Pass: `Running`, no *The ASIO output
+  stopped responding* row (no callback for 2 s), the ring stays near its
+  target and dropouts stay at 0 after the first second.
+- Reset delivery: change the buffer size or rate in the ASIO *Driver
+  panel* and apply.  Pass: the bridge ends with *The ASIO driver changed
+  its sample rate or buffer size and asked for a restart…*, and Start
+  opens the new rate and buffer.
+- Single-session refusal: press Stop and Start again at once, or start
+  while the driver panel is still closing.  Pass: a start that wins before
+  the callbacks are released is refused with *ASIO …: The previous ASIO
+  session is still shutting down…*, and the next start succeeds.  If the
+  window cannot be hit by hand, say so and keep the unit test as the only
+  evidence.
+- `sampleRateDidChange`: change the interface's clock source, or start at
+  a rate the driver reports this for.  Pass: that callback alone does not
+  end the run; only a reset request does.
+
+Record the driver and version, interface, rate, buffer, the printed `flow`
+line, and which of the four events was seen.
+
 ## Known limits
 
 Checked against the code on 2026-11-25: the loudness, effect, NAM, cab,
 CLAP log, VST3 unload window, stranded plugin, RT guard, ASIO and drift
 entries below still hold.
 
-- **PipeWire graph force.**  The `clock.force-quantum` marker is one set of
-  settings keys, so two RigWerk instances on one graph share it: the second
-  start restores the first's force, and only a value the marker itself
-  forced is restored.  A crash is recovered on the next app start or bridge
-  start; a clean stop clears the marker.
+- **PipeWire force cleanup.**  A force orphaned by a build that wrote the
+  old global markers is ignored, not restored, and several dead markers
+  that disagree about the previous value are left in place.  Clear
+  `clock.force-quantum` by hand:
+  `pw-metadata -n settings 0 clock.force-quantum 0`.
 - **Loudness.**  Integrated loudness is the last 60 s, not the whole run.
   *Learn* is one-shot.  Learn measures an
   output for 8 s, needs at least 27 absolute-gated 400 ms blocks (about 3 s
@@ -158,10 +263,11 @@ entries below still hold.
   entry, so both loads proceed, and older single-handle SDKs refuse it.
   RigWerk loads VST3 only on the UI thread, so parallel test threads are the
   only way to reach it; closing it needs a "dying" flag on the entry.
-- **CLAP log.**  `host_log` (`clap/host.rs`) copies the message into a fixed
-  256-byte slot (`try_lock`, no allocation) on whatever thread logs, and the
-  reader builds the `String`; nothing reads the slot yet, so a plugin's log
-  line still goes nowhere.
+- **CLAP log.**  `host_log` (`clap/host.rs`) keeps the latest message in a
+  fixed 256-byte slot (`try_lock`, no allocation) on whatever thread logs.
+  The activity log receives warnings and above, at most one line per plugin
+  per second; a burst between two UI frames keeps only its last line, and
+  info/debug are dropped.
 - **Plugin host contract.**  The seam covers parameters, state and the
   per-frame service.  The editor is still a typed VST3/CLAP path in the
   shared handle (`open_vst3_editor`, `with_clap`) and `has_editor` is a

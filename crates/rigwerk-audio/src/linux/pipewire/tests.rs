@@ -1,7 +1,20 @@
 use super::{
-    decide_quantum_force, default_pcm_is_pipewire, is_pipewire_pcm, marker_restore, metadata_value,
-    parse_state, ForceMarker, QuantumForce,
+    chain_root, clearable_stale, dead_owners, decide_quantum_force, default_pcm_is_pipewire,
+    is_pipewire_pcm, metadata_value, owned_restore, owner_is_live, parse_force_markers,
+    parse_state, stale_restore, ForceMarker, ForceOwner, QuantumForce,
 };
+
+fn owner(pid: u32, start: u64) -> ForceOwner {
+    ForceOwner { pid, start }
+}
+
+fn marker(pid: u32, start: u64, previous: u32, forced: u32) -> ForceMarker {
+    ForceMarker {
+        owner: owner(pid, start),
+        previous,
+        forced,
+    }
+}
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn the_pipewire_pcm_is_recognised_with_or_without_a_host_prefix() {
@@ -95,27 +108,192 @@ pub fn restore_quantum_reports_a_missing_tool() {
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
-pub fn a_stale_marker_only_restores_the_value_it_forced() {
-    let marker = ForceMarker {
-        previous: 0,
-        forced: 64,
-    };
-    assert_eq!(marker_restore(marker, 64), Some(0), "our force is undone");
-    assert_eq!(
-        marker_restore(marker, 128),
-        None,
-        "another app's force is left alone"
+pub fn a_marker_records_its_owner_and_both_values() {
+    let text = "update: id:0 key:'rigwerk.force.4242.77.previous' value:'1024' type:''\n\
+                update: id:0 key:'rigwerk.force.4242.77.forced' value:'64' type:''";
+    assert_eq!(parse_force_markers(text), vec![marker(4242, 77, 1024, 64)]);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_live_owner_needs_an_unchanged_start_time() {
+    assert!(owner_is_live(7, Ok(7)), "the same process start time");
+    assert!(
+        !owner_is_live(7, Ok(8)),
+        "a different start time means the PID was reused"
     );
-    assert_eq!(marker_restore(marker, 0), None, "the force is already gone");
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn an_unreadable_process_is_not_called_dead() {
+    use std::io::ErrorKind;
+    assert!(
+        !owner_is_live(7, Err(ErrorKind::NotFound)),
+        "a missing process is dead"
+    );
+    assert!(
+        owner_is_live(7, Err(ErrorKind::PermissionDenied)),
+        "a read that failed for another reason cannot prove it dead"
+    );
+    assert!(
+        owner_is_live(0, Err(ErrorKind::NotFound)),
+        "a marker written without /proc stays live"
+    );
+    assert!(
+        owner_is_live(0, Ok(99)),
+        "a missing start time stays live whatever was read"
+    );
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn two_live_owners_never_restore_each_other() {
+    let a = marker(11, 100, 0, 64);
+    let b = marker(22, 200, 0, 64);
+    let local = owner(33, 300);
+    let live = |pid, start| (pid == 11 && start == 100) || (pid == 22 && start == 200);
     assert_eq!(
-        marker_restore(
-            ForceMarker {
-                previous: 1024,
-                forced: 0
-            },
-            0
+        stale_restore(&[a, b], 64, local, live),
+        None,
+        "two live writers claim the same value"
+    );
+    assert_eq!(
+        owned_restore(&[a, b], a.owner, 64, live),
+        None,
+        "b is still running"
+    );
+    assert_eq!(
+        owned_restore(&[a, b], b.owner, 64, live),
+        None,
+        "a is still running"
+    );
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_dead_owner_is_restored() {
+    let dead = marker(42, 1, 0, 64);
+    assert_eq!(
+        stale_restore(&[dead], 64, owner(7, 7), |_, _| false),
+        Some(0)
+    );
+    assert_eq!(
+        stale_restore(
+            &[marker(42, 1, 0, 64), marker(43, 2, 0, 64)],
+            64,
+            owner(7, 7),
+            |_, _| false
+        ),
+        Some(0),
+        "two dead writers that agree on the previous value"
+    );
+    assert_eq!(
+        stale_restore(
+            &[marker(42, 1, 0, 64), marker(43, 2, 1024, 64)],
+            64,
+            owner(7, 7),
+            |_, _| false
         ),
         None,
+        "disagreeing previous values are ambiguous"
+    );
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_value_another_app_changed_is_not_restored() {
+    let dead = marker(42, 1, 0, 64);
+    assert_eq!(stale_restore(&[dead], 128, owner(7, 7), |_, _| false), None);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_global_marker_from_an_older_build_is_ignored() {
+    let text = "update: id:0 key:'rigwerk.previous-quantum' value:'0' type:''\n\
+                update: id:0 key:'rigwerk.forced-quantum' value:'64' type:''\n\
+                update: id:0 key:'clock.force-quantum' value:'64' type:''";
+    assert!(parse_force_markers(text).is_empty());
+    assert_eq!(
+        stale_restore(&parse_force_markers(text), 64, owner(7, 7), |_, _| false),
+        None
+    );
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn absent_and_malformed_markers_are_ignored() {
+    assert!(parse_force_markers("").is_empty());
+    let text = "update: id:0 key:'rigwerk.force.12.34.previous' value:'0' type:''\n\
+                update: id:0 key:'rigwerk.force.12.34.forced' value:'none' type:''\n\
+                update: id:0 key:'rigwerk.force.bad.34.previous' value:'0' type:''\n\
+                update: id:0 key:'rigwerk.force.12.34.extra.previous' value:'0' type:''\n\
+                update: id:0 key:'rigwerk.force.12.34.forced' value:'64' type:''\n\
+                update: id:0 key:'clock.quantum' value:'1024' type:''";
+    assert_eq!(parse_force_markers(text), vec![marker(12, 34, 0, 64)]);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_clean_stop_restores_only_its_own_force() {
+    let mine = marker(7, 70, 0, 64);
+    let alone = |_, _| false;
+    assert_eq!(
+        owned_restore(&[mine], mine.owner, 64, alone),
+        Some(0),
+        "the value this instance forced"
+    );
+    assert_eq!(
+        owned_restore(&[mine], mine.owner, 128, alone),
+        None,
+        "another app changed the value"
+    );
+    assert_eq!(
+        owned_restore(&[mine], mine.owner, 0, alone),
+        None,
+        "the force is already gone"
+    );
+    assert_eq!(
+        owned_restore(&[mine], owner(8, 80), 64, alone),
+        None,
+        "a different instance has no marker to undo"
+    );
+    assert_eq!(
+        owned_restore(&[marker(7, 70, 0, 0)], mine.owner, 0, alone),
+        None,
         "a marker with no forced value restores nothing"
+    );
+    assert_eq!(
+        owned_restore(&[mine, marker(8, 80, 1024, 64)], mine.owner, 64, alone),
+        None,
+        "another record of the same value names a different previous"
+    );
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_second_force_records_the_first_previous_value() {
+    let a = marker(1, 10, 0, 64);
+    assert_eq!(chain_root(&[a], 64), 0);
+    assert_eq!(
+        chain_root(&[a, marker(2, 20, 0, 64)], 64),
+        0,
+        "two writers agree on the root"
+    );
+    assert_eq!(
+        chain_root(&[a, marker(2, 20, 1024, 64)], 64),
+        64,
+        "two writers disagree, so the current force is kept"
+    );
+    assert_eq!(chain_root(&[a], 128), 128, "not a RigWerk force");
+    assert_eq!(chain_root(&[a], 0), 0);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn only_dead_markers_that_no_longer_match_are_cleared() {
+    let a = marker(11, 100, 0, 64);
+    let b = marker(22, 200, 0, 128);
+    let own = owner(33, 300);
+    let live = |pid, _: u64| pid == 11;
+    assert_eq!(
+        clearable_stale(&[a, b], 64, own, live),
+        vec![b.owner],
+        "a is live and b no longer matches"
+    );
+    assert_eq!(
+        dead_owners(&[a, b], own, live),
+        vec![b.owner],
+        "recovery clears every dead marker after a restore"
     );
 }

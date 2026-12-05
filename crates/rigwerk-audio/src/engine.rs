@@ -67,11 +67,6 @@ pub struct AudioEngine {
     asio_input_clsid: Option<u128>,
     /// Same lifetime as [`Self::asio_input_clsid`].
     asio_output_clsid: Option<u128>,
-    /// The quantum before this engine forced one, restored on stop.
-    /// 0 means the store had no force; a failed read does not set
-    /// `quantum_forced`.
-    #[cfg(target_os = "linux")]
-    previous_quantum: u32,
     /// This engine set `clock.force-quantum`.
     #[cfg(target_os = "linux")]
     quantum_forced: bool,
@@ -131,8 +126,6 @@ impl AudioEngine {
             input_expected: false,
             asio_input_clsid: None,
             asio_output_clsid: None,
-            #[cfg(target_os = "linux")]
-            previous_quantum: 0,
             #[cfg(target_os = "linux")]
             quantum_forced: false,
             #[cfg(target_os = "linux")]
@@ -910,6 +903,10 @@ impl AudioEngine {
     /// File mode.  The device stays open as the clock either way.
     pub fn set_file_input(&self, on: bool) {
         self.shared.file_feed.set_active(on);
+        // An inactive feed never starts a take held for it.
+        if !on && self.shared.file_feed.cancel_start_with_take() {
+            self.shared.recorder.release_hold();
+        }
     }
 
     /// The next input block starts popping.  A pending seek holds it
@@ -1192,7 +1189,7 @@ impl AudioEngine {
                 Ok(state) => {
                     wrote = true;
                     if state.is_none() {
-                        restored = pipewire::restore_quantum(*value).is_ok();
+                        restored = pipewire::release_quantum().is_ok();
                     }
                     confirmed = state;
                 }
@@ -1205,8 +1202,7 @@ impl AudioEngine {
             }
         }
         match pipewire::decide_quantum_force(previous.ok(), wrote, confirmed.is_some(), restored) {
-            QuantumForce::Owned { previous } => {
-                self.previous_quantum = previous;
+            QuantumForce::Owned { .. } => {
                 self.quantum_forced = true;
                 self.quantum_retry_at = None;
                 if let Some(state) = confirmed {
@@ -1252,10 +1248,9 @@ impl AudioEngine {
     fn release_quantum(&mut self) {
         #[cfg(target_os = "linux")]
         if self.quantum_forced {
-            match pipewire::restore_quantum(self.previous_quantum) {
+            match pipewire::release_quantum() {
                 Ok(()) => {
                     self.quantum_note = None;
-                    self.previous_quantum = 0;
                     self.quantum_forced = false;
                     self.quantum_retry_at = None;
                 }

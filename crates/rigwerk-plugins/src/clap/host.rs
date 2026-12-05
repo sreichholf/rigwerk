@@ -14,7 +14,10 @@ use std::time::{Duration, Instant};
 use clap_sys::ext::audio_ports::{clap_host_audio_ports, CLAP_EXT_AUDIO_PORTS};
 use clap_sys::ext::gui::{clap_host_gui, CLAP_EXT_GUI};
 use clap_sys::ext::latency::{clap_host_latency, CLAP_EXT_LATENCY};
-use clap_sys::ext::log::{clap_host_log, clap_log_severity, CLAP_EXT_LOG};
+use clap_sys::ext::log::{
+    clap_host_log, clap_log_severity, CLAP_EXT_LOG, CLAP_LOG_ERROR, CLAP_LOG_FATAL,
+    CLAP_LOG_HOST_MISBEHAVING, CLAP_LOG_PLUGIN_MISBEHAVING, CLAP_LOG_WARNING,
+};
 use clap_sys::ext::params::{clap_host_params, CLAP_EXT_PARAMS};
 #[cfg(target_os = "linux")]
 use clap_sys::ext::posix_fd_support::{
@@ -27,6 +30,7 @@ use clap_sys::ext::timer_support::{clap_host_timer_support, CLAP_EXT_TIMER_SUPPO
 use clap_sys::host::clap_host;
 
 use super::ports::{AUDIO_PORTS_RESCAN_ALL, AUDIO_PORTS_RESCAN_STOPS};
+use crate::plugins::log::{PluginLog, PluginLogSeverity};
 use crate::plugins::{on_audio_thread, recorded_main_thread, PluginShared, RESTART_ACTIVATION};
 
 pub(super) const HOST_NAME: &[u8] = b"RigWerk\0";
@@ -53,6 +57,20 @@ pub(super) const PENDING_UNREGISTER: usize = 8;
 #[cfg(target_os = "linux")]
 const EMPTY_PENDING_FD: i32 = -1;
 
+impl PluginLogSeverity {
+    /// Only warning and above reach the activity log.
+    fn from_clap(severity: clap_log_severity) -> Option<Self> {
+        match severity {
+            CLAP_LOG_WARNING => Some(Self::Warning),
+            CLAP_LOG_ERROR => Some(Self::Error),
+            CLAP_LOG_FATAL => Some(Self::Fatal),
+            CLAP_LOG_HOST_MISBEHAVING => Some(Self::HostMisbehaving),
+            CLAP_LOG_PLUGIN_MISBEHAVING => Some(Self::PluginMisbehaving),
+            _ => None,
+        }
+    }
+}
+
 /// `host_log` may run on the process thread, so a write never allocates
 /// and never waits.  The message is cut at the first character that does
 /// not fit, and [`truncated`](Self::truncated) records that.
@@ -60,21 +78,27 @@ pub(super) struct LogSlot {
     bytes: [u8; LOG_BYTES],
     len: usize,
     truncated: bool,
+    severity: PluginLogSeverity,
+    sequence: u64,
 }
 
 impl LogSlot {
-    const fn new() -> Self {
+    const fn new(severity: PluginLogSeverity) -> Self {
         Self {
             bytes: [0; LOG_BYTES],
             len: 0,
             truncated: false,
+            severity,
+            sequence: 0,
         }
     }
 
     /// Invalid UTF-8 becomes U+FFFD.  The copy stops before a character
     /// that would cross the end.  Only the bytes that can still reach the
     /// slot are validated, plus three for the character at its edge.
-    fn write(&mut self, bytes: &[u8]) {
+    fn write(&mut self, severity: PluginLogSeverity, bytes: &[u8]) {
+        self.severity = severity;
+        self.sequence = self.sequence.wrapping_add(1);
         self.len = 0;
         self.truncated = false;
         let limit = LOG_BYTES + 3;
@@ -135,14 +159,8 @@ impl LogSlot {
         true
     }
 
-    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn text(&self) -> &str {
         std::str::from_utf8(&self.bytes[..self.len]).unwrap_or_default()
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub(super) fn truncated(&self) -> bool {
-        self.truncated
     }
 }
 
@@ -251,13 +269,22 @@ impl HostState {
         self.gui_hints_changed.swap(false, Ordering::Relaxed)
     }
 
-    /// Built on the caller's thread.  `None` before the first message,
-    /// and while the plugin holds the slot: the read never waits.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn log_message(&self) -> Option<(String, bool)> {
+    /// Main thread.  The bytes are copied while the slot is locked, and
+    /// only when the line is newer than `sequence`.  `None` before the
+    /// first message, and while a plugin holds the slot: the read never
+    /// waits.
+    pub fn read_log(&self, sequence: u64) -> Option<PluginLog> {
         let last = try_lock_now(&self.last_log)?;
-        last.as_ref()
-            .map(|slot| (slot.text().to_owned(), slot.truncated()))
+        let slot = last.as_ref()?;
+        if slot.sequence <= sequence {
+            return None;
+        }
+        Some(PluginLog {
+            severity: slot.severity,
+            message: slot.text().to_owned(),
+            truncated: slot.truncated,
+            sequence: slot.sequence,
+        })
     }
 
     pub(super) fn on_main_thread(&self) -> bool {
@@ -472,9 +499,9 @@ pub(super) unsafe extern "C" fn host_log(
     severity: clap_log_severity,
     message: *const c_char,
 ) {
-    if !(2..=6).contains(&severity) {
+    let Some(severity) = PluginLogSeverity::from_clap(severity) else {
         return;
-    }
+    };
     let Some(state) = (unsafe { state(host) }) else {
         return;
     };
@@ -485,7 +512,8 @@ pub(super) unsafe extern "C" fn host_log(
     };
     // A plugin may log from its process callback; never wait behind the UI.
     if let Some(mut last) = try_lock_now(&state.last_log) {
-        last.get_or_insert_with(LogSlot::new).write(bytes);
+        last.get_or_insert_with(|| LogSlot::new(severity))
+            .write(severity, bytes);
     }
 }
 

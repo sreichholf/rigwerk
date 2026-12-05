@@ -167,7 +167,7 @@ pub fn an_extra_output_dropout_bump_allocates_and_frees_nothing() {
 pub fn every_lane_of_a_multichannel_extra_output_plays() {
     let shared = one_extra_output(6, 100.0);
     let bus = shared.extra_output_bus(0);
-    assert_eq!(bus.ring.lanes(), 6 + INPUT_LANES);
+    assert_eq!(bus.ring.lanes(), 6 * 2 + INPUT_LANES);
     let frame = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6];
     for _ in 0..5_000 {
         bus.push_lanes(&frame);
@@ -420,8 +420,35 @@ pub fn a_narrow_extra_output_carries_the_click_free_lanes_through_its_ring() {
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
-pub fn a_wide_extra_output_records_the_played_lanes() {
-    for channels in [5, 8, 9, 10] {
+pub fn a_wide_extra_output_carries_the_click_free_lanes_through_its_ring() {
+    for channels in [5, 8] {
+        let (shared, out) = played_and_recorded(channels, 48_000, 2_000);
+        assert_eq!(
+            shared.extra_output_bus(0).ring.lanes(),
+            channels * 2 + INPUT_LANES
+        );
+        // Same gain and resampler path as the narrow output: the ring keeps
+        // the click-free half beside the played one.
+        let mut faded = false;
+        let mut full = false;
+        for frame in &out {
+            for &(wet, record) in frame {
+                assert!(
+                    (wet - 3.0 * record).abs() < 1.0e-5,
+                    "{channels} ch: {wet} vs {record}"
+                );
+                full |= (record - 0.25).abs() < 1.0e-5;
+                faded |= record > 0.0 && record < 0.24;
+            }
+        }
+        assert!(full, "{channels} ch: the click-free frame plays");
+        assert!(faded, "{channels} ch: the fade reaches it");
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_wide_extra_output_past_eight_channels_records_the_shared_slot() {
+    for channels in [9, 10] {
         let (shared, out) = played_and_recorded(channels, 44_100, 2_000);
         assert_eq!(
             shared.extra_output_bus(0).ring.lanes(),
@@ -440,18 +467,18 @@ pub fn a_wide_extra_output_records_the_played_lanes() {
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
-pub fn the_ring_doubles_its_lanes_up_to_four_channels() {
+pub fn the_ring_doubles_its_lanes_up_to_eight_channels() {
     use super::super::ring::RING_LANES;
     use super::bus::{carries_record, ring_lanes};
-    // Every count adds the two input lanes.
+    // Every count adds the two input lanes.  Past eight channels the shared
+    // slot is the ninth lane and does not double.
     let expected = [
         (1, true, 4),
         (2, true, 6),
         (3, true, 8),
         (4, true, 10),
-        (5, false, 7),
-        (8, false, 10),
-        // Past eight channels the shared slot is the ninth lane.
+        (5, true, 12),
+        (8, true, 18),
         (9, false, 11),
         (10, false, 11),
         (32, false, 11),

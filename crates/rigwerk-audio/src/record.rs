@@ -16,8 +16,8 @@
 //!
 //! A take omits the metronome and the calibration click unless
 //! [`Recorder::set_with_click`] is set.  The flag is read per frame.  A
-//! generic extra output with more than 4 channels cannot carry the
-//! click-free frame, so its take keeps the click (`extra_output::bus`).
+//! generic extra output past eight channels shares one lane for the rest,
+//! so its take keeps the click (`extra_output::bus`).
 
 use std::fs::File;
 use std::io::{self, Seek, SeekFrom, Write};
@@ -29,13 +29,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::output_map::{DeviceFrame, FRAME_LANES, INPUT_LANES};
+use super::output_map::{DeviceFrame, INPUT_LANES, SLOTS};
 
 /// Ring depth at the armed rate.
 pub const RECORD_SECONDS: u32 = 5;
 
 /// The take's lanes, then the dry take's.
-const RECORD_LANES: usize = FRAME_LANES + INPUT_LANES;
+const RECORD_LANES: usize = SLOTS + INPUT_LANES;
 
 /// The input sides a dry take writes.  One side is a mono file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,7 +85,8 @@ pub struct DryTake {
 pub enum TakeStart {
     Now,
     /// Held until the clock mixer reaches the frame that carries the file
-    /// input's first sample ([`Recorder::release_hold`]).
+    /// input's first sample ([`Recorder::release_hold`]), or at once when
+    /// the input leaves File mode first.
     WithFile,
 }
 
@@ -231,7 +232,7 @@ struct RecordRing {
 
 impl RecordRing {
     fn new(rate: u32, take: usize, dry: Option<DryInput>) -> Self {
-        let take = take.clamp(1, FRAME_LANES);
+        let take = take.clamp(1, SLOTS);
         let channels = take + dry.map_or(0, DryInput::channels);
         let capacity = (rate as usize)
             .saturating_mul(RECORD_SECONDS as usize)
@@ -462,7 +463,7 @@ impl Recorder {
         self.inner
             .held
             .store(start == TakeStart::WithFile, Ordering::Relaxed);
-        let channels = channels.clamp(1, FRAME_LANES);
+        let channels = channels.clamp(1, SLOTS);
         // A disarm from the previous take must not stick.  Anything set
         // after this store belongs to the take we just accepted.
         self.inner.stop.store(false, Ordering::Release);
@@ -505,7 +506,7 @@ impl Recorder {
         true
     }
 
-    /// Audio thread.  The next push is the take's first frame.
+    /// The next push is the take's first frame.
     #[inline]
     pub fn release_hold(&self) {
         self.inner.held.store(false, Ordering::Relaxed);
@@ -569,7 +570,7 @@ impl Drop for Recorder {
     }
 }
 
-/// Audio thread.  Stack buffer only.  Past [`FRAME_LANES`] there is no
+/// Audio thread.  Stack buffer only.  Past [`SLOTS`] there is no
 /// distinct slot, and a take never arms more than that, so the copy stops.
 #[inline]
 pub fn push_device_frame(
@@ -578,8 +579,8 @@ pub fn push_device_frame(
     mapped: &DeviceFrame,
     channels: usize,
 ) {
-    let count = channels.min(FRAME_LANES);
-    let mut frame = [0.0f32; FRAME_LANES];
+    let count = channels.min(SLOTS);
+    let mut frame = [0.0f32; SLOTS];
     let with_click = recorder.with_click();
     for (channel, slot) in frame.iter_mut().enumerate().take(count) {
         *slot = if with_click {

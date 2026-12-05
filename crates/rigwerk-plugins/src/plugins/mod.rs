@@ -14,6 +14,7 @@ pub mod host;
 pub mod link;
 pub mod load;
 pub mod lock;
+pub mod log;
 pub mod model;
 pub mod pause;
 pub mod pref;
@@ -71,6 +72,7 @@ pub use load::{
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use load::{set_test_loader, TestLoaderGuard, TEST_PATH};
+pub use log::{PluginLog, PluginLogSeverity};
 pub use model::{ChainModel, ReloadPlan};
 pub use pause::PauseStep;
 #[cfg(any(test, feature = "test-support"))]

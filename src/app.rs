@@ -301,6 +301,7 @@ impl RigWerkApp {
         self.watch_devices();
         self.poll_plugin_scan();
         self.engine.service_plugins();
+        self.poll_plugin_logs(Instant::now());
         self.poll_nam_loader();
         self.engine.flush_parks();
         self.sync_nam_models();

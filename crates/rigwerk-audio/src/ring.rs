@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use super::output_map::{FRAME_LANES, INPUT_LANES};
 
-/// A device frame's lanes and the input frame it came from.
+/// Both frames of a device up to eight channels, and the input frame.
 pub const RING_LANES: usize = FRAME_LANES + INPUT_LANES;
 
 /// One [`FrameRing`] frame.  Only the ring's own lane count is live.
