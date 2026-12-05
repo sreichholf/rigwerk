@@ -1,39 +1,18 @@
 # UI spec
 
 The layout spec and glossary for the console, the tuner and the setup screen.
-It is live: the UI follows it, and the glossary test in `src/tests.rs` mirrors
-section 2.1.
+It is live: it describes the build in the present tense, and the glossary test
+in `src/tests.rs` mirrors section 2.1.  A decision that is not built yet lives
+in `docs/open-items.md` until the PR that lands it.
 
 Mockups: the "RigWerk UI concept" canvas (boards 1-7), and
 `docs/board-preview.html` for the console's board view.  Where a mockup and
 this file disagree, this file wins.
 
-## 0. Scope
-
-The scope below is the plan the rewrite followed; the spec itself is kept.
-
-- `src/ui` was rewritten.
-- `src/app` gained the screen, sheet and drawer state, the theme and size
-  preferences, issue anchors, session actions and the latency estimate in
-  §3.5.  It loses no behaviour.
-- `src/audio` gets the renames in §2.4 and these additions, each a small PR
-  before the UI that needs it:
-  - an `OutputMode` enum published with the opened output, so `app` stopped
-    classifying mode strings (`app/latency.rs` now reads the output's start
-    flags and ASIO id).  This landed before any mode string was renamed, or
-    every stored measurement would have read stale;
-  - the gate's and the compressor's gain reduction in the snapshot (for
-    their sheets' meters);
-  - a *paused* flag in `PluginView` (an effect restarting);
-  - per extra output: its opened rate, driver buffer size and bridge-buffer
-    fill in the snapshot, beside its dropouts, *missing* and *at drift
-    limit*.
-- `app::plugins` added channel count and scan error to `PluginCandidate`.
-- Not in scope: an EQ input spectrum (needs an analyser on the path; later),
-  native file dialogs (no dialog crate; paths stay text fields).
-
-No feature is dropped.  §9 is the history: every control, reading and state
-the old UI had, and where it went.  Things that are new are marked *(new)*.
+Contents: [principles](#1-principles) · [words](#2-ubiquitous-language) ·
+[screens](#3-screens) · [components](#4-components) · [scaling](#5-scaling) ·
+[sheets and drawers](#6-sheets-and-drawers) · [theme](#7-theme) ·
+[keyboard](#8-keyboard) · [layout and tests](#9-code-layout).
 
 ## 1. Principles
 
@@ -42,19 +21,23 @@ the old UI had, and where it went.  Things that are new are marked *(new)*.
    open where the thing they change is drawn.
 2. **One name per thing** (§2).  The same word in the UI, the docs and the
    code.
-3. **One colour, one meaning.**  The accent marks an engaged state:
-   running, selected, armed, muted, soloed.  Path colours identify paths.
-   Amber is a warning and red an error, a clip or a recording; both always
-   come with an icon or a word.
+3. **Three intensities, one meaning each.**  The accent marks an engaged
+   state: running, selected, armed, muted, soloed.  Path colours identify
+   paths.  Amber is a warning; red is what needs you now: an error, a clip
+   or a recording.  Amber and red always come with an icon or a word.
 4. **Measurements over decoration.**  Numbers that change use the mono face.
    An estimate and a measurement are never shown as one value.
 5. **No prose on the surface.**  No page taglines and no inline
    explanations.  Hover text explains; the setup guide teaches.
 6. **Nothing modal while the bridge plays** except the measure-latency
    window.  Destructive actions (remove a path, delete a session, load a
-   session over unsaved edits) use a two-click inline confirm.
+   session over unsaved edits) use a two-click inline confirm, and no
+   destructive action is on a key (§8).
 7. **Desk first.**  Mouse and keyboard.  Designed at 1440 × 900 points; it
-   must work down to today's minimum window, 1040 × 700 points.
+   must work down to the minimum window, 1040 × 700 points.
+8. **Stillness except for data.**  A screen, sheet or drawer appears and
+   disappears at once; meters, the scope and the strobe are what move.
+   Input never waits for an animation.
 
 ## 2. Ubiquitous language
 
@@ -70,7 +53,7 @@ reads.
 |---|---|---|
 | **Bridge** | RigWerk running: the input, the paths and the outputs.  You start and stop it. | Live Bridge, Linking, "bridge live" |
 | **Input** | The device RigWerk listens to.  Its channels are *In 1* and *In 2*. | capture, IN CLOCK |
-| **File input** *(new)* | A WAV played into the paths in place of the input.  The input device stays open as the clock. | reamp track |
+| **File input** | A WAV played into the paths in place of the input.  The input device stays open as the clock. | reamp track |
 | **Input gain** | The input's level in dB.  *Gain* alone is only an EQ band's boost or cut. | input level |
 | **Output** | Any device RigWerk plays on. | endpoint, sink |
 | **Clock output** | The output whose callback runs the paths.  Exactly one. | clock device, OUT CLOCK |
@@ -114,12 +97,12 @@ reads.
 | **Session** | A saved setup: devices, paths, effects, outputs. | patch, preset |
 | **Layout** | A starting arrangement of paths and channel maps, applied to the current setup: *Single path*, *Dry L / Wet R*, *Blend clean*, *Dual amp*, *Per-output mixes*. | START FROM, card |
 | **Take** | One recording file.  It is named after the session. | (kept) |
-| **Dry take** *(new)* | The input as played, before the input gain and any path, recorded with a take.  *Reamp* is only the menu verb (*Reamp this take*). | DI (for this) |
+| **Dry take** | The input as played, before the input gain and any path, recorded with a take.  *Reamp* is only the menu verb (*Reamp this take*). | DI (for this) |
 | **Demo device** | A built-in stand-in device used without hardware. | preview |
 | **Issue** | Something that needs attention: an *error* (something is broken) or a *warning*. | (kept) |
 | **Driver panel** | An ASIO driver's own settings window. | Panel |
-| **Sheet** | The editor that slides up from the bottom of the console. | inspector |
-| **Drawer** | The list that slides in from the right: the effect browser and the issues. | panel |
+| **Sheet** | The editor over the bottom of the console. | inspector |
+| **Drawer** | The list over the right of the console: the effect browser and the issues. | panel |
 
 ### 2.2 Units and formats
 
@@ -134,60 +117,6 @@ reads.
   this way).  Drift `+0.4 ppm`.  DSP load `61 %`.
 - Sentence case everywhere.  Upper case only for channel numbers inside a
   grid header.
-
-### 2.3 Examples
-
-| Today | After |
-|---|---|
-| Cushion: Safe. | Bridge buffer: Auto. |
-| Manual cushion set to 6.0 ms. | Bridge buffer fixed at 6.0 ms. |
-| A Safe cushion grows after each dropout. | An Auto bridge buffer grows after each dropout. |
-| Follower · plays the finished mix on its own clock. | Extra output: plays the master on its own clock. |
-| Same graph clock as the clock device · no ring or cushion. | In the PipeWire graph: no bridge buffer needed. |
-| Published · RigWerk Out · PipeWire source | RigWerk Out is on.  Other apps can record it. |
-| PipeWire node · no ring | One clock: no bridge buffer needed. |
-| The chain overloads the graph quantum | The paths need 82 % of the 64-sample buffer |
-| 1 underrun | 1 dropout |
-| REAL-style · 144 smp · 3.0 ms | Shared, smallest buffer · 144 samples · 3.0 ms |
-| CURRENT PATCH / Save as new patch | Session / Save as new session |
-| Plugins · 2 / BYP | Effects 2 / Bypass all |
-| mix 100% · 240 smp | Wet 100 % · 5.0 ms |
-| Click on 3/4 | Metronome on 3/4 |
-| Record the click | Record the metronome and test clicks |
-
-### 2.4 Code renames
-
-The code follows the glossary.  Each rename is its own mechanical PR.
-
-Saved files do not change.  A renamed field keeps its stored key with
-`#[serde(rename = "…")]`, and so does a renamed enum variant that is stored
-by name (`WasapiOutputMode::RealStyle`).  String values that are stored
-stay as they are: `MeasuredLatency.output_mode` keeps `"real-style"` and
-`"low-latency"`.  `StoredCounts` (`app/settings/preferences.rs`) mirrors the
-stored keys and keeps them.  Old and new builds read each other's
-preferences, and `PREFERENCES_SCHEMA` stays.
-
-| Today | After | Notes |
-|---|---|---|
-| `cushion`, `CushionMode::{Safe, LowLatency, Manual}` | `bridge_buffer`, `BufferMode::{Auto, Minimum, Fixed}` | 42 files |
-| `follower`, `FollowerPref`, `audio::follower` | `extra_output`, `ExtraOutputPref`, `audio::extra_output` | 73 files |
-| `clock_device` | `clock_output` | 27 files |
-| `insert`, `MAX_INSERTS` (the chain item) | `effect`, `MAX_EFFECTS` | about 75 files; leave `Vec::insert` and map inserts |
-| `Preset`, `presets.rs` (the saved setup), "patch" | `Session`, `sessions.rs` | see the collision below |
-| tuner `PRESETS` (tunings) | `TUNINGS` | 10 files |
-| `underrun(s)` (counted for people) | `dropout(s)` | 20 files |
-| `publish`, `virtual_out` (virtual output on/off) | `virtual_output` | not `publish_engine`, `publish_dsp` or "published views" |
-| `app::cards`, `Card` | `app::layouts`, `PathLayout` | about 11 files; not `Layout`, which clashes with `egui::Layout` |
-
-Kept on purpose:
-- `MapPreset` stays: a map preset is not a session.
-- `Ring` (`ring.rs`) stays: it is the data structure, not the concept.
-- `quantum` stays inside `audio/linux`.
-
-Collision: AGENTS.md and the engine already use *session* for one run of
-the bridge (`Shared` per `AudioEngine::start`, `issue_state.new_session`).
-That internal sense becomes *run* (`new_run`) in the same PR as the
-`Session` rename, and AGENTS.md says so.
 
 ## 3. Screens
 
@@ -210,8 +139,7 @@ Three screens and two overlays.  No sidebar.
 
 Left to right:
 
-- **Logo** and *RigWerk*.  A click opens *About* (today's text, including
-  *preview build*).
+- **Logo** and *RigWerk*.  A click opens *About*.
 - **Session menu**: the session name, then *edited* when the setup differs
   from the saved session of that name.  Actions, in `app/sessions.rs`, which
   matches sessions by name:
@@ -222,26 +150,26 @@ Left to right:
   - *Save* (Ctrl+S): update the saved session with the current name, or add
     it if there is none;
   - *Save as new session* (Ctrl+Shift+S): an inline name field, then add;
-  - *Rename* *(new)*: an inline field; renames the saved entry and the
+  - *Rename*: an inline field; renames the saved entry and the
     current name;
-  - *Start new session*: today's *Start from blank*.  It names the current
+  - *Start new session*: it names the current
     setup *Untitled session* and changes nothing else;
   - per session *Delete*, with a two-click confirm.
-  - *edited* *(new)* compares the fields a session stores (devices, rates,
+  - *edited* compares the fields a session stores (devices, rates,
     buffers, paths, effects, outputs, metronome); `RigWerkApp::session_edited`.
-  - A session does not store the file input *(new)*: loading one starts on
+  - A session does not store the file input: loading one starts on
     *Device*, and switching to *File* does not make it *edited*.
   - The session name also names takes (`app/record.rs`).
 - **Bridge state**: a dot and *Stopped*, *Starting…*, *Running*, *Demo*
-  (demo devices, today's *Preview active*), *Stopping…* or *Error*, then
+  (demo devices), *Stopping…* or *Error*, then
   *Start* or *Stop*.  The accent is used only while running.
 - **Latency**: `≈ 7.6 ms`, the estimate defined in §3.5.  Hover lists each
   path on the clock output, and the measured latency when there is one.
 - **Rec**: start and stop a take, with the elapsed time and lost samples.
   The arrow opens: what is recorded (the clock output, or on Windows the
-  virtual output when there is one; automatic, as today:
+  virtual output when there is one:
   `app::record::record_source`), *Record the metronome and test clicks*,
-  *Also record the dry input* *(new)*, and the last take's path,
+  *Also record the dry input*, and the last take's path,
   selectable to copy.
   - *Also record the dry input* is a preference (`#[serde(default)]`).  It
     writes the input channels that reach the paths to `<take name>
@@ -252,7 +180,7 @@ Left to right:
     `Dry input: none (In 1 and In 2 are off)`, when no dry file is
     written.  The writer thread in `audio::record` opens both files.
   - The last-take line lists both files, each selectable to copy.
-  - *Reamp this take* *(new)*, once a take with a dry file has finished and
+  - *Reamp this take*, once a take with a dry file has finished and
     while that file is on disk: the input switches to *File*, loads that
     file and parks at `0:00`.  It is hidden while a take runs.  The app
     keeps the last dry take for the rest of its run, so a bridge restart
@@ -266,7 +194,7 @@ Left to right:
     A file at another rate lines up as the reader resampled it.  Rec
     while the file plays records from there.
 - **Metronome**: tempo, rhythm, and the beat number with the downbeat in the
-  accent while it runs (today's BEAT).  A click starts or stops it; the arrow
+  accent while it runs.  A click starts or stops it; the arrow
   opens tempo (40–240 BPM), rhythm and level.
 - **Mixer / Board**: the console body (§3.3), on every screen.  Clicking
   either opens the console with that body, so Tuner and Setup are left
@@ -277,21 +205,24 @@ Left to right:
 - **Mute**: mutes the master (Ctrl+Shift+M).  While muted it is filled with
   the accent and reads *Muted*.
 
+The bar carries the three a performer watches — bridge state, latency and
+recording — and the transport controls beside them.  Every other reading is
+the status bar's (§3.2).
+
 ### 3.2 Status bar (30 pt)
 
 Mono, left to right:
 
 - drivers and rates, input then clock output: `ASIO → WASAPI · 48 → 44.1
   kHz`, or `PipeWire · 48 kHz` when they are the same.  On the file input
-  *(new)*: `File → PipeWire · 48 kHz`, the clock output after the arrow;
+ : `File → PipeWire · 48 kHz`, the clock output after the arrow;
 - buffer sizes: `64 / 128 smp`, or one value when equal;
 - `Estimated 7.6 ms`, `Measured 8.9 ms` (*not measured*, or *stale* with
   the reason on hover);
 - drift;
 - dropouts: the total, each output on hover;
 - total DSP load;
-- for five seconds after it arrives, the newest log line (today's *RECENT
-  ACTIVITY*);
+- for five seconds after it arrives, the newest log line;
 - on the right, the issue count (*2 warnings*, *1 error*) and *Log ▴*.
 
 The issue count opens the issues drawer (§6.4).  *Log* opens the
@@ -331,18 +262,18 @@ on paths, then the pan), so the faders line up across the screen.
 
 **Input strip**
 
-- *Device* / *File* *(new)*, a segmented choice.  The input device stays
+- *Device* / *File*, a segmented choice.  The input device stays
   open as the clock either way; only what the paths hear changes, never a
   mix of both.
 - Device name, driver and channel count.  A click opens Setup › Input.
 - *In 1* / *In 2* toggles.
 - Scope.  A click opens the scope sheet: input and output overlaid, the
-  peaks, and the sample count (today's Live scope).
+  peaks, and the sample count.
 - *Driver panel* when the input is ASIO.  Disabled until the bridge runs on
   that driver, with that reason on hover.
 - Input gain fader, stereo meter.
 
-On *File* *(new)* the header reads *File* in the accent, and the strip
+On *File* the header reads *File* in the accent, and the strip
 holds:
 
 - the file name with a `▾`: *Open file…* (a native dialog, parented like
@@ -386,7 +317,7 @@ fills a lock-free ring; the callback only pops.
   when after, *Cab*, *Comp* when it sits after the cab, *Gate* when after,
   *Post EQ*.
 - The chain's latency and the path's DSP load.  The DSP alarm is raised on
-  the total (as today, `app::issues`); the strip of the path with the
+  the total (`app::issues`); the strip of the path with the
   largest share carries its marker.
 - Level fader, M, S, then the pan and its value (`C`, `L40`;
   double-click centres it).  A muted path dims its fader and lights M.
@@ -406,8 +337,8 @@ fills a lock-free ring; the callback only pops.
   clears it.  On any other map it opens the output sheet, so a custom map
   is never lost to one click.
 - *Metronome* toggle.  It changes only the output's click channels: on
-  restores the channels last used *(new: a `last_click_mask`,
-  `#[serde(default)]`)*, or channels 3 and 4 on a device with four or more,
+  restores the channels last used (a `last_click_mask`,
+  `#[serde(default)]`), or channels 3 and 4 on a device with four or more,
   or 1 and 2.  Native PipeWire extra outputs take at most two click
   channels (`app/output_devices.rs`).
 - Buffer: on the clock output, the output mode and its real buffer time; on
@@ -533,7 +464,7 @@ is not saved.
 
 **Cards**
 
-- *Input*: *Device* / *File* *(new)*, the device name (a click opens Setup ›
+- *Input*: *Device* / *File*, the device name (a click opens Setup ›
   Input), driver and channel count, *In 1* / *In 2*, the scope (a click
   opens the scope sheet), *Driver panel* for ASIO, and input gain over a
   stereo meter.  On *File* it is the input strip's *File* mode: the accent
@@ -577,15 +508,13 @@ is not saved.
 ### 3.4 Tuner
 
 A full screen (board 4), opened with *Tuner* or Ctrl+T and left with Esc,
-*Tuner* or Ctrl+T.  The title bar and the status bar stay.  Everything that
-keys on `Page::Tuner` today (`app/tuner.rs`, `app/bridge.rs`: analysis and
-auto-mute) keys on `Screen::Tuner`.
+*Tuner* or Ctrl+T.  The title bar and the status bar stay.  Analysis and auto-mute follow the
+tuner screen (`app/tuner.rs`, `app/bridge.rs`).
 
 - It always listens to the input device, also while the paths hear the
-  file input *(new)*.  Auto-mute mutes the file playback with the rest.
+  file input.  Auto-mute mutes the file playback with the rest.
 - While auto-mute holds the outputs, a strip under the title bar says
-  *Outputs and the metronome are muted while you tune* (today's *Output
-  muted by tuner*).
+  *Outputs and the metronome are muted while you tune*.
 - The note, very large, its octave, the target and the heard frequency.
 - The ±50 cent needle with the in-tune band and its centre, or the strobe:
   three discs seen from the front, sliding sideways (flat to the left,
@@ -599,7 +528,7 @@ auto-mute) keys on `Screen::Tuner`.
 - With a tuning: one cell per string with its note, target Hz, cents, a
   mark and the state, and *4 / 6 in tune*.  The string the face is
   following is underlined in its pitch colour.  A pinned string has an
-  accent border.  The harmonic marker of today's rows is a small
+  accent border.  The harmonic marker is a small
   *H* on the cell.  Chromatic shows *Pick a tuning to see each string*.
 - Level and confidence: a thin bar under the scale.  The readout is a
   fixed column, right aligned, wide enough for a signed `xxx.x` level.
@@ -623,8 +552,7 @@ Left: devices.
   *In use*, *Demo device*.  After 5 rows the list scrolls in a fixed
   viewport (so the page scroll cannot crush it); the *In use* row stays
   pinned above the scroll.  Picking an ASIO row sets
-  `use_asio_input` and `asio_id`; any other sets `input_id` (today's two
-  remembered inputs keep working).  Then *Rate* and *Buffer size*, the
+  `use_asio_input` and `asio_id`; any other sets `input_id`.  Then *Rate* and *Buffer size*, the
   driver line (what the driver really runs, why it differs, hover for
   detail), and *Driver panel* for ASIO.
 - **Clock output**: the same list (Search, denser rows, nested scroll,
@@ -649,14 +577,13 @@ Right: time and preferences.
   *Minimum* / *Fixed*, the size when fixed, the live fill), and dropouts.
   With one shared clock: *One clock: no bridge buffer needed*.
 - **Start**: *Start the bridge when RigWerk opens*.
-- **Appearance** *(new)*: *Theme* (System, Dark, Light) and *Size*
+- **Appearance**: *Theme* (System, Dark, Light) and *Size*
   (80–150 %, default 100 %).
 - **Effects**: *Double-click an effect opens* (*Editor* / *Controls*), the
   plugin folders that are scanned, *Rescan plugins*.
-- **Recordings** *(new)*: the folder, as a text field (today it is only a
-  preference).
-- **Help**: the setup guide for this platform (today's Guide page, as
-  collapsible sections) and *About*.
+- **Recordings**: the folder, as a text field.
+- **Help**: the setup guide for this platform, as collapsible sections,
+  and *About*.
 
 ## 4. Components
 
@@ -695,7 +622,7 @@ Right: time and preferences.
   *Post EQ*; *Turn on* or *Turn off*, then *Remove*, on *Double* and *Pitch*.
 - Drag a row to reorder inside its chain; the list scrolls at its edges.
   Alt+↑/↓ moves the focused row.  Moving an effect closes its open editor,
-  as `move_plugin` does today; the hover on the drag handle says so.
+  as moving an effect does; the hover on the drag handle says so.
 - The effects header: *Effects n*, the group's latency, and *Bypass all*
   (lit with the accent while on).
 - *+ Add effect* (dashed) is the last row.  It opens the browser for that
@@ -710,6 +637,7 @@ Right: time and preferences.
 ### 4.3 Sheet
 
 A bottom sheet over the console, for one thing at a time (boards 2, 7).
+It appears at once; nothing tweens.
 
 - Height 40 % of the console, at least 300 pt, resizable by its top edge.
   The height is a preference (`sheet_height`, `#[serde(default)]`, clamped
@@ -727,7 +655,8 @@ A bottom sheet over the console, for one thing at a time (boards 2, 7).
 ### 4.4 Drawer
 
 A right-side drawer, 460 pt, with a 38 % scrim over the rest (board 3):
-the effect browser and the issues.  Esc or a click on the scrim closes it.
+the effect browser and the issues.  It appears at once.  Esc or a click on
+the scrim closes it.
 
 ### 4.5 Controls
 
@@ -749,11 +678,12 @@ the effect browser and the issues.  Esc or a click on the scrim closes it.
   independent switches.
 - Dropdowns show the value and a chevron; from 8 items they have a filter.
 - Hover text on every control whose label does not say everything.  This
-  is where today's explanations go, shortened.
+  is where the explanations go, shortened.
 - Every control has an AccessKit label matching its visible text, or
-  saying what an icon does (*Mute master*).  The UI tests find controls by
-  these labels, and screen readers read them: eframe's `accesskit`
-  feature is on (AT-SPI on Linux, UI Automation on Windows).
+  saying what an icon does (*Mute master*).  The label carries the action;
+  the hover text explains, and is a bonus for the mouse.  The UI tests find
+  controls by these labels, and screen readers read them: eframe's
+  `accesskit` feature is on (AT-SPI on Linux, UI Automation on Windows).
 
 ## 5. Scaling
 
@@ -853,11 +783,11 @@ table.
 (low shelf, three bells, high shelf) and the band table (type, frequency,
 gain, Q, on).  Header: *On* / *Bypass*, *Flat*.  Drag a handle for
 frequency and gain, scroll for Q, double-click to reset a band.  Gain ±12
-dB in 0.1 dB steps, Q 0.3–6.  The hover texts of today's EQ card (what the
-pre and post EQ are for, shelf vs bell Q) stay.
+dB in 0.1 dB steps, Q 0.3–6.  The hover texts say what the pre and post EQ
+are for and what shelf and bell Q mean.
 
 **Gate**: threshold, range, hysteresis, attack, release and hold, each with
-its value and today's hover text; a reduction meter (audio addition, §0);
+its value and a hover text; a reduction meter;
 a *Position* picker (before the effects / after the cab, named as below),
 with the chosen slot's hint under it; *Listens to*: *Gated signal* / *Dry
 input*; *Reset* (keeps on/off).
@@ -910,8 +840,7 @@ engine or mode change dips like switching on.  Not
 on a return: a path that becomes one closes the sheet.
 
 **Effect**: header *On* / *Bypass*, *Wet* (its default on hover), latency,
-state (*Not loaded*, *Active*, *Bypassed*, *Didn't load*: today's
-controls-window marks), *Editor* (an unopened effect loads before its editor
+state (*Not loaded*, *Active*, *Bypassed*, *Didn't load*), *Editor* (an unopened effect loads before its editor
 opens; one whose format has no editor here shows *Controls* and loads for
 them), *Reset to defaults*, *Remove*.  Body: the controls with *Find a
 control…*, or *This effect draws its own controls*, *reports no controls*,
@@ -921,7 +850,7 @@ listed here.
 **Path**: name, colour, source (*Input* / *Sends*; for the input the 2 × 2
 grid and *Stereo* / *Mono*), the sends (*Send to* each return, or on a
 return *Send from* each path, *Off* at the bottom), *Path
-outputs* L and R *(the chips that were OUT 1 / OUT 2 on Live)*, level,
+outputs* L and R, level,
 *Pan* (`C`, `L40`; double-click centres it), mute, solo (not on a
 return), *Match*: a drag value in dB (±24, 0.1 dB steps, double-click 0),
 then *Clear* and the *Match paths…* link.  The link is hidden with only
@@ -948,11 +877,11 @@ Board 7.
   says where the value came from: *Learned at −17.0 LUFS*, *Set by hand*
   or *No trim*.  *Reset* clears the readings only.
 - The channel map grid.  Under it, the map presets this output offers,
-  applied to the path chosen beside them (today's `MapPreset::for_channels`:
+  applied to the path chosen beside them (`MapPreset::for_channels`:
   mono devices get *Mono to all* and *Clear*; 2–3 channels add *Out 1/2*
   and *Swap L/R*; 4 or more add *Out 3/4* and *Out 1/2 + 3/4*), and
   *Metronome on 3/4*, which maps every path to 1/2, the metronome to 3/4
-  and *Channels nothing plays* to *Silent*, as today.
+  and *Channels nothing plays* to *Silent*.
 - *Channels nothing plays*: *Mono copy* / *Silent*.  A mono device plays
   (L + R) / 2 of whatever is mapped.
 - **Paths here**: per path, level here, polarity, trim, and when it arrives
@@ -984,40 +913,38 @@ empty chain.
 - Search field, focused on open.  Category chips: *All*, *Favourites*,
   *Recent*, then the categories the scan reports.  A format filter (*VST3*,
   *CLAP*).
-- Rows: name (the match in semibold), maker · format · channels *(new data,
-  §0)*, the paths that already use it (*in Room, Drive*), a star for
+- Rows: name (the match in semibold), maker · format · channels, the paths that already use it (*in Room, Drive*), a star for
   favourites, and the scan error when there is one.
 - ↑/↓ chooses, Enter adds, Shift+Enter adds and opens its editor.  The
   drawer stays open, the position moved after the new effect, so several
   can be added in a row.
 - A notice line above the footer shows what happened: added, could not add
-  and why, a bad path, a bundle with more classes (today's
-  `plugin_browser.notice`).
-- Footer: *Add from path* (today's text field), *Rescan*.
-- *(new)* `effect_favourites` and `effect_recent` preferences
+  and why, a bad path, a bundle with more classes.
+- Footer: *Add from path*, *Rescan*.
+- `effect_favourites` and `effect_recent` preferences
   (`#[serde(default)]`; `sanitize_preferences` drops duplicates and keeps
   the last 10 recent).
 
 ### 6.4 Issues drawer
 
-Today's Live issues, one row each: severity, title, one line of detail, the
+One row per issue: severity, title, one line of detail, the
 action (*Use Auto buffer*, *Set buffer size to 256*, *Turn Low latency
 off*, *Check driver*, …), *Show*, and *Dismiss* for the warnings that allow
-it (not the limiter warning, as today).  Filter: *All*, *Warnings*,
+it (not the limiter warning).  Filter: *All*, *Warnings*,
 *Errors*.  *Show dismissed* at the bottom.
 
 - *Show* closes the drawer and selects the issue's anchor, which also
   carries the marker: `Anchor::{Input, Path(slot), Master,
-  Output(id), Setup(section)}` replaces today's Live card.  The
+  Output(id), Setup(section)}` places the marker on that control.  The
   navigation actions map to anchors: `OpenRouting` → `Output(id)`,
   `OpenDevices` → `Setup(Devices)`, `OpenDiagnostics` → the diagnostics
   sheet, `ShowFollower` and `ShowOutput` → `Output(id)`.
-- A new issue makes the count pulse once.  A new error also shows the
-  error banner under the title bar, which stays until the error clears or
-  is dismissed.  Today's *Audio device disconnected* modal becomes this
-  banner, with *Rescan* and *Open Setup*; a banner for a stopped real-time
-  callback offers *Open diagnostics* instead, because rescanning devices
-  cannot fix a plugin that panicked.
+- A new issue makes the count pulse once.  A new error also raises the
+  banner under the title bar, which stays until the error clears or is
+  dismissed.  A disconnected device shows this banner, with *Rescan* and
+  *Open Setup*; a banner for a stopped real-time callback offers *Open
+  diagnostics* instead, because rescanning devices cannot fix a plugin that
+  panicked.
 - An overload that outgrows a native PipeWire low-latency graph offers
   *Restart at N frames*.  It opens a small *DSP buffer* window that
   explains the current and new block and asks before the bridge stops;
@@ -1041,7 +968,7 @@ From *Log*.  Tabs:
 
 ### 6.6 Measure latency
 
-A small window, as today: *Cable* / *Microphone*; the clock output's mix is
+A small window: *Cable* / *Microphone*; the clock output's mix is
 muted while it measures, the test click ignores that output's mute and
 level, extra outputs keep playing; progress; then the result with
 resolution and conditions, and *Measure again*.
@@ -1100,9 +1027,8 @@ values; widgets read the active one, never a literal colour.
 | `meter_hot` | = `warn` | = `warn` | meter −6 to −1 dBFS, limiter reduction |
 | `path[0..4]` | `#7fb2d6 #c49bd8 #9cc48a #e39aa6` | `#3f7fae #8d5bb0 #5f8f4a #b5566a` | path identity |
 
-- Path colours are *Blue*, *Violet*, *Green*, *Rose*.  The old UI used Teal,
-  Violet, Amber and Pink.  The saved index stays.  Amber stops being a path
-  colour because amber means warning.
+- Path colours are *Blue*, *Violet*, *Green*, *Rose*.  Amber is not one: it
+  means warning.
 - `theme/tests.rs` checks, in both themes:
   - text tokens (`text`, `text2`, `text3`, `accent_text`, `warn`,
     `error_text`, `ok_text`) against `bg`, `bar`, `strip`, `sheet` and `slot`
@@ -1127,8 +1053,6 @@ values; widgets read the active one, never a literal colour.
   and never restarts the bridge.
 - `zoom_with_keyboard` is turned off; Ctrl++, Ctrl+− and Ctrl+0 change
   `ui_size` instead.
-- `FONT_SCALE` (1.2, text only) goes.  The type scale below is already
-  sized for reading, so the old pages are not smaller after step 2.
 - Plugin editors keep their own look.
 
 ### 7.3 Type
@@ -1138,7 +1062,7 @@ values; widgets read the active one, never a literal colour.
   them off Apache 2.0), so the licence is the same either way.  Plex is
   chosen because Roboto reads as Android's default.
 - Licence: the fonts are data shipped beside the program.  egui's
-  `default_fonts`, which RigWerk embeds today, are already under
+  `default_fonts`, which RigWerk embeds, are already under
   `(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0`.  `assets/fonts/`
   holds the TTFs, `OFL.txt` and a note on source and version; the README's
   licence section names them.
@@ -1155,6 +1079,9 @@ values; widgets read the active one, never a literal colour.
   Setup headings; 22 tuner strings; 44 tuner cents; 104 tuner note.  The note
   is the largest text, and 104 pt is what fits its 150 pt readout; the type
   scale's roles are all at 100 % (the interface size zooms them).
+- Some readouts pass a raw size through `ts()` — `widgets::mono`, the tuner
+  gauge and the calibration window — which applies a 1.2 reading scale
+  (`docs/open-items.md`).
 
 ### 7.4 Shape and space
 
@@ -1185,237 +1112,18 @@ plus Esc for its overlays:
 
 Nothing removes on a key: there is no undo.
 
-## 9. Feature inventory
+## 9. Code layout
 
-The inventory below is history: it records the old UI and where each
-control, reading and state went.  Every row was checked in the running app.
-
-### Shell and frame
-
-| Today | After |
-|---|---|
-| Sidebar pages; path entries with stage count and latency | Console strips; latency on each strip |
-| Header: Start/Stop, state pill (incl. *Preview active*), auto-start | Title bar state (*Demo*), Start/Stop; auto-start in Setup › Start |
-| *AUDIO PATH* box (both drivers) | Status bar drivers |
-| Version, *about*, About dialog | Logo → About; Setup › Help |
-| *Finding audio devices…* startup overlay | Same |
-| *Audio device disconnected* modal | Error banner (§6.4) |
-| Ctrl+Shift+M | Same (§8) |
-
-### Live Bridge
-
-| Today | After |
-|---|---|
-| Input picker, low-latency and SYS groups, ASIO vs other input | Setup › Input |
-| IN 1 / IN 2 chips | Input strip |
-| Input rate, buffer, driver line | Setup › Input |
-| ASIO *Panel* chip, disabled until running | *Driver panel*: input strip, output sheet, Setup |
-| Gain, input meters | Input strip |
-| Output picker | Setup › Clock output |
-| OUT 1 / OUT 2 chips (the selected path's L/R enable) | Path sheet *Path outputs*; source button shows *L only* / *R only* |
-| Output mode: Linux Low latency; WASAPI Shared / REAL-style / Exclusive; ASIO direct | Setup › Clock output › *Output mode*; clock strip shows it |
-| ASIO4ALL warning | Setup › Clock output |
-| Output rate (*Match input*), buffer, driver line, click to check | Setup › Clock output |
-| Output level, meters, *mute* chip | Master strip (level, M) and title bar *Mute*; meters on master and outputs |
-| *ALSO PLAYING ON*, *+ add* | Output strips, add column |
-| Bridge strip: ring fill, drift, *drift auto*, cushion mode and size, underruns, *no ring* line | Setup › Clock; status bar drift and dropouts |
-| Record row: Record/Stop, time, overruns, *Record the click*, take name | Title bar *Rec* and its menu |
-| Publish row | Virtual output strip and sheet |
-| Chain strip, BYP, *Open mixer* | The console itself; *Bypass all* |
-| Scope (in/out, peaks, samples, idle) | Input strip scope and scope sheet |
-| Health tiles: PATH, DRIFT, BUFFER, UNDERRUNS, HEARD, MODE | Status bar; Setup › Latency and Clock |
-| Measured loopback, *Measure…*, stale reason, measure window | Status bar, Setup › Latency, §6.6 |
-| Issues strip: severity, filter, action, *Show on card*, Dismiss, show dismissed, reopen on new issue | Status bar count, issues drawer, anchors, banner (§6.4) |
-| *RECENT ACTIVITY* line, *Open diagnostics* | Status bar log line, *Log* |
-| BEAT number, downbeat colour | Metronome button |
-
-### Mixer
-
-| Today | After |
-|---|---|
-| Path chips, *+ Path* (Empty, Duplicate muted) | Strips; add column (*Empty path*, *Effects return*, *Duplicate ▸*, *Duplicate as double ▸*, *Apply layout ▸*) |
-| Path menu: rename (unique names), colour, duplicate, remove | Name menu, path sheet; remove with confirm |
-| Input stage | Input strip |
-| Pre EQ / Post EQ inspector | EQ sheet |
-| Plugins: list, on/bypass, ↑ ↓, ×, mix %, latency, *+ add insert* | Chain rows, effect sheet |
-| Group BYP | *Bypass all* |
-| Open editor / Open parameters, double-click | Rows, effect sheet, Setup › Effects |
-| Gate inspector, PRE/POST, reset | Gate sheet; PRE/POST also moves the row |
-| Path stage: level, mute, solo, *not routed* | Path strip; *not routed* is an issue on it |
-| Output stage: master level, mute, meters | Master strip |
-| Metronome: start/stop, tempo, rhythm, level | Title bar metronome |
-| Output devices: clock, extra, virtual, add (platform rules), remove, level, mute, state, rate, driver buffer, cushion mode and size, *Click on 3/4*, click channels, *Handled by PipeWire* | Output strips, output sheet, add-output list (§6.2) |
-
-### Signal Routing
-
-| Today | After |
-|---|---|
-| *START FROM* cards, *Custom · edited from* | *Apply layout ▸* in the add-path and path menus, path sheet |
-| Signal path summary | The console |
-| Input → paths matrix | Source popover, path sheet |
-| Stereo / Mono sum | *Stereo* / *Mono* |
-| Automatic drift correction | Setup › Clock |
-| Path cards | Path strips |
-| Paths → outputs: device list, map presets, matrix, unused channels, mono rule | *Plays* dots, output sheet |
-| Per output: align, level here, polarity, trim, arrival, comb filter, alignment limit | Output sheet *Paths here*; warnings as issues |
-
-### Plugins
-
-| Today | After |
-|---|---|
-| Library, filter, count, rescan, scanning state | Effect browser |
-| *ADD TO PATH* chips, next-add position | Browser opened from a chain position |
-| *+ ADD*, *IN CHAIN*, the other paths using it | Browser rows (*in Room, Drive*) |
-| Notices (added, could not add, bad path, extra classes) | Browser notice line |
-| Controls window: ACTIVE / BYPASSED / PROBLEM, find, reset, bypass, editor | Effect sheet |
-| *Prefer plugin interface* (per session in memory) | Setup › Effects, a new preference `effect_double_click` (not the dropped `prefer_plugin_interface` key) |
-| *ADD FROM PATH* | Browser *Add from path* |
-
-### Devices, Sessions, Diagnostics, Guide, Tuner
-
-| Today | After |
-|---|---|
-| Devices: grouped lists, *IN USE*, preview, rescan, graph size, driver note | Setup › Input, Clock output |
-| Sessions: list (rate, buffer, latency), current, save, update, start from blank, delete with confirm | Session menu (§3.1) |
-| Diagnostics: status, engine, log, scan notes, DSP per path, chain latency, plugin block counters and reset, latency estimate and measurement, copy, export | Diagnostics sheet |
-| Guide | Setup › Help |
-| Tuner: tunings, A4, tolerance, input, listen, needle/strobe, auto-mute switch, muted state, n/m in tune, per-string target Hz, harmonic, centered, level, confidence, start prompt | Tuner screen (§3.4) |
-
-### Preferences that change role
-
-| Field | After |
-|---|---|
-| `page` | Maps old values: `live`, `mixer`, `routing`, `plugins`, `sessions`, `diagnostics` → `console`; `devices`, `guide` → `setup`; `tuner` → `tuner`.  An old build reading `console` falls back to Live. |
-| `eq_edit`, `output_tab_low_latency` | Read and ignored; kept so older builds keep them. |
-| `selected_session` | The session menu's highlighted entry. |
-| `use_asio_input`, `asio_id`, `input_id` | One list in Setup sets them (§3.5). |
-
-## 10. Code layout
-
-Dependencies still point `ui` → `app` → `audio`.
-
-```
-src/app/
-  screen.rs        Screen { Console, Tuner, Setup }, Sheet, Drawer, selection
-  issues.rs        Anchor replaces the Live card (§6.4)
-  layouts.rs       path layouts
-  sessions.rs      saved sessions, rename, edited, load confirm
-  budget.rs        heard_estimate (§3.5)
-src/ui/
-  shell.rs         title bar, status bar, banner, sheet and drawer hosts
-  frame.rs         eframe frame, modals, Ctrl+Shift+M (as today)
-  theme.rs         Palette (dark, light), type scale, style setup
-  fonts.rs         font loading
-  menus/           session, record, metronome
-  pages/console.rs (+ console/: input, path, master, output, chain, density,
-                   board)
-  pages/tuner.rs   (keeps gauge.rs, rows.rs)
-  pages/setup.rs   (+ setup/: devices, latency, clock, appearance, help)
-  sheets/          pitch, eq, gate, compressor, effect, path, output, scope,
-                   diagnostics
-  drawers/         browser, issues
-  widgets/         fader, meter, chain_row, segmented, position_picker, chip, dot, popover
-```
+`AGENTS.md` (Layout, Separation) owns the module map and the dependency
+direction.  Two facts it does not state:
 
 - Which screen, sheet and drawer are open lives in `app::screen`, as the
-  selected stage lives in `app::chain` today.  Pages draw; they do not own
-  that state.
+  selected stage lives in `app::chain`.  Pages draw; they do not own that
+  state.
 - `density.rs` is pure and tested (§5.2).
-- AGENTS.md's Layout and UI sections change in the PR that changes the
-  layout they describe: "one module per screen under `ui/pages`, one per
-  sheet under `ui/sheets`, one per drawer under `ui/drawers`".
 
-## 11. Screenshots and tests
+## 10. Screenshots and tests
 
-The test moves below are history; the screenshot flags are live.
-
-- `RIGWERK_PAGE` takes `console`, `board`, `tuner`, `setup`; `board` opens
-  the console on the board (§3.3).  `RIGWERK_SHEET`
-  (`double`, `pitch`, `comp`, `eq`, `gate`, `nam`, `cab`, `effect`, `path`,
-  `output`, `match-paths`, `scope`, `diagnostics`) and `RIGWERK_DRAWER`
-  (`browser`, `issues`) replace `RIGWERK_MIXER_STAGE`.
-  `RIGWERK_THEME` (`dark`, `light`) overrides the preference.
-  `RIGWERK_SCREENSHOT_SIZE=<w>x<h>` *(new)* replaces the fixed 1440 × 1080
-  (`app/screenshot.rs`).
-- README set: console (2 paths), console with 4 paths, console light, NAM
-  sheet, cab sheet, EQ sheet, double sheet, pitch sheet, output sheet,
-  match paths, browser, tuner, setup, at 1440 x 900; one console at 1040 x 700.  The set and how to take
-  it again are in `docs/screenshots/README.md`.
-- No test is deleted or weakened (AGENTS.md).  The UI tests live in a
-  `tests.rs` beside each page and module.  Each moved with its code, or to
-  `app` where the logic it checks moved:
-
-| Old module | Count | Moved to |
-|---|---|---|
-| `pages/devices` | 2 | `pages/setup/devices` |
-| `pages/diagnostics` | 8 | `sheets/diagnostics` |
-| `pages/live/bridge_card` | 3 | `pages/setup/clock` |
-| `pages/live/chain_strip` | 3 | `pages/console/chain` (the summaries) |
-| `pages/live/issues` | 5 | `drawers/issues` |
-| `pages/mixer/chain` | 5 | `pages/console/chain` |
-| `pages/mixer/eq_card` | 3 | `sheets/eq` |
-| `pages/mixer/output_devices` | 8 | `sheets/output`, `pages/console/output` |
-| `pages/mixer/path_stage` | 2 | `pages/console/path` |
-| `pages/plugins` | 2 | `drawers/browser`, `sheets/effect` |
-| `pages/routing`, `routing/outputs`, `routing/paths`, `routing/sum` | 7 + 20 + 4 + 2 | `sheets/output`, `sheets/path`; map and alignment logic to `app` |
-| `pages/sessions` | 2 | `menus/session` |
-| `pages/tuner` | 3 | stays |
-| `scope`, `theme`, `widgets`, `widgets/path` | 3 + 1 + 6 + 1 | stay (theme gains the contrast checks) |
-
-- New tests: density steps, chain scroll keeping the selection visible,
-  theme contrast, the old `page` values loading, `session_edited`,
-  `heard_estimate`, the *Plays* dot rules, the metronome toggle.
-- **Glossary test** (`src/tests.rs`): reads the string
-  literals in `src/ui`, `src/app` and `src/audio` and fails on a banned
-  word from §2.1: whole words, case-insensitive (so *patch* does not match
-  *dispatch*), with an allowlist of files that may use platform terms in
-  internal strings (`audio/linux`, `audio/win`).  It landed in step 1 with
-  a second allowlist of files not yet migrated, which the later steps
-  emptied.
-
-## 12. Order of work
-
-The numbered steps below are history; the spec itself is kept.
-
-Each step is one or more PRs, and each leaves every feature reachable.
-
-1. Audio additions (§0), starting with the `OutputMode` enum.  Then the
-   code renames (§2.4), one PR per term, and the glossary test with its
-   allowlists.
-2. Fonts, palettes, `theme` and `ui_size`.  The old pages use the tokens,
-   so the look changes before the layout.
-3. Setup screen.  It replaces Devices and Guide, and takes the rate,
-   buffer, output mode, bridge buffer, drift correction, auto-start and
-   measure controls.  Live keeps showing its readings until step 6.
-4. Shell: title bar, status bar, session menu, issues drawer, diagnostics
-   sheet.  The sidebar goes; a *Classic ▸* menu in the title bar reaches
-   every old page not yet replaced (Live, Mixer, Routing, Plugins, Tuner).
-5. Effect browser.  It replaces the Plugins page; the Mixer's *+ add
-   insert* opens it.
-6. Console: strips, chain rows, the stage, path and output sheets.  Live,
-   Mixer and Routing go.  The saved theme starts to apply: until here
-   `app::appearance::drawn_theme` keeps the window dark (only
-   `RIGWERK_THEME` shows light), because the old pages paint with dark
-   constants.
-7. Tuner screen.  The old Tuner page and *Classic ▸* go.
-8. Screenshots, README, and the empty allowlist.
-
-AGENTS.md, README and `docs/screenshots` change in the PR that changes
-what they describe, not at the end.
-
-## 13. Decisions taken
-
-The decisions below were confirmed by the rewrite; the list is kept as the
-record.
-
-1. Code renames as in §2.4, stored keys unchanged, and the engine's
-   internal *session* becoming *run*.
-2. *Bridge buffer* with *Auto*, *Minimum*, *Fixed*; *Low latency* only as
-   the Linux output mode and *Shared, smallest buffer* on Windows.
-3. *Effect* in the chain, *plugin* for the format and the editor window.
-4. IBM Plex over Roboto.
-5. The window minimum stays 1040 × 700 points; below the widths in §5.2
-   the paths group scrolls.
-
-Decided: eframe's `accesskit` feature is on, so screen readers get the
-labels from the start.
+The screenshot flags and the README set are in `AGENTS.md` (UI) and
+`docs/screenshots/README.md`.  A UI test lives in a `tests.rs` beside the
+code it tests and finds controls by their AccessKit labels (§4.5).
