@@ -329,10 +329,6 @@ entries below still hold.
 
 ## UI
 
-- **Keyboard focus.**  It shares the accent with selection (egui's
-  `selection` stroke and `active` face), so a focused row that is not
-  selected looks selected.  The intent is a ring of its own, with selection
-  keeping the fill and stroke.
 - **Narrow modes.**  Only the console states how it degrades at the
   1040 × 700 minimum (§5.2).  The tuner, Setup, the sheets and the board
   have no rule yet.

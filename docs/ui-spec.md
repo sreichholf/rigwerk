@@ -680,6 +680,12 @@ the scrim closes it.
   with no border, such as a name or a menu row, fills `slot` on hover.
   A dashed add target turns its dashes `accent`. A path-coloured
   control (a Plays dot, a colour swatch) hovers in that path colour.
+- Keyboard focus is its own mark: a 1.5 pt `accent` ring inside the
+  control's edge, on every painted control, the faders included.  It is
+  not selection; a selected row keeps its accent fill and stroke, and a
+  focused unselected row only gains the ring.  egui's own buttons and text
+  fields have no face for focus apart from `active`, so they show the
+  hover face while focused.
 - Segmented controls for exclusive choices; toggle chips for
   independent switches.
 - Dropdowns show the value and a chevron; from 8 items they have a filter.
