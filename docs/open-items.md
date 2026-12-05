@@ -326,9 +326,3 @@ entries below still hold.
   at an attack, by at most the drift, and a held note does not move.  Above 192 kHz the delay
   line caps the delay: 60 ms comes out around 32 ms at 384 kHz.  The
   rate menu stops at 96 kHz.  It never runs on a return.
-
-## UI
-
-- **Narrow modes.**  Only the console states how it degrades at the
-  1040 × 700 minimum (§5.2).  The tuner, Setup, the sheets and the board
-  have no rule yet.

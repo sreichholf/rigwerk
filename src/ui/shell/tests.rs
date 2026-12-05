@@ -282,7 +282,7 @@ fn sheet_frame(
 ) -> egui::FullOutput {
     let mut input = test_input(None);
     input.events = events;
-    run_frame(ctx, input, |ui| app.sheet_host(ui.ctx()))
+    run_frame(ctx, input, |ui| app.sheet_host(ui.ctx(), ui.max_rect()))
 }
 
 fn button(pos: Pos2, pressed: bool) -> Event {

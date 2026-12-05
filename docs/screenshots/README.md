@@ -4,9 +4,10 @@ The images for the [README](../../README.md) and the
 [manual](../manual.md), and how to take them again.
 Run the commands from the repository root.
 
-The set in this folder is current: it shows the console, its sheets and the
-browser, the tuner screen and Setup, with two NAM blocks and a cab IR on
-Room.  It was taken on Ubuntu 24.04 with the Zam plugins (`ZamCompX2`,
+The console and Setup images are current.  The tuner, sheet and drawer
+images still show the build before the minimum-window anchor change; the
+1040 rows show the current geometry.  The set uses two NAM blocks and a cab
+IR on Room.  It was taken on Ubuntu 24.04 with the Zam plugins (`ZamCompX2`,
 `ZamVerb` and `ZaMaximX2`, from the `zam-plugins` package).  The captures
 are the example models of
 [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore)
@@ -56,6 +57,14 @@ shot() {
 | `tuner.png` | `RIGWERK_PAGE=tuner shot tuner.png` | the tuner screen |
 | `setup.png` | `RIGWERK_PAGE=setup shot setup.png` | Setup |
 | `console-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_PAGE=console shot console-1040x700.png` | the console at the minimum window size; the chain scrolls inside the strip with the same fade the effects group uses, and the latency line stays above the fader |
+| `tuner-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_PAGE=tuner shot tuner-1040x700.png` | the tuner at the minimum size: the pinned bar in two rows and the body scrolling above it |
+| `board-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_PAGE=board shot board-1040x700.png` | the board at the minimum size: both path names survive; the headers drop the meter and value, DSP, *Bypass all* and *Source* |
+| `output-sheet-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_SHEET=output shot output-sheet-1040x700.png` | the output sheet above the status bar, its body scrolling with the fade and count |
+| `browser-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_DRAWER=browser shot browser-1040x700.png` | the browser between the title and status bars, the scrim over the body |
+| `issues-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_DRAWER=issues shot issues-1040x700.png` | two lines of issue detail, the drawer between the bars |
+
+The 1040 rows were captured on Windows, so their device names differ from
+the Ubuntu showcase above.
 
 The large Xvfb screen keeps the pointer, which starts in its centre, off
 the window, so no tooltip shows.  `LP_NUM_THREADS=1` keeps Mesa's software

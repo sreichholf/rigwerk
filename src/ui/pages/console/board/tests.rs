@@ -1,3 +1,4 @@
+use eframe::App as _;
 use egui::{pos2, Rect, Vec2};
 
 use super::geom::{layout, Band, Input, PathInput, Tier};
@@ -12,9 +13,27 @@ use crate::ui::widgets::{node_named, run_frame, RowMenu};
 use rigwerk_audio::{PluginPref, StagePlacement};
 
 fn board_frame(app: &mut RigWerkApp) -> eframe::egui::accesskit::TreeUpdate {
+    board_frame_at(app, 1500.0, 900.0)
+}
+
+fn board_frame_at(
+    app: &mut RigWerkApp,
+    width: f32,
+    height: f32,
+) -> eframe::egui::accesskit::TreeUpdate {
     app.chrome.board = true;
     let ctx = board_ctx();
-    run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+    let input = eframe::egui::RawInput {
+        screen_rect: Some(eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::vec2(width, height),
+        )),
+        ..Default::default()
+    };
+    // The real frame, margins and bars included, so the width is the one the
+    // user gets at 1040.
+    let mut frame = eframe::Frame::_new_kittest();
+    run_frame(&ctx, input, |ui| app.ui(ui, &mut frame))
         .platform_output
         .accesskit_update
         .expect("accesskit tree")
@@ -110,6 +129,55 @@ fn the_pan_stays_on_a_narrow_board() {
         .accesskit_update
         .expect("accesskit tree");
     assert_eq!(node_named(&tree, "Main pan").value(), Some("C"));
+}
+
+#[test]
+fn the_path_name_stays_on_a_narrow_board() {
+    let mut app = blank_app();
+    let _ = app.add_path().expect("a second path");
+    let tree = board_frame_at(&mut app, 1040.0, 700.0);
+    for name in ["Main", "Path 2"] {
+        let bounds = node_named(&tree, name).bounds().expect(name);
+        // The old cascade left 24 pt, which is a caret and no name.
+        assert!(bounds.width() > 40.0, "{name} is only a caret: {bounds:?}");
+        assert!(
+            bounds.x0 >= 0.0 && bounds.x1 <= 1040.0 && bounds.y0 >= 52.0 && bounds.y1 <= 670.0,
+            "{name} leaves the board body: {bounds:?}"
+        );
+    }
+    let level = node_named(&tree, "Main level").bounds().expect("level");
+    assert!(
+        level.width() >= f64::from(super::LEVEL_MIN_W),
+        "the fader fell below its floor: {level:?}"
+    );
+    let pan = node_named(&tree, "Main pan").bounds().expect("pan");
+    assert!(
+        pan.width() >= 60.0,
+        "the pan track disappeared instead of shortening: {pan:?}"
+    );
+    assert!(
+        !labels(&tree).iter().any(|label| label == "Source"),
+        "Source drops before the name does"
+    );
+}
+
+#[test]
+fn the_meter_goes_before_bypass_all_and_source() {
+    let mut app = three_effects();
+    let tree = board_frame_at(&mut app, 1440.0, 900.0);
+    let _ = node_named(&tree, "Bypass all");
+    assert!(labels(&tree).iter().any(|label| label == "Source"));
+    assert!(!labels(&tree).iter().any(|label| label == "Main meter"));
+}
+
+#[test]
+fn the_wide_board_keeps_the_header_items() {
+    let mut app = blank_app();
+    let _ = app.add_path().expect("a second path");
+    let tree = board_frame_at(&mut app, 1440.0, 900.0);
+    for name in ["Main", "Path 2", "Source", "Main meter", "Main level"] {
+        let _ = node_named(&tree, name);
+    }
 }
 
 #[test]

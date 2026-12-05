@@ -70,6 +70,31 @@ pub(crate) fn palette_focus(ui: &egui::Ui, response: &egui::Response, rect: Rect
     }
 }
 
+/// The bottom fade and count over a scroll area that has more below.
+pub(crate) fn scroll_fade(ui: &egui::Ui, viewport: Rect, below: usize, fill: Color32) {
+    const HEIGHT: f32 = 22.0;
+    let rect = Rect::from_min_max(
+        egui::pos2(viewport.left(), viewport.bottom() - HEIGHT),
+        viewport.max,
+    );
+    let clear = fill.gamma_multiply(0.0);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(rect.left_top(), clear);
+    mesh.colored_vertex(rect.right_top(), clear);
+    mesh.colored_vertex(rect.left_bottom(), fill);
+    mesh.colored_vertex(rect.right_bottom(), fill);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 3, 2);
+    ui.painter().add(egui::Shape::mesh(mesh));
+    ui.painter().text(
+        egui::pos2(rect.center().x, rect.bottom() - 6.0),
+        egui::Align2::CENTER_CENTER,
+        format!("{below} more · scroll"),
+        font(Face::Sans, TypeRole::GridHeader),
+        palette(ui.ctx()).text2,
+    );
+}
+
 pub(crate) fn micro_label(text: &str, color: Color32) -> RichText {
     RichText::new(text)
         .font(font(Face::Sans, TypeRole::Secondary))

@@ -540,7 +540,7 @@ impl RigWerkApp {
         lines.join("\n")
     }
 
-    pub(crate) fn sheet_host(&mut self, ctx: &egui::Context) {
+    pub(crate) fn sheet_host(&mut self, ctx: &egui::Context, screen: egui::Rect) {
         self.tidy_sheet();
         if self.chrome.sheet.is_none() {
             return;
@@ -553,9 +553,8 @@ impl RigWerkApp {
             .and_then(|slot| self.paths.get(slot).and_then(Option::as_ref))
             .map(|path| colours.path[path.colour as usize % colours.path.len()]);
         let top_stroke = crate::ui::sheets::sheet_top_stroke(path_colour, colours.line);
-        // `content_rect` is the console, under the title bar and above the
-        // status bar.  The sheet grows up into that area.
-        let screen = ctx.content_rect();
+        // The console area, under the title bar and above the status bar.
+        // The sheet grows up into that area.
         let available = screen.height().max(1.0);
         let mut height = self.sheet_draw_height(available);
         let top = screen.bottom() - height;
@@ -619,12 +618,11 @@ impl RigWerkApp {
             });
     }
 
-    pub(crate) fn drawer_host(&mut self, ctx: &egui::Context) {
+    pub(crate) fn drawer_host(&mut self, ctx: &egui::Context, screen: egui::Rect) {
         if self.chrome.drawer.is_none() {
             return;
         }
         let colours = palette(ctx);
-        let screen = ctx.content_rect();
         let width = DRAWER_W.min(screen.width() * 0.8);
         let drawer = egui::Rect::from_min_max(
             egui::pos2(screen.right() - width, screen.top()),
@@ -661,7 +659,9 @@ impl RigWerkApp {
                     .inner_margin(Margin::same(12))
                     .show(ui, |ui| {
                         ui.set_width((width - 24.0).max(0.0));
-                        ui.set_min_height(drawer.height());
+                        // The frame adds its 12 pt margin on both sides; the
+                        // outer drawer is exactly the body height.
+                        ui.set_min_height((drawer.height() - 24.0).max(0.0));
                         let drawer = self.chrome.drawer;
                         ui.horizontal(|ui| {
                             // The browser's own header names its path.
