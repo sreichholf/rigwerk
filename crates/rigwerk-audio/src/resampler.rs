@@ -7,7 +7,7 @@
 
 use std::f64::consts::PI;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 /// Phase resolution of the precomputed kernel.  The two nearest phases are
 /// blended, which keeps the interpolation error near -90 dB.
@@ -422,11 +422,11 @@ impl KernelHandoff {
     }
 
     /// Hands a planned table over, dropping whatever was left from before.
-    /// Call it off the audio thread.
+    /// Call it off the audio thread.  It blocks on the callback's brief
+    /// `try_adopt` (which never blocks itself), and recovers a poisoned
+    /// lock, so the table is never dropped.
     pub fn post(&self, kernel: Kernel) {
-        let Ok(mut slot) = self.slot.lock() else {
-            return;
-        };
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
         // This is the non-realtime side: the table the callback replaced is
         // freed here, not there.
         slot.retired = None;
@@ -474,10 +474,9 @@ impl KernelHandoff {
     /// Drops a pending and a retired table on this thread.  Called when a run
     /// resets; never from a callback.
     pub fn clear(&self) {
-        if let Ok(mut slot) = self.slot.lock() {
-            slot.pending = None;
-            slot.retired = None;
-        }
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        slot.pending = None;
+        slot.retired = None;
         self.ready.store(false, Ordering::Relaxed);
     }
 

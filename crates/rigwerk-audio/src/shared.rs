@@ -9,7 +9,7 @@
 use std::sync::atomic::{
     AtomicBool, AtomicU16, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering,
 };
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 /// No PipeWire path delay sampled yet.
@@ -1028,8 +1028,9 @@ impl Shared {
         let previous = self
             .extra_output_plan
             .lock()
-            .map(|plan| plan.slots.clone())
-            .unwrap_or_default();
+            .unwrap_or_else(PoisonError::into_inner)
+            .slots
+            .clone();
         for (index, slot) in settings.iter().take(count).enumerate() {
             let old = &previous[index];
             let new = &plan.slots[index];
@@ -1059,12 +1060,13 @@ impl Shared {
             self.extra_output_ring_active[index].store(false, Ordering::Relaxed);
         }
         self.extra_output_count.store(count, Ordering::Relaxed);
-        if let Ok(mut current) = self.extra_output_plan.lock() {
-            *current = ExtraOutputPlan {
-                slots: plan.slots.clone(),
-                count,
-            };
-        }
+        *self
+            .extra_output_plan
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = ExtraOutputPlan {
+            slots: plan.slots.clone(),
+            count,
+        };
     }
 
     /// The controls of output `device` (0 is the clock output, then the
@@ -1185,8 +1187,8 @@ impl Shared {
     pub fn extra_output_plan(&self) -> ExtraOutputPlan {
         self.extra_output_plan
             .lock()
-            .map(|plan| plan.clone())
-            .unwrap_or_default()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub fn set_status(&self, text: impl Into<String>) {

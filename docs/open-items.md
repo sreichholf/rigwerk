@@ -326,3 +326,20 @@ entries below still hold.
   at an attack, by at most the drift, and a held note does not move.  Above 192 kHz the delay
   line caps the delay: 60 ms comes out around 32 ms at 384 kHz.  The
   rate menu stops at 96 kHz.  It never runs on a return.
+
+## DSP findings
+
+From a review of the DSP path on 2026-12-05 (the chain in `audio/mixer`
+and `audio/path`, the built-in stages, the resampler and the ring).  The
+hard parts held up: click-free control changes, latency accounting, the
+lock-free model handoff and the drift loop.  The review's fixes — the
+gate key line fed while the gate runs, the gate reading unity once it is
+open, the settings setters recovering a poisoned lock, the
+ramp retarget doc, and the doc line that a return's Input placements act
+on its send sum — have landed; the history is in git.  One review
+correction: the settings-lock finding misread `Mutex::lock`, which
+blocks on a busy lock, so a knob move was never dropped under
+contention; only a poisoned lock dropped it.
+
+The resampler's transition-band limit is already the **Resampler** bullet
+above, so it is not repeated here.
