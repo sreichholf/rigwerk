@@ -944,12 +944,14 @@ it (not the limiter warning).  Filter: *All*, *Warnings*,
   navigation actions map to anchors: `OpenRouting` → `Output(id)`,
   `OpenDevices` → `Setup(Devices)`, `OpenDiagnostics` → the diagnostics
   sheet, `ShowFollower` and `ShowOutput` → `Output(id)`.
-- A new issue makes the count pulse once.  A new error also raises the
-  banner under the title bar, which stays until the error clears or is
-  dismissed.  A disconnected device shows this banner, with *Rescan* and
-  *Open Setup*; a banner for a stopped real-time callback offers *Open
-  diagnostics* instead, because rescanning devices cannot fix a plugin that
-  panicked.
+- A new issue makes the count pulse once.  An error raises the banner under
+  the title bar only when it stops the bridge or the paths overrun the
+  buffer (`IssueKey::BridgeStopped` and `IssueKey::Dsp`); every other error,
+  and every warning, stays in the drawer and the count.  The banner stays
+  until the error clears or is dismissed.  A disconnected device shows this
+  banner, with *Rescan* and *Open Setup*; a banner for a stopped real-time
+  callback offers *Open diagnostics* instead, because rescanning devices
+  cannot fix a plugin that panicked.
 - An overload that outgrows a native PipeWire low-latency graph offers
   *Restart at N frames*.  It opens a small *DSP buffer* window that
   explains the current and new block and asks before the bridge stops;

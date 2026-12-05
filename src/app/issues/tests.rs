@@ -461,6 +461,40 @@ fn a_new_error_sets_the_banner_and_a_warning_does_not() {
 }
 
 #[test]
+fn only_a_stop_or_an_overload_raises_the_banner() {
+    assert!(IssueKey::BridgeStopped.raises_banner());
+    assert!(IssueKey::Dsp.raises_banner());
+    assert!(!IssueKey::Dropouts.raises_banner());
+    assert!(!IssueKey::SinkSilent.raises_banner());
+}
+
+#[test]
+fn a_dropout_error_stays_in_the_drawer() {
+    let mut app = blank_app();
+    let now = Instant::now();
+    app.engine.state = EngineState::Running;
+    app.issue_state.dropouts.update(1, now);
+    app.issue_state
+        .dropouts
+        .update(2, now + Duration::from_millis(500));
+    app.issue_state
+        .dropouts
+        .update(3, now + Duration::from_millis(900));
+    let issues = app.live_issues();
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.key == IssueKey::Dropouts && issue.severity == IssueSeverity::Error),
+        "{issues:?}"
+    );
+    app.open_on_new_error(&issues);
+    assert!(
+        app.chrome.error_title.is_none(),
+        "a dropout error stays in the drawer"
+    );
+}
+
+#[test]
 fn a_lost_device_leaves_an_error_row_once_the_alert_is_dismissed() {
     let mut app = blank_app();
     app.issue_state.dsp = DspAlarm {
@@ -1209,8 +1243,8 @@ fn a_silent_sink_under_low_latency_is_an_error_only_with_dropouts() {
     assert_eq!(issue.title, "Output went silent under low latency");
     assert!(issue.detail.contains("had a dropout"), "{}", issue.detail);
     assert!(
-        app.chrome.error_title.is_some(),
-        "a new error raises the banner"
+        app.chrome.error_title.is_none(),
+        "a sink-silent error stays in the drawer"
     );
 
     app.engine.set_test_sink_peak(Some(0.05));

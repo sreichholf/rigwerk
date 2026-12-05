@@ -333,10 +333,6 @@ entries below still hold.
   `selection` stroke and `active` face), so a focused row that is not
   selected looks selected.  The intent is a ring of its own, with selection
   keeping the fill and stroke.
-- **Errors by surface.**  Every new error raises the banner.  The intent is
-  the banner only when the bridge stops or a decision is needed now; the
-  rest stays in the drawer, and a failed action inside a sheet reports in
-  that sheet.
 - **Two-click confirm.**  It does not cancel on another press or Esc: the
   armed click stays until the control is clicked again or its own cancel
   runs (`nam_confirm`).  The intent is that any other press or Esc clears
