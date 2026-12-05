@@ -1,5 +1,8 @@
 //! A control change keeps its slope across blocks.  A step smaller than
 //! one ulp snaps.
+//!
+//! A target that keeps moving is re-timed from where the ramp stands, so
+//! it lags a dragging control instead of converging within one window.
 
 use super::route_frame;
 
