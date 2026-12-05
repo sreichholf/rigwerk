@@ -329,11 +329,6 @@ entries below still hold.
 
 ## UI
 
-- **Type scale.**  `FONT_SCALE` (1.2) and `ts()` still scale raw sizes in
-  `ui/widgets/mono`, the tuner gauge and the calibration window, while
-  `font()` draws on the `TypeRole` scale (`docs/ui-spec.md` §7.3).  The
-  intent is one scale: move those call sites onto roles and drop the
-  multiplier.
 - **Title bar at 1040 × 700.**  Nothing truncates the session name or drops
   the beat and the latency.  The intended order is the session name, then
   the beat, then the latency readout; *Start/Stop*, *Mixer*, *Board*,

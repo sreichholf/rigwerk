@@ -5,10 +5,9 @@
 use std::f32::consts::PI;
 
 use eframe::egui;
-use egui::{Align2, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Shape, Stroke, Vec2};
+use egui::{Align2, CornerRadius, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 
 use crate::ui::fonts::Face;
-use crate::ui::theme::ts;
 use crate::ui::theme::{font, with_alpha, Palette, TypeRole};
 use rigwerk_audio::TuneState;
 
@@ -328,7 +327,7 @@ fn paint_strobe(
             egui::pos2(rect.left() + 14.0, rect.top() + 12.0),
             Align2::LEFT_CENTER,
             face.title,
-            FontId::new(ts(8.5), FontFamily::Proportional),
+            font(Face::Sans, TypeRole::Micro),
             colours.text3,
         );
         painter.text(
@@ -339,7 +338,7 @@ fn paint_strobe(
             } else {
                 "—".to_owned()
             },
-            FontId::new(ts(9.0), FontFamily::Monospace),
+            font(Face::Mono, TypeRole::Micro),
             color,
         );
     } else {
@@ -396,7 +395,7 @@ fn paint_strobe(
             egui::pos2(rect.center().x, rect.bottom() - 10.0),
             Align2::CENTER_CENTER,
             "Flat moves left, sharp moves right",
-            FontId::new(ts(8.0), FontFamily::Proportional),
+            font(Face::Sans, TypeRole::Micro),
             colours.text3,
         );
     }
@@ -483,7 +482,7 @@ pub(super) fn needle(
         egui::pos2(rect.left() + 14.0, rect.top() + 12.0),
         Align2::LEFT_CENTER,
         "NEEDLE · ±50 CENTS",
-        FontId::new(ts(8.5), FontFamily::Proportional),
+        font(Face::Sans, TypeRole::Micro),
         colours.text3,
     );
     painter.text(
@@ -494,7 +493,7 @@ pub(super) fn needle(
         } else {
             "—".to_owned()
         },
-        FontId::new(ts(9.0), FontFamily::Monospace),
+        font(Face::Mono, TypeRole::Micro),
         color,
     );
 
@@ -602,7 +601,7 @@ fn paint_needle_dial(
                 position - direction * 27.0,
                 Align2::CENTER_CENTER,
                 label,
-                FontId::new(ts(8.5), FontFamily::Monospace),
+                font(Face::Mono, TypeRole::Micro),
                 colours.text2,
             );
         }
@@ -611,35 +610,35 @@ fn paint_needle_dial(
             top + Vec2::new(0.0, 14.0),
             Align2::CENTER_CENTER,
             "0",
-            FontId::new(ts(7.5), FontFamily::Monospace),
+            font(Face::Mono, TypeRole::Micro),
             colours.path[2],
         );
         painter.text(
             egui::pos2(hub.x - radius - 4.0, hub.y + 4.0),
             Align2::LEFT_TOP,
             "−50",
-            FontId::new(ts(8.0), FontFamily::Monospace),
+            font(Face::Mono, TypeRole::Micro),
             colours.text3,
         );
         painter.text(
             egui::pos2(hub.x + radius + 4.0, hub.y + 4.0),
             Align2::RIGHT_TOP,
             "+50",
-            FontId::new(ts(8.0), FontFamily::Monospace),
+            font(Face::Mono, TypeRole::Micro),
             colours.text3,
         );
         painter.text(
             egui::pos2(rect.left() + 16.0, rect.bottom() - 11.0),
             Align2::LEFT_CENTER,
             "FLAT",
-            FontId::new(ts(8.0), FontFamily::Proportional),
+            font(Face::Sans, TypeRole::Micro),
             colours.text3,
         );
         painter.text(
             egui::pos2(rect.right() - 16.0, rect.bottom() - 11.0),
             Align2::RIGHT_CENTER,
             "SHARP",
-            FontId::new(ts(8.0), FontFamily::Proportional),
+            font(Face::Sans, TypeRole::Micro),
             colours.text3,
         );
     }

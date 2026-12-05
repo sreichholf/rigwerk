@@ -2,8 +2,8 @@ use eframe::egui;
 use egui::Color32;
 
 use super::{
-    control_face, dash_colour, font, hex, hover_cursor, led_colour, palette, row_fill, ts,
-    type_size, Face, Palette, TypeRole, DARK, LIGHT, PATH_COLOUR_NAMES,
+    control_face, dash_colour, font, hex, hover_cursor, led_colour, palette, row_fill, type_size,
+    Face, Palette, TypeRole, DARK, LIGHT, PATH_COLOUR_NAMES,
 };
 
 fn channel(c: u8) -> f64 {
@@ -294,8 +294,9 @@ fn every_path_colour_has_its_name_in_order() {
 }
 
 #[test]
-fn the_type_scale_is_the_spec_and_ts_is_unchanged() {
+fn the_type_scale_is_the_spec() {
     let scale = [
+        (TypeRole::Micro, 10.0),
         (TypeRole::GridHeader, 11.0),
         (TypeRole::Secondary, 12.0),
         (TypeRole::Body, 13.0),
@@ -303,13 +304,13 @@ fn the_type_scale_is_the_spec_and_ts_is_unchanged() {
         (TypeRole::Title, 15.0),
         (TypeRole::Heading, 18.0),
         (TypeRole::TunerString, 22.0),
+        (TypeRole::Display, 32.0),
         (TypeRole::TunerCents, 44.0),
         (TypeRole::TunerNote, 104.0),
     ];
     for (role, size) in scale {
         assert_eq!(type_size(role), size, "{role:?}");
     }
-    assert_eq!(ts(10.0), 12.0, "ts() still applies the reading scale");
 }
 
 #[test]

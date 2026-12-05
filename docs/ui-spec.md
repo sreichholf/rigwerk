@@ -1074,14 +1074,12 @@ values; widgets read the active one, never a literal colour.
   `sans-semibold`, `mono`, `mono-medium`).  epaint 0.37 can set variable
   axes (`FontTweak::coords`), but static files are simpler and smaller after
   subsetting.
-- Scale (pt at 100 %): 11 grid headers, meter scale; 12 secondary, status
-  bar; 13 body, rows; 14 strip names, buttons; 15 title, sheet title; 18
-  Setup headings; 22 tuner strings; 44 tuner cents; 104 tuner note.  The note
-  is the largest text, and 104 pt is what fits its 150 pt readout; the type
-  scale's roles are all at 100 % (the interface size zooms them).
-- Some readouts pass a raw size through `ts()` — `widgets::mono`, the tuner
-  gauge and the calibration window — which applies a 1.2 reading scale
-  (`docs/open-items.md`).
+- Scale (pt at 100 %): 10 micro labels (the tuner gauges, the calibration
+  window); 11 grid headers, meter scale; 12 secondary, status bar; 13 body,
+  rows; 14 strip names, buttons; 15 title, sheet title; 18 Setup headings;
+  22 tuner strings; 32 the measured latency; 44 tuner cents; 104 tuner note.
+  The note is the largest text, and 104 pt is what fits its 150 pt readout;
+  the type scale's roles are all at 100 % (the interface size zooms them).
 
 ### 7.4 Shape and space
 

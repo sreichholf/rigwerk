@@ -11,7 +11,6 @@ use crate::app::screenshot;
 use crate::app::{Page, RigWerkApp};
 use crate::ui::brand;
 use crate::ui::fonts::Face;
-use crate::ui::theme::ts;
 use crate::ui::theme::{configure_style, font, palette, with_alpha, TypeRole};
 
 /// Command and shift, and nothing else.  `matches_exact` rejects Alt;
@@ -174,14 +173,14 @@ impl eframe::App for RigWerkApp {
                         RichText::new(
                             "Windows: ASIO and WASAPI (DirectSound and MME when the host lists them). Mixer can add WASAPI extra outputs; the virtual output uses an installed virtual cable such as VB-Audio Cable. Linux: PipeWire is the low-latency path (own nodes linked to the source and sink you pick), with direct ALSA hw: available and PulseAudio on the system side. PipeWire clocks can add extra outputs and RigWerk Out. The ALSA buffer is compared with the PipeWire graph buffer instead of hiding a mismatch.",
                         )
-                        .size(ts(10.5))
+                        .font(font(Face::Sans, TypeRole::Secondary))
                         .color(colours.ok_text),
                     );
                     ui.label(
                         RichText::new(
                             "Pick any listed input and output. Whether one interface can do both jobs at once depends on its driver; RigWerk reports what that driver allows instead of guessing.",
                         )
-                        .size(ts(10.0))
+                        .font(font(Face::Sans, TypeRole::Secondary))
                         .color(colours.text2),
                     );
                     ui.add_space(8.0);
