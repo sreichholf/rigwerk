@@ -333,10 +333,6 @@ entries below still hold.
   `selection` stroke and `active` face), so a focused row that is not
   selected looks selected.  The intent is a ring of its own, with selection
   keeping the fill and stroke.
-- **Two-click confirm.**  It does not cancel on another press or Esc: the
-  armed click stays until the control is clicked again or its own cancel
-  runs (`nam_confirm`).  The intent is that any other press or Esc clears
-  it.
 - **Narrow modes.**  Only the console states how it degrades at the
   1040 × 700 minimum (§5.2).  The tuner, Setup, the sheets and the board
   have no rule yet.

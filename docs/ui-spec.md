@@ -31,8 +31,9 @@ Contents: [principles](#1-principles) · [words](#2-ubiquitous-language) ·
    explanations.  Hover text explains; the setup guide teaches.
 6. **Nothing modal while the bridge plays** except the measure-latency
    window.  Destructive actions (remove a path, delete a session, load a
-   session over unsaved edits) use a two-click inline confirm, and no
-   destructive action is on a key (§8).
+   session over unsaved edits) use a two-click inline confirm; any other
+   press or Esc cancels the armed click, and no destructive action is on
+   a key (§8).
 7. **Desk first.**  Mouse and keyboard.  Designed at 1440 × 900 points; it
    must work down to the minimum window, 1040 × 700 points.
 8. **Stillness except for data.**  A screen, sheet or drawer appears and

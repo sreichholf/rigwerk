@@ -523,7 +523,7 @@ fn removing_a_path_takes_two_clicks() {
     assert!(!app.request_remove_path(second));
     assert!(app.request_remove_path(second));
     assert!(app.paths[second].is_none());
-    assert_eq!(app.chrome.remove_confirm, None);
+    assert!(app.chrome.confirm.is_none());
 }
 
 #[test]

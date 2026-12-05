@@ -240,6 +240,7 @@ impl eframe::App for RigWerkApp {
         self.sheet_host(&ctx);
         self.drawer_host(&ctx);
         self.handle_shell_keys(&ctx);
+        self.cancel_confirm_after_press(&ctx);
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
@@ -352,10 +353,41 @@ impl RigWerkApp {
         if setup {
             self.open_setup(crate::app::screen::SetupSection::Devices);
         }
-        if escape {
+        if escape && !self.cancel_confirm() {
             self.close_innermost();
         }
     }
+
+    /// An armed confirm survives the frame that armed it.  A pointer press
+    /// on any later frame cancels it, except the armed control's own: it
+    /// refreshed `confirm_frame` while pressed so its release can take it.
+    fn cancel_confirm_after_press(&mut self, ctx: &egui::Context) {
+        let frame = ctx.cumulative_frame_nr();
+        if self.chrome.confirm.is_some() && self.chrome.confirm_frame.is_none() {
+            self.chrome.confirm_frame = Some(frame);
+        }
+        let pressed = ctx.input(|i| i.pointer.any_pressed());
+        if confirm_clears(
+            self.chrome.confirm.is_some(),
+            self.chrome.confirm_frame,
+            frame,
+            pressed,
+        ) {
+            self.chrome.confirm = None;
+            self.chrome.confirm_frame = None;
+        }
+    }
+}
+
+/// Whether an armed confirm clears this frame: it survives the frame that
+/// armed it, and a pointer press on any later frame cancels it.
+fn confirm_clears(
+    has_confirm: bool,
+    confirm_frame: Option<u64>,
+    frame: u64,
+    pressed: bool,
+) -> bool {
+    has_confirm && pressed && confirm_frame.is_some_and(|armed| armed < frame)
 }
 
 impl RigWerkApp {

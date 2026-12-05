@@ -155,6 +155,15 @@ pub(crate) enum SessionDraft {
     Rename(String),
 }
 
+/// The destructive click that waits for its second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ConfirmAction {
+    RemovePath(usize),
+    LoadSession(usize),
+    DeleteSession(usize),
+    AddNamBlock(usize),
+}
+
 /// Chrome that is not a saved page.
 #[derive(Clone, Debug)]
 pub(crate) struct Chrome {
@@ -166,8 +175,13 @@ pub(crate) struct Chrome {
     pub(crate) session_draft: Option<SessionDraft>,
     /// Ctrl+Shift+S opens the session menu on the next frame.
     pub(crate) open_session_menu: bool,
-    /// The saved session a load must confirm, because the setup is edited.
-    pub(crate) load_confirm: Option<usize>,
+    /// The click that waits for its second: arm on the first, act on the
+    /// second.  Arming one action replaces any other.
+    pub(crate) confirm: Option<ConfirmAction>,
+    /// The frame the armed click must survive.  The control that armed it
+    /// refreshes this while it is pressed, so its own second click reaches
+    /// the control.  Any other press clears the confirm.
+    pub(crate) confirm_frame: Option<u64>,
     /// When the newest log line arrived, so the status bar can drop it.
     pub(crate) log_at: Option<Instant>,
     /// The error title on the banner, until it clears or is dismissed.
@@ -181,8 +195,6 @@ pub(crate) struct Chrome {
     pub(crate) input_device_filter: String,
     /// Filter text for Setup › Clock output.  Not persisted.
     pub(crate) output_device_filter: String,
-    /// The path whose *Remove* was clicked once and waits for the second.
-    pub(crate) remove_confirm: Option<usize>,
     /// A path the console should scroll into view (step 5).
     pub(crate) reveal_path: Option<usize>,
     /// The open stage should be scrolled into view in its chain.
@@ -201,7 +213,8 @@ impl Default for Chrome {
             diagnostics_tab: DiagnosticsTab::Log,
             session_draft: None,
             open_session_menu: false,
-            load_confirm: None,
+            confirm: None,
+            confirm_frame: None,
             log_at: None,
             error_title: None,
             error_dismissed: false,
@@ -210,7 +223,6 @@ impl Default for Chrome {
             setup_section: None,
             input_device_filter: String::new(),
             output_device_filter: String::new(),
-            remove_confirm: None,
             reveal_path: None,
             follow_stage: false,
             board: false,
@@ -419,6 +431,43 @@ impl RigWerkApp {
             self.turn_double_on_for_screenshot(path);
         }
         self.open_sheet(sheet);
+    }
+
+    /// Whether `action` is the click that waits for its second.
+    pub(crate) fn confirm_armed(&self, action: ConfirmAction) -> bool {
+        self.chrome.confirm == Some(action)
+    }
+
+    /// Arms `action` for the next click.  Arming one action replaces another.
+    pub(crate) fn arm_confirm(&mut self, action: ConfirmAction) {
+        self.chrome.confirm = Some(action);
+        self.chrome.confirm_frame = None;
+    }
+
+    /// Takes the armed confirm when it is `action`.  A second click acts on
+    /// `true`; a first click arms and gets `false` from the caller.
+    pub(crate) fn take_confirm(&mut self, action: ConfirmAction) -> bool {
+        if !self.confirm_armed(action) {
+            return false;
+        }
+        self.chrome.confirm = None;
+        self.chrome.confirm_frame = None;
+        true
+    }
+
+    /// Clears any armed confirm.  `true` when one was armed.
+    pub(crate) fn cancel_confirm(&mut self) -> bool {
+        let armed = self.chrome.confirm.take().is_some();
+        self.chrome.confirm_frame = None;
+        armed
+    }
+
+    /// Keeps the armed confirm through its own control's press, so the
+    /// release can take it.  Any other press cancels at the frame's end.
+    pub(crate) fn hold_confirm(&mut self) {
+        if self.chrome.confirm.is_some() {
+            self.chrome.confirm_frame = None;
+        }
     }
 
     /// Esc closes the innermost overlay, then leaves the tuner.  The drawer

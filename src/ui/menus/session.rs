@@ -4,7 +4,7 @@
 use eframe::egui;
 use egui::{Align2, CornerRadius, FontId, Rect, RichText, Sense, Stroke, Vec2};
 
-use crate::app::screen::format_ms;
+use crate::app::screen::{format_ms, ConfirmAction};
 use crate::app::settings::rate_label;
 use crate::app::RigWerkApp;
 use crate::ui::theme::{
@@ -134,7 +134,7 @@ pub(crate) fn session_row(
     selected: bool,
     confirming_delete: bool,
     live_estimate: bool,
-) -> SessionAction {
+) -> (SessionAction, bool) {
     let (devices, warning) = match detail.split_once('\n') {
         Some((devices, warning)) if warning == LOAD_WARNING => (devices, LOAD_WARNING),
         _ => (detail, ""),
@@ -301,13 +301,22 @@ pub(crate) fn session_row(
     });
     palette_focus(ui, &response, card);
     palette_focus(ui, &delete, delete_rect);
-    if delete.clicked() {
+    // A confirming control keeps its confirm through its own press, so the
+    // release can still take it.
+    let pressed = ui.input(|i| i.pointer.any_pressed());
+    let held = pressed
+        && ((confirming_delete && delete.contains_pointer())
+            || (warning == LOAD_WARNING
+                && response.contains_pointer()
+                && !delete.contains_pointer()));
+    let action = if delete.clicked() {
         SessionAction::Delete
     } else if response.clicked() {
         SessionAction::Load
     } else {
         SessionAction::None
-    }
+    };
+    (action, held)
 }
 
 fn row_value(devices: &str, warning: &str, facts: &str) -> String {
@@ -517,16 +526,20 @@ impl RigWerkApp {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for (index, name, devices, facts, live) in &shown {
-                    let detail = session_detail(devices, self.chrome.load_confirm == Some(*index));
-                    let action = session_row(
+                    let load = ConfirmAction::LoadSession(*index);
+                    let detail = session_detail(devices, self.confirm_armed(load));
+                    let (action, held) = session_row(
                         ui,
                         name,
                         &detail,
                         facts,
                         Some(*index) == self.selected_session,
-                        Some(*index) == self.pending_delete,
+                        self.confirm_armed(ConfirmAction::DeleteSession(*index)),
                         *live,
                     );
+                    if held {
+                        self.hold_confirm();
+                    }
                     if action != SessionAction::None {
                         chosen = Some((*index, action));
                     }
@@ -549,18 +562,20 @@ impl RigWerkApp {
         match action {
             SessionAction::None => {}
             SessionAction::Load => {
-                if self.session_edited() && self.chrome.load_confirm != Some(index) {
-                    self.chrome.load_confirm = Some(index);
+                let load = ConfirmAction::LoadSession(index);
+                if self.session_edited() && !self.take_confirm(load) {
+                    self.arm_confirm(load);
                 } else {
                     self.apply_session(index);
-                    self.chrome.load_confirm = None;
+                    self.cancel_confirm();
                 }
             }
             SessionAction::Delete => {
-                if self.pending_delete == Some(index) {
+                let delete = ConfirmAction::DeleteSession(index);
+                if self.take_confirm(delete) {
                     self.delete_session(index);
                 } else {
-                    self.pending_delete = Some(index);
+                    self.arm_confirm(delete);
                 }
             }
         }

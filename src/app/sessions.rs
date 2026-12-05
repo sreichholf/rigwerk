@@ -67,8 +67,7 @@ impl RigWerkApp {
     pub(crate) fn start_new_session(&mut self) {
         self.session_name = "Untitled session".to_owned();
         self.selected_session = None;
-        self.pending_delete = None;
-        self.chrome.load_confirm = None;
+        self.cancel_confirm();
         self.push_log("Started a new session.", LogTone::Muted);
     }
 
@@ -97,7 +96,7 @@ impl RigWerkApp {
             self.push_log("Give the session a name before saving.", LogTone::Amber);
             return;
         }
-        self.pending_delete = None;
+        self.cancel_confirm();
         if let Some(index) = self.session_named(&session.name) {
             let name = session.name.clone();
             self.sessions[index] = session;
@@ -119,7 +118,7 @@ impl RigWerkApp {
     }
 
     pub(crate) fn delete_session(&mut self, index: usize) {
-        self.pending_delete = None;
+        self.cancel_confirm();
         if index >= self.sessions.len() {
             return;
         }
@@ -241,7 +240,7 @@ impl RigWerkApp {
         self.set_input_source(crate::app::file_input::InputSource::Device);
         self.apply_bridge_buffer();
         self.selected_session = Some(index);
-        self.pending_delete = None;
+        self.cancel_confirm();
         let mut device_missing = false;
         let input_label = if session.input.is_empty() {
             session.input_id.as_str()
