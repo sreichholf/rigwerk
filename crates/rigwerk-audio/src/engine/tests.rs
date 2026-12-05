@@ -125,7 +125,6 @@ pub fn a_missing_metadata_tool_is_kept_when_the_quantum_is_restored() {
         .is_err();
     let mut engine = AudioEngine::new(48_000);
     engine.quantum_forced = true;
-    engine.previous_quantum = 1024;
     engine.stop();
     assert_eq!(engine.bridge_status(), "Bridge stopped");
     if tool_missing {
