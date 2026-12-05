@@ -8,9 +8,10 @@ code review has landed; that history is in git.
 - RigWerk Out, the virtual output, is played by the PipeWire duplex node alone.  The
   two-stream bridge (a mixed bridge, or the duplex fallback) does not
   play it; its other extra outputs play.
-- A take on an extra output with more than four channels still includes the
-  metronome click: only narrower extra outputs carry the click-free lanes
-  through their ring.
+- A take on an extra output with more than eight channels still includes
+  the metronome click: those devices share one lane past channel eight, so
+  the ring carries only their played lanes.  Up to eight channels carry the
+  click-free lanes.
 - The built-in compressor has no look-ahead, so the first transient passes
   at the previous gain; it has no sidechain high-pass, no parallel mix and a
   program-independent release, and there is one instance per path.

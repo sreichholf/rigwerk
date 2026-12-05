@@ -1,7 +1,9 @@
-//! Up to 4 channels the ring also carries click-free lanes for the take.
-//! Wider devices do not fit both in [`FRAME_LANES`], so the take keeps
-//! the click.  The last [`INPUT_LANES`] carry the input frame, so a dry
-//! take of this output passes the same resampler and fades.  The ring is allocated with the bus (two seconds); the
+//! Up to eight channels the ring carries the played lanes, then the
+//! click-free lanes for the take.  Wider devices share one lane past
+//! [`MAX_OUTPUT_CHANNELS`](crate::output_map::MAX_OUTPUT_CHANNELS) and do not
+//! double it, so their take keeps the click.  The last [`INPUT_LANES`] carry
+//! the input frame, so a dry take of this output passes the same resampler
+//! and fades.  The ring is allocated with the bus (two seconds); the
 //! bridge-buffer ceiling is half of that.
 //!
 //! The layout generation is read at the start of a clock block.  A reopen
