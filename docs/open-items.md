@@ -327,19 +327,29 @@ entries below still hold.
   line caps the delay: 60 ms comes out around 32 ms at 384 kHz.  The
   rate menu stops at 96 kHz.  It never runs on a return.
 
-## DSP findings
+## UI
 
-From a review of the DSP path on 2026-12-05 (the chain in `audio/mixer`
-and `audio/path`, the built-in stages, the resampler and the ring).  The
-hard parts held up: click-free control changes, latency accounting, the
-lock-free model handoff and the drift loop.  The review's fixes — the
-gate key line fed while the gate runs, the gate reading unity once it is
-open, the settings setters recovering a poisoned lock, the
-ramp retarget doc, and the doc line that a return's Input placements act
-on its send sum — have landed; the history is in git.  One review
-correction: the settings-lock finding misread `Mutex::lock`, which
-blocks on a busy lock, so a knob move was never dropped under
-contention; only a poisoned lock dropped it.
-
-The resampler's transition-band limit is already the **Resampler** bullet
-above, so it is not repeated here.
+- **Type scale.**  `FONT_SCALE` (1.2) and `ts()` still scale raw sizes in
+  `ui/widgets/mono`, the tuner gauge and the calibration window, while
+  `font()` draws on the `TypeRole` scale (`docs/ui-spec.md` §7.3).  The
+  intent is one scale: move those call sites onto roles and drop the
+  multiplier.
+- **Title bar at 1040 × 700.**  Nothing truncates the session name or drops
+  the beat and the latency.  The intended order is the session name, then
+  the beat, then the latency readout; *Start/Stop*, *Mixer*, *Board*,
+  *Tuner*, *Setup* and *Mute* stay.
+- **Keyboard focus.**  It shares the accent with selection (egui's
+  `selection` stroke and `active` face), so a focused row that is not
+  selected looks selected.  The intent is a ring of its own, with selection
+  keeping the fill and stroke.
+- **Errors by surface.**  Every new error raises the banner.  The intent is
+  the banner only when the bridge stops or a decision is needed now; the
+  rest stays in the drawer, and a failed action inside a sheet reports in
+  that sheet.
+- **Two-click confirm.**  It does not cancel on another press or Esc: the
+  armed click stays until the control is clicked again or its own cancel
+  runs (`nam_confirm`).  The intent is that any other press or Esc clears
+  it.
+- **Narrow modes.**  Only the console states how it degrades at the
+  1040 × 700 minimum (§5.2).  The tuner, Setup, the sheets and the board
+  have no rule yet.
