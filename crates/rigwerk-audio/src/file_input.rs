@@ -315,11 +315,18 @@ impl FileFeed {
             self.out_rate.load(Ordering::Acquire),
             self.run_rate.load(Ordering::Relaxed),
         );
+        let position = self.shown_position();
+        let frames = self.frames.load(Ordering::Relaxed);
+        // Parked at the end by a seek or a reload, so Play and a take start
+        // from 0:00.  A looping file wraps there unless its reader is done.
+        let parked_at_end = frames > 0
+            && position >= frames
+            && (!self.looping.load(Ordering::Relaxed) || reached_end);
         InputFileStatus {
             file,
-            position: self.shown_position(),
+            position,
             playing: self.playing.load(Ordering::Relaxed),
-            ended: settled && self.ended.load(Ordering::Relaxed),
+            ended: settled && (self.ended.load(Ordering::Relaxed) || parked_at_end),
             ready: settled && current && (queued >= READY_FRAMES || reached_end),
             run_rate,
         }
@@ -362,19 +369,27 @@ impl FileFeed {
         let current = self.plays_at(out_rate, run_rate);
         let settled = self.requested.load(Ordering::Acquire) == adopted;
         let queued = self.head.load(Ordering::Acquire).wrapping_sub(tail);
+        let looping = self.looping.load(Ordering::Relaxed);
         if take_recording
             && settled
             && current
             && self.start_with_take.load(Ordering::Acquire)
             && (wanted || queued >= READY_FRAMES || self.reached_end())
         {
-            self.start_with_take.store(false, Ordering::Relaxed);
-            self.playing.store(true, Ordering::Relaxed);
-            self.start_mark.store(ring_head, Ordering::Release);
-            wanted = true;
+            let frames = self.frames.load(Ordering::Relaxed);
+            if !looping && frames > 0 && self.start.load(Ordering::Relaxed) >= frames {
+                // Rec pressed while a seek to the end is still settling:
+                // start the take from 0:00, as a settled park does.
+                self.seek(0);
+            } else {
+                self.start_with_take.store(false, Ordering::Relaxed);
+                self.playing.store(true, Ordering::Relaxed);
+                self.start_mark.store(ring_head, Ordering::Release);
+                wanted = true;
+            }
         }
         let playing = settled && current && wanted;
-        let limit = self.limit(self.looping.load(Ordering::Relaxed));
+        let limit = self.limit(looping);
         let popped = self.popped.load(Ordering::Relaxed);
         let available = if playing {
             queued.min(limit.saturating_sub(popped))

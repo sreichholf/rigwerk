@@ -318,3 +318,72 @@ fn rec_starts_a_stopped_file_with_the_take() {
         "a resampled file starts with the take"
     );
 }
+
+/// Input blocks of `frames` until `done`, as a running bridge would.
+fn run_blocks_until(
+    app: &mut RigWerkApp,
+    frames: usize,
+    take_recording: bool,
+    done: impl Fn(&InputFileStatus) -> bool,
+) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let feed = &app.engine.shared.file_feed;
+        if let Some(mut block) = feed.begin_block(48_000, take_recording, 0) {
+            for _ in 0..frames {
+                block.next(feed);
+            }
+            feed.end_block(block);
+        }
+        app.refresh_input_file();
+        if done(&app.file_input.status) {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the feed never settled"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn parked_at_the_end(dir: &TempDir) -> RigWerkApp {
+    let path = wav(&dir.0, "take.wav", 2, 48_000);
+    let mut app = app();
+    app.engine.state = EngineState::Running;
+    app.set_input_source(InputSource::File);
+    assert!(app.load_input_file(&path));
+    app.seek_input_file(1.0);
+    run_blocks_until(&mut app, 0, false, |status| status.ended);
+    app
+}
+
+#[test]
+fn play_on_a_file_parked_at_its_end_starts_from_the_top() {
+    let dir = TempDir::new("play-end");
+    let mut app = parked_at_the_end(&dir);
+
+    app.play_input_file();
+    run_blocks_until(&mut app, 0, false, |status| {
+        status.ready && status.position == 0
+    });
+    run_blocks_until(&mut app, 64, false, |_| true);
+
+    assert!(app.file_input.status.playing);
+    assert_eq!(app.file_input.status.position, 64);
+}
+
+#[test]
+fn rec_with_a_file_parked_at_its_end_starts_it_from_the_top() {
+    use rigwerk_audio::TakeStart;
+
+    let dir = TempDir::new("take-end");
+    let mut app = parked_at_the_end(&dir);
+
+    assert_eq!(app.take_start(), TakeStart::WithFile);
+    app.engine.shared.file_feed.set_start_with_take(true);
+    run_blocks_until(&mut app, 64, true, |status| status.playing);
+
+    assert_eq!(app.engine.shared.file_feed.take_start_mark(), Some(0));
+    assert_eq!(app.file_input.status.position, 64);
+}

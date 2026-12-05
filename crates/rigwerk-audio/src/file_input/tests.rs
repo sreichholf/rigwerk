@@ -702,6 +702,32 @@ fn a_take_start_waits_for_a_pending_seek() {
     assert_eq!(feed.take_start_mark(), Some(2));
 }
 
+#[test]
+fn a_take_start_on_a_pending_seek_to_the_end_plays_from_the_beginning() {
+    let dir = TempDir::new("take-end");
+    let path = ramp_wav(&dir.0, "take.wav", 2, RATE, 30_000);
+    let feed = FileFeed::new();
+    let mut reader = FileReader::default();
+    feed.set_active(true);
+    park(&feed, &path, 0);
+    settle(&feed, &mut reader);
+    feed.seek(30_000);
+    feed.set_start_with_take(true);
+
+    settle(&feed, &mut reader);
+    let waiting = feed.begin_block(RATE, true, 1).expect("file mode");
+    feed.end_block(waiting);
+    assert_eq!(feed.take_start_mark(), None, "no silent take at the end");
+
+    settle(&feed, &mut reader);
+    let mut started = feed.begin_block(RATE, true, 2).expect("file mode");
+    assert!(started.available > 0, "the take has frames to record");
+    assert_eq!(started.next(&feed), (0.0, 0.0));
+    assert_eq!(started.next(&feed), (step(1), -step(1)));
+    feed.end_block(started);
+    assert_eq!(feed.take_start_mark(), Some(2));
+}
+
 fn looping_feed(path: &Path) -> (FileFeed, FileReader) {
     let feed = FileFeed::new();
     let mut reader = FileReader::default();
@@ -775,4 +801,44 @@ fn loop_off_in_a_resampled_file_stops_on_its_file_end() {
     feed.set_looping(true);
     play(&feed, &mut reader, 2_400, RATE);
     assert_eq!(feed.shown_position(), 2_400 * 441 / 480 - 1_000);
+}
+
+#[test]
+fn a_file_parked_at_its_end_has_ended() {
+    let dir = TempDir::new("parked-end");
+    let path = ramp_wav(&dir.0, "take.wav", 2, RATE, 6);
+    let feed = FileFeed::new();
+    let mut reader = FileReader::default();
+    feed.set_active(true);
+    park(&feed, &path, 6);
+    assert!(
+        !feed.status(None, RATE).ended,
+        "not while the seek is pending"
+    );
+
+    reader.step(&feed);
+    block(&feed, 0, RATE);
+    assert!(feed.status(None, RATE).ended, "before the reader finishes");
+    settle(&feed, &mut reader);
+
+    let status = feed.status(None, RATE);
+    assert!(status.ended);
+    assert_eq!(status.position, 6);
+}
+
+#[test]
+fn a_looping_file_parked_at_its_end_wraps() {
+    let dir = TempDir::new("parked-loop");
+    let path = ramp_wav(&dir.0, "take.wav", 2, RATE, 6);
+    let feed = FileFeed::new();
+    let mut reader = FileReader::default();
+    feed.set_active(true);
+    feed.set_looping(true);
+    park(&feed, &path, 6);
+    settle(&feed, &mut reader);
+    assert!(!feed.status(None, RATE).ended);
+
+    feed.set_playing(true);
+    assert_eq!(block(&feed, 2, RATE), vec![(0.0, 0.0), (step(1), -step(1))]);
+    assert_eq!(feed.shown_position(), 2);
 }
