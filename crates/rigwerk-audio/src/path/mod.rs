@@ -3,7 +3,11 @@
 //!
 //! The audio side `try_lock`s the EQ, gate, compressor, double, pitch, NAM
 //! and cabinet.  A
-//! busy lock keeps the last settings.  Sends are taken after level,
+//! busy lock keeps the last settings.  The setters block: the callback
+//! holds a guard only long enough to copy the settings out and never
+//! blocks while it holds one, so waiting cannot deadlock.  A poisoned
+//! lock is recovered, as every other lock site here, so the write lands.
+//! Sends are taken after level,
 //! match and pan.  A return does not send.  Chain latency always counts, including
 //! a bypassed effect; the cabinet adds none.
 
@@ -995,11 +999,12 @@ impl PathControls {
 
     /// Applies new EQ settings; unchanged settings cost nothing.
     pub fn set_eq(&self, slot: EqSlot, settings: EqSettings) {
-        if let Ok(mut current) = self.eq[slot.index()].lock() {
-            if *current != settings {
-                *current = settings;
-                self.eq_version[slot.index()].fetch_add(1, Ordering::Release);
-            }
+        let mut current = self.eq[slot.index()]
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if *current != settings {
+            *current = settings;
+            self.eq_version[slot.index()].fetch_add(1, Ordering::Release);
         }
     }
 
@@ -1017,11 +1022,10 @@ impl PathControls {
     }
 
     pub fn set_gate(&self, settings: GateSettings) {
-        if let Ok(mut current) = self.gate.lock() {
-            if *current != settings {
-                *current = settings;
-                self.gate_version.fetch_add(1, Ordering::Release);
-            }
+        let mut current = self.gate.lock().unwrap_or_else(PoisonError::into_inner);
+        if *current != settings {
+            *current = settings;
+            self.gate_version.fetch_add(1, Ordering::Release);
         }
     }
 
@@ -1034,11 +1038,13 @@ impl PathControls {
     }
 
     pub fn set_compressor(&self, settings: CompressorSettings) {
-        if let Ok(mut current) = self.compressor.lock() {
-            if *current != settings {
-                *current = settings;
-                self.compressor_version.fetch_add(1, Ordering::Release);
-            }
+        let mut current = self
+            .compressor
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if *current != settings {
+            *current = settings;
+            self.compressor_version.fetch_add(1, Ordering::Release);
         }
     }
 
@@ -1059,11 +1065,10 @@ impl PathControls {
     }
 
     pub fn set_double(&self, settings: DoubleSettings) {
-        if let Ok(mut current) = self.double.lock() {
-            if *current != settings {
-                *current = settings;
-                self.double_version.fetch_add(1, Ordering::Release);
-            }
+        let mut current = self.double.lock().unwrap_or_else(PoisonError::into_inner);
+        if *current != settings {
+            *current = settings;
+            self.double_version.fetch_add(1, Ordering::Release);
         }
     }
 
@@ -1076,11 +1081,10 @@ impl PathControls {
     }
 
     pub fn set_pitch(&self, settings: PitchSettings) {
-        if let Ok(mut current) = self.pitch.lock() {
-            if *current != settings {
-                *current = settings;
-                self.pitch_version.fetch_add(1, Ordering::Release);
-            }
+        let mut current = self.pitch.lock().unwrap_or_else(PoisonError::into_inner);
+        if *current != settings {
+            *current = settings;
+            self.pitch_version.fetch_add(1, Ordering::Release);
         }
     }
 
@@ -1101,11 +1105,10 @@ impl PathControls {
     /// Applies the NAM blocks.  Does not parse or build a model.
     pub fn set_nam(&self, stack: &NamStack) {
         let stack = stack.sanitized();
-        if let Ok(mut current) = self.nam.lock() {
-            if *current != stack {
-                *current = stack;
-                self.nam_version.fetch_add(1, Ordering::Release);
-            }
+        let mut current = self.nam.lock().unwrap_or_else(PoisonError::into_inner);
+        if *current != stack {
+            *current = stack;
+            self.nam_version.fetch_add(1, Ordering::Release);
         }
     }
 
@@ -1167,11 +1170,10 @@ impl PathControls {
     /// Applies new cabinet controls.  Does not read or resample an impulse.
     pub fn set_cab(&self, settings: CabControls) {
         let settings = settings.sanitized();
-        if let Ok(mut current) = self.cab.lock() {
-            if *current != settings {
-                *current = settings;
-                self.cab_version.fetch_add(1, Ordering::Release);
-            }
+        let mut current = self.cab.lock().unwrap_or_else(PoisonError::into_inner);
+        if *current != settings {
+            *current = settings;
+            self.cab_version.fetch_add(1, Ordering::Release);
         }
     }
 

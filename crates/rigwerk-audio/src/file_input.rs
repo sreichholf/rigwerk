@@ -25,7 +25,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
 
@@ -230,9 +230,9 @@ impl FileFeed {
     /// Parks at `start`, paused, and starts the reader the first time.
     pub fn load(self: &Arc<Self>, source: WavSource, start: u64) -> Result<(), String> {
         self.playing.store(false, Ordering::Relaxed);
-        if let Ok(mut pending) = self.pending.lock() {
-            *pending = Some(source);
-        }
+        // Blocks only on the reader's brief take, and recovers a poisoned
+        // lock, so the file is never dropped.
+        *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = Some(source);
         self.seek(start);
         if !self.reader_started.swap(true, Ordering::AcqRel) {
             let feed = Arc::downgrade(self);
@@ -624,7 +624,12 @@ impl FileReader {
     }
 
     fn adopt(&mut self, feed: &FileFeed, requested: u64, target: u64) {
-        if let Some(next) = feed.pending.lock().ok().and_then(|mut slot| slot.take()) {
+        if let Some(next) = feed
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
             self.source = Some(next);
         }
         self.request = requested;

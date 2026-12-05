@@ -397,3 +397,25 @@ pub fn the_pan_law_keeps_a_mono_paths_power() {
     let [left, right] = pan_gains(0.8);
     assert!(right > left, "positive is right");
 }
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_settings_write_lands_over_a_poisoned_lock() {
+    use crate::gate::GateSettings;
+    let controls = PathControls::new(48_000);
+    let settings = GateSettings {
+        threshold_db: -30.0,
+        ..GateSettings::default()
+    };
+    // A panic while the lock was held poisons it.  Every other lock site
+    // in this file recovers the data with `PoisonError::into_inner`; the
+    // setters must not drop the write.
+    let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _guard = controls.gate.lock().unwrap();
+        panic!("poison the gate lock");
+    }))
+    .is_err();
+    assert!(poisoned);
+    controls.set_gate(settings);
+    assert_eq!(controls.gate_version(), 2);
+    assert_eq!(controls.mix().gate, settings);
+}
