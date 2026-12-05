@@ -22,6 +22,7 @@ use super::scan::{
     ScanFailure, PANIC_WHILE_READ,
 };
 use super::state::{StateReader, StateWriter};
+use crate::plugins::log::PluginLogSeverity;
 use crate::plugins::{
     ClapFailure, LoadedPlugin, Outcome, PluginHandle, PluginPref, PluginShared, Restore, Saved,
     MAX_AUDIO_PORTS,
@@ -33,6 +34,10 @@ use clap_sys::ext::audio_ports::{
 };
 #[cfg(any(target_os = "linux", test))]
 use clap_sys::ext::gui::{clap_gui_resize_hints, CLAP_WINDOW_API_WAYLAND, CLAP_WINDOW_API_X11};
+use clap_sys::ext::log::{
+    CLAP_LOG_ERROR, CLAP_LOG_FATAL, CLAP_LOG_HOST_MISBEHAVING, CLAP_LOG_PLUGIN_MISBEHAVING,
+    CLAP_LOG_WARNING,
+};
 use clap_sys::host::clap_host;
 
 /// A save while a value is still queued captures anyway: the stream may
@@ -3206,13 +3211,35 @@ pub fn show_hide_and_hint_requests_wait_for_the_window() {
 
 /// Sends `message` through the host's `clap_host_log` callback.
 pub fn log_for_test(state: &Arc<HostState>, message: &CStr) {
+    log_with_severity_for_test(state, 3, message);
+}
+
+/// Sends `message` at `severity` through the host's log callback.
+pub fn log_with_severity_for_test(
+    state: &Arc<HostState>,
+    severity: clap_sys::ext::log::clap_log_severity,
+    message: &CStr,
+) {
     let host = super::instance::make_host(state);
-    unsafe { super::host::host_log(&host, 3, message.as_ptr()) };
+    unsafe { super::host::host_log(&host, severity, message.as_ptr()) };
+}
+
+/// Sends `message` at `severity` through a loaded plugin's log callback.
+pub fn log_on_handle_for_test(handle: &PluginHandle, severity: PluginLogSeverity, message: &CStr) {
+    let severity = match severity {
+        PluginLogSeverity::Warning => CLAP_LOG_WARNING,
+        PluginLogSeverity::Error => CLAP_LOG_ERROR,
+        PluginLogSeverity::Fatal => CLAP_LOG_FATAL,
+        PluginLogSeverity::HostMisbehaving => CLAP_LOG_HOST_MISBEHAVING,
+        PluginLogSeverity::PluginMisbehaving => CLAP_LOG_PLUGIN_MISBEHAVING,
+    };
+    let host = host_of(handle);
+    unsafe { super::host::host_log(host, severity, message.as_ptr()) };
 }
 
 /// The slot's message and whether writing it cut the text.
 pub fn last_log_for_test(state: &HostState) -> Option<(String, bool)> {
-    state.log_message()
+    state.read_log(0).map(|line| (line.message, line.truncated))
 }
 
 /// A message that fits is kept whole.  A long one is cut at a character
@@ -3277,6 +3304,71 @@ pub fn a_busy_log_slot_drops_the_message_without_waiting() {
     drop(held);
     log_for_test(&state, c"third");
     assert_eq!(last_log_for_test(&state), Some(("third".to_owned(), false)));
+}
+
+/// A slot keeps the severity, and every write advances its sequence.
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn the_log_slot_stores_severity_and_advances_its_sequence() {
+    let state = Arc::new(HostState::new(Arc::new(PluginShared::new(0))));
+    log_with_severity_for_test(&state, CLAP_LOG_WARNING, c"a warning");
+    let first = state.read_log(0).expect("the warning");
+    assert_eq!(first.severity, PluginLogSeverity::Warning);
+    log_with_severity_for_test(&state, CLAP_LOG_FATAL, c"a failure");
+    let second = state.read_log(0).expect("the failure");
+    assert_eq!(second.severity, PluginLogSeverity::Fatal);
+    assert!(
+        second.sequence > first.sequence,
+        "the sequence did not advance"
+    );
+}
+
+/// The handle returns each sequence once, waits out the interval for a new
+/// line, and drops a repeat of the severity and text it pushed last.
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_handle_returns_a_log_line_once_and_throttles_the_next_one() {
+    let _main = crate::claim_main_thread();
+    fake::reset(fake::Fail::Nothing);
+    fake::declare_ports(
+        &[(2, CLAP_AUDIO_PORT_IS_MAIN)],
+        &[(2, CLAP_AUDIO_PORT_IS_MAIN)],
+    );
+    let plugin = fake::load("fake").expect("load the fake plugin");
+    let handle = plugin.handle();
+
+    log_on_handle_for_test(handle, PluginLogSeverity::Warning, c"first");
+    let start = std::time::Instant::now();
+    let first = handle.poll_log(start).expect("the first line");
+    assert_eq!(first.severity, PluginLogSeverity::Warning);
+    assert_eq!(first.message, "first");
+    assert!(!first.truncated);
+    assert!(
+        handle.poll_log(start).is_none(),
+        "a sequence already read is not returned again"
+    );
+
+    log_on_handle_for_test(handle, PluginLogSeverity::Error, c"second");
+    assert!(
+        handle.poll_log(start).is_none(),
+        "a new line waits out the one-second window"
+    );
+    let second = handle
+        .poll_log(start + Duration::from_secs(1))
+        .expect("the line held for the window");
+    assert_eq!(second.severity, PluginLogSeverity::Error);
+    assert_eq!(second.message, "second");
+
+    log_on_handle_for_test(handle, PluginLogSeverity::Warning, c"second");
+    let changed = handle
+        .poll_log(start + Duration::from_secs(2))
+        .expect("a severity change with the same text is a new line");
+    assert_eq!(changed.severity, PluginLogSeverity::Warning);
+    assert_eq!(changed.message, "second");
+
+    log_on_handle_for_test(handle, PluginLogSeverity::Warning, c"second");
+    assert!(
+        handle.poll_log(start + Duration::from_secs(3)).is_none(),
+        "a repeat of the last severity and text is dropped"
+    );
 }
 
 #[cfg(target_os = "linux")]

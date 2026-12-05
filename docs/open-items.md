@@ -265,10 +265,11 @@ entries below still hold.
   entry, so both loads proceed, and older single-handle SDKs refuse it.
   RigWerk loads VST3 only on the UI thread, so parallel test threads are the
   only way to reach it; closing it needs a "dying" flag on the entry.
-- **CLAP log.**  `host_log` (`clap/host.rs`) copies the message into a fixed
-  256-byte slot (`try_lock`, no allocation) on whatever thread logs, and the
-  reader builds the `String`; nothing reads the slot yet, so a plugin's log
-  line still goes nowhere.
+- **CLAP log.**  `host_log` (`clap/host.rs`) keeps the latest message in a
+  fixed 256-byte slot (`try_lock`, no allocation) on whatever thread logs.
+  The activity log receives warnings and above, at most one line per plugin
+  per second; a burst between two UI frames keeps only its last line, and
+  info/debug are dropped.
 - **Plugin host contract.**  The seam covers parameters, state and the
   per-frame service.  The editor is still a typed VST3/CLAP path in the
   shared handle (`open_vst3_editor`, `with_clap`) and `has_editor` is a

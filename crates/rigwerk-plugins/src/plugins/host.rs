@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use super::link::{ParamIds, ParamOut, PluginShared, ProcessFailure};
 use super::load::{captured_state, Capture};
+use super::log::PluginLog;
 use super::pause::{drive_pause, PauseStep};
 use super::pref::{PluginParamPref, PluginParamView};
 use super::state::StateSave;
@@ -55,6 +56,12 @@ pub trait PluginHostUi: Send {
     /// Whether the saved state blob embeds the control values (LV2's does
     /// not).
     fn state_holds_params(&self) -> bool;
+
+    /// The latest line the plugin logged after `sequence`.  Only CLAP has
+    /// the extension, so the other hosts return none.
+    fn read_log(&mut self, _sequence: u64) -> Option<PluginLog> {
+        None
+    }
 
     /// The host's own type, for the typed editor and CLAP accessors.
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;

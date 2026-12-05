@@ -7,6 +7,7 @@
 //! not processing, pauses from the UI and resumes.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use super::super::clap::{ClapInstance, ClapLoaded, ClapProcessor};
 use super::super::lv2::{Lv2Loaded, Lv2Processor};
@@ -14,6 +15,7 @@ use super::super::vst3::{Vst3Loaded, Vst3Processor};
 use super::host::{HostIo, PluginHostUi, Undelivered};
 use super::link::{ParamIds, ParamOut, PluginShared, ProcessFailure};
 use super::load::{merge_synced_params, Capture};
+use super::log::{PluginLog, PluginLogSeverity};
 use super::pause::BlockAction;
 use super::pref::{PluginFormat, PluginParamPref, PluginParamView, PluginState};
 use super::slot::SlotControls;
@@ -101,7 +103,21 @@ struct UiSide {
     /// A capture while any of these are outstanding builds the snapshot
     /// so a restore applies them again (see `capture_snapshot`).
     undelivered: Undelivered,
+    /// Which plugin log lines reached the activity log.
+    log: LogThrottle,
 }
+
+/// A plugin may log from its process thread, so the slot keeps only the
+/// latest line.  One line a second gets through; the same severity and text
+/// never repeat, so an escalation with the same text is not lost.
+#[derive(Default)]
+struct LogThrottle {
+    sequence: u64,
+    last_line: Option<(PluginLogSeverity, String)>,
+    last_at: Option<Instant>,
+}
+
+const LOG_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// UI thread only.  The slot, the published link and an open editor each
 /// hold one, so the plugin outlives the slot while an editor is open.
@@ -359,6 +375,7 @@ impl UiSide {
             pause_wait: None,
             edits: Vec::new(),
             undelivered: Undelivered::default(),
+            log: LogThrottle::default(),
         }
     }
 }
@@ -633,6 +650,38 @@ impl PluginHandle {
             host.service(&mut io)
         };
         changed | shared.take_latency_change()
+    }
+
+    /// UI thread, once a frame.  A sequence already read is not returned
+    /// again; a line inside the one-second window stays pending until the
+    /// window passes.
+    pub fn poll_log(&self, now: Instant) -> Option<PluginLog> {
+        let mut ui = self.ui();
+        let sequence = ui.log.sequence;
+        let line = ui.host.read_log(sequence)?;
+        if line.sequence <= ui.log.sequence {
+            return None;
+        }
+        if ui
+            .log
+            .last_line
+            .as_ref()
+            .is_some_and(|(severity, message)| {
+                *severity == line.severity && message == &line.message
+            })
+        {
+            ui.log.sequence = line.sequence;
+            return None;
+        }
+        if let Some(last) = ui.log.last_at {
+            if now.saturating_duration_since(last) < LOG_INTERVAL {
+                return None;
+            }
+        }
+        ui.log.sequence = line.sequence;
+        ui.log.last_line = Some((line.severity, line.message.clone()));
+        ui.log.last_at = Some(now);
+        Some(line)
     }
 
     pub fn wants_capture(&self) -> bool {

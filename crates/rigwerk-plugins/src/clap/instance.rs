@@ -49,6 +49,7 @@ use super::ports::{port_layout, read_audio_ports, PortBuffers};
 use super::processor::{stop_processing, ClapProcessor, ClapRange, EventBuffer, OutputSink};
 use super::scan::fixed_string;
 use super::state::{StateReader, StateWriter, MAX_STATE_BYTES};
+use crate::plugins::log::PluginLog;
 
 /// The largest block the chain accepts, equal to the VST3 side.
 /// Plugins are set up at this size, so it must stay one fixed-buffer
@@ -853,6 +854,10 @@ impl PluginHostUi for ClapInstance {
 
     fn state_holds_params(&self) -> bool {
         true
+    }
+
+    fn read_log(&mut self, sequence: u64) -> Option<PluginLog> {
+        self.core.host.read_log(sequence)
     }
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {

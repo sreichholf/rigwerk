@@ -166,7 +166,9 @@ pub use plugins::vst3_fixture;
 pub use plugins::PluginHandle;
 pub use plugins::MAX_ALIGN;
 pub use plugins::MAX_EFFECTS;
-pub use plugins::{PluginFormat, PluginParamView, PluginPref, PluginView};
+pub use plugins::{
+    PluginFormat, PluginLog, PluginLogSeverity, PluginParamView, PluginPref, PluginView,
+};
 pub use record::{DryInput, DryTake, RecordPhase, RecordSource, RecordStatus, TakeStart};
 #[cfg(any(test, feature = "test-support"))]
 pub use shared::claim_main_thread;
