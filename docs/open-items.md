@@ -326,3 +326,40 @@ entries below still hold.
   at an attack, by at most the drift, and a held note does not move.  Above 192 kHz the delay
   line caps the delay: 60 ms comes out around 32 ms at 384 kHz.  The
   rate menu stops at 96 kHz.  It never runs on a return.
+
+## DSP findings
+
+From a review of the DSP path on 2026-12-05 (the chain in `audio/mixer`
+and `audio/path`, the built-in stages, the resampler and the ring).  The
+hard parts held up: click-free control changes, latency accounting, the
+lock-free model handoff and the drift loop.  The items below are the
+exceptions.
+
+- **Dropped settings writes.**  `set_eq`, `set_gate`, `set_compressor`,
+  `set_double`, `set_pitch`, `set_cab` and `set_nam` on `PathControls`
+  (`audio/path/mod.rs`) write through `if let Ok(.. .lock())`: if the
+  audio callback's `try_lock` copy holds the guard at that moment, the
+  write and its version bump are lost, and a knob move silently does
+  not land.  The setters run on the UI thread, which may block, and the
+  callback never blocks while holding the guard, so a plain `lock()`
+  closes the window with no deadlock risk and no realtime cost.
+- **Gate key history.**  The key line is reset every block while the key
+  is *Signal* (`run_front` in `audio/mixer/path.rs`), so switching to
+  *Input* leaves the key taps reading silence for the path's latency
+  (chain, NAM and shifter).  The envelope dips toward the close
+  threshold until the history fills; a signal near the threshold can
+  duck briefly.
+- **Ramp retargeting.**  `Ramp::set_target` (`audio/mixer/ramp.rs`)
+  recomputes the step from the current position, so a target that keeps
+  moving gets a fresh window each time and lags proportionally instead
+  of converging within one `CONTROL_RAMP_SECONDS`.  Inaudible at UI
+  update rates; noted because the module doc says a control change keeps
+  its slope, which holds only for an unchanged target.
+- **Returns and the Input placements.**  An `Input`-slot compressor and
+  a `BeforeEffects` gate also run on a return path, acting on its send
+  sum.  Unlike *Double* and the pitch shifter, whose module docs say
+  they never run on a return, this is stated nowhere.  If it is
+  intended, one doc line in `audio/mixer/path.rs` pins it.
+
+The resampler's transition-band limit is already the **Resampler** bullet
+above, so it is not repeated here.
