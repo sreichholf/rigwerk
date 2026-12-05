@@ -3,7 +3,9 @@
 //! A feed change waits until the path gain is 0.  A missed chain plays its
 //! input delayed by the plugin chain's own latency and declicks the step.
 //! The gate key is the input after the double, delayed so a POST gate
-//! does not open a chain latency early.  The double's delay is not
+//! does not open a chain latency early.  The key line is fed while the
+//! gate runs, whatever its key, so a switch to the input key has history
+//! instead of a latency of silence.  The double's delay is not
 //! latency.  DSP time restarts when the block length changes.
 
 use std::sync::atomic::Ordering;
@@ -562,7 +564,10 @@ impl PathProcessor {
     /// frame loop.
     pub(super) fn run_front(&mut self, frames: usize) {
         let keyed = self.plan.gate_keyed;
-        if !keyed {
+        // Fed while the gate runs as well, so switching the key to the
+        // input has history.
+        let feed_key = keyed || self.gate.active();
+        if !feed_key {
             self.key_line.reset();
         }
         for index in 0..frames {
@@ -572,7 +577,7 @@ impl PathProcessor {
             if !self.is_return {
                 [out[0], out[1]] = self.double.process([out[0], out[1]]);
             }
-            if keyed {
+            if feed_key {
                 // Before the shifter, after the double: the gate opens
                 // and shuts with the late copy.
                 self.key_line.push(out[0].abs().max(out[1].abs()));

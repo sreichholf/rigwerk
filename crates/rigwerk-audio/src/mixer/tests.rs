@@ -2893,6 +2893,48 @@ pub fn each_paths_gate_reduction_is_published_in_the_snapshot() {
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_switch_to_the_input_gate_key_keeps_its_history() {
+    use super::super::gate::{GateKey, GateSettings};
+    use super::super::path::MAX_PATHS;
+    // Just above the -48 dB threshold, and a chain 50 ms deep: the key tap
+    // reads that far back, so an empty key history would read silence long
+    // enough for the envelope to fall under the close threshold.
+    let (mut mixer, shared) = steady_mixer((0.0045, 0.0045));
+    shared.paths[0].edit_chain(|chain| chain.insert_delay_for_test(2_400));
+    let gate = GateSettings {
+        enabled: true,
+        release_ms: 20.0,
+        hold_ms: 0.0,
+        ..GateSettings::default()
+    };
+    shared.set_gate(gate);
+    // The POST gate hears the chain's output, 2 400 frames late: warm up
+    // past the delay before the gate's state matters.
+    for _ in 0..16 {
+        render(&mut mixer, &shared, 256);
+    }
+    assert_eq!(
+        shared.snapshot().gate_reduction_db[0],
+        0.0,
+        "the gate is open on the signal key"
+    );
+    shared.set_gate(GateSettings {
+        key: GateKey::Input,
+        ..gate
+    });
+    // 1 536 of the 2 400 frames the key history would be missing for.
+    for _ in 0..6 {
+        render(&mut mixer, &shared, 256);
+    }
+    let reduction = shared.snapshot().gate_reduction_db;
+    assert_eq!(
+        reduction[0], 0.0,
+        "the input key has history: {reduction:?}"
+    );
+    assert_eq!(reduction[1..], [0.0; MAX_PATHS - 1]);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn the_compressor_runs_at_each_placement() {
     use super::super::compressor::CompressorSettings;
     use super::super::placement::StagePlacement;
