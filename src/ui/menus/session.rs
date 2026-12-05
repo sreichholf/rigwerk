@@ -339,33 +339,35 @@ pub(crate) enum SessionAction {
 }
 
 impl RigWerkApp {
-    pub(crate) fn session_button(&mut self, ui: &mut egui::Ui) {
-        let colours = crate::ui::theme::palette(ui.ctx());
+    /// The session button's label: the name it shows when it has none, and
+    /// the edited mark when that is needed.
+    pub(crate) fn session_label(&self) -> String {
         let name = if self.session_name.trim().is_empty() {
             "Untitled session".to_owned()
         } else {
             self.session_name.clone()
         };
-        let edited = self.session_edited();
-        let label = if edited {
+        if self.session_edited() {
             format!("{name} · edited")
         } else {
             name
-        };
+        }
+    }
+
+    /// `max_width` caps the button.  A name that does not fit ends in "…".
+    pub(crate) fn session_button(&mut self, ui: &mut egui::Ui, max_width: f32) {
+        let colours = palette(ui.ctx());
+        let label = self.session_label();
+        let label_font = font(Face::Sans, TypeRole::Control);
+        let pad = ui.spacing().button_padding.x * 2.0;
+        let shown = fit_text(ui, &label, &label_font, (max_width - pad).max(0.0));
         let button = ui
             .scope(|ui| {
                 tune_button_visuals(ui, false, egui::Color32::TRANSPARENT, colours.text);
                 ui.add(
-                    egui::Button::new(
-                        RichText::new(label)
-                            .font(crate::ui::theme::font(
-                                crate::ui::theme::Face::Sans,
-                                crate::ui::theme::TypeRole::Control,
-                            ))
-                            .color(colours.text),
-                    )
-                    .corner_radius(CornerRadius::same(4))
-                    .min_size(Vec2::new(32.0, 32.0)),
+                    egui::Button::new(RichText::new(shown).font(label_font).color(colours.text))
+                        .corner_radius(CornerRadius::same(4))
+                        .min_size(Vec2::new(32.0, 32.0)),
                 )
             })
             .inner;

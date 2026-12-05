@@ -205,6 +205,11 @@ Left to right:
 - **Mute**: mutes the master (Ctrl+Shift+M).  While muted it is filled with
   the accent and reads *Muted*.
 
+The session label is capped: a name that does not fit ends in an ellipsis.  When
+the bar is too narrow for everything, the beat number goes first, then the
+latency readout.  *Start/Stop*, *Mixer*, *Board*, *Tuner*, *Setup* and *Mute*
+never drop.
+
 The bar carries the three a performer watches — bridge state, latency and
 recording — and the transport controls beside them.  Every other reading is
 the status bar's (§3.2).

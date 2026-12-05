@@ -9,11 +9,10 @@ use rigwerk_audio::{
 };
 
 impl RigWerkApp {
-    pub(crate) fn metronome_control(&mut self, ui: &mut egui::Ui) {
-        let colours = palette(ui.ctx());
-        let running = self.metronome_running;
+    /// Tempo and rhythm, and the beat while it runs when the bar has room.
+    pub(crate) fn metronome_label(&self, show_beat: bool) -> String {
         let beat = self.snapshot.metronome_beat;
-        let label = if running && beat > 0 {
+        if show_beat && self.metronome_running && beat > 0 {
             format!(
                 "{:.0} {} · {beat}",
                 self.metronome_bpm,
@@ -25,7 +24,14 @@ impl RigWerkApp {
                 self.metronome_bpm,
                 self.metronome_rhythm.label()
             )
-        };
+        }
+    }
+
+    pub(crate) fn metronome_control(&mut self, ui: &mut egui::Ui, show_beat: bool) {
+        let colours = palette(ui.ctx());
+        let running = self.metronome_running;
+        let beat = self.snapshot.metronome_beat;
+        let label = self.metronome_label(show_beat);
         let beat_colour = if running && beat == 1 {
             colours.accent_text
         } else if running {

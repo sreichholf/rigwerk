@@ -329,10 +329,6 @@ entries below still hold.
 
 ## UI
 
-- **Title bar at 1040 × 700.**  Nothing truncates the session name or drops
-  the beat and the latency.  The intended order is the session name, then
-  the beat, then the latency readout; *Start/Stop*, *Mixer*, *Board*,
-  *Tuner*, *Setup* and *Mute* stay.
 - **Keyboard focus.**  It shares the accent with selection (egui's
   `selection` stroke and `active` face), so a focused row that is not
   selected looks selected.  The intent is a ring of its own, with selection
