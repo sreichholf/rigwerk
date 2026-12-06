@@ -265,7 +265,11 @@ impl RigWerkApp {
 
     pub(crate) fn error_banner(&mut self, ui: &mut egui::Ui) {
         let colours = palette(ui.ctx());
-        let device = self.device_alert.clone();
+        // A stopped bridge has the alert window instead.
+        let device = self
+            .device_alert
+            .clone()
+            .filter(|(_, reason)| reason.is_none());
         let error = self
             .chrome
             .error_title
@@ -280,20 +284,12 @@ impl RigWerkApp {
                     .font(font(Face::Sans, TypeRole::Body))
                     .color(colours.error_text),
             );
-            if let Some((_, reason)) = &device {
-                // A failed callback is not a device problem: rescanning and
-                // the device picker cannot fix a panicking plugin.
-                if matches!(reason, Some(StopReason::Callback(_))) {
-                    if banner_button(ui, "Open diagnostics").clicked() {
-                        self.open_diagnostics();
-                    }
-                } else {
-                    if banner_button(ui, "Rescan").clicked() {
-                        self.rescan();
-                    }
-                    if banner_button(ui, "Open Setup").clicked() {
-                        self.open_setup(SetupSection::Devices);
-                    }
+            if device.is_some() {
+                if banner_button(ui, "Rescan").clicked() {
+                    self.rescan();
+                }
+                if banner_button(ui, "Open Setup").clicked() {
+                    self.open_setup(SetupSection::Devices);
                 }
                 if banner_button(ui, "Dismiss").clicked() {
                     self.device_alert = None;
@@ -302,6 +298,90 @@ impl RigWerkApp {
                 self.dismiss_error_banner();
             }
         });
+    }
+
+    /// A bridge that did not start or stopped: the reason stays on screen until
+    /// the person acts on it or dismisses it.
+    pub(crate) fn bridge_alert_window(&mut self, ctx: &egui::Context) {
+        let alert = if let Some(reason) = self.start_alert.clone() {
+            Some(("The bridge did not start", reason, None))
+        } else if let Some((reason, Some(stop))) = self.device_alert.clone() {
+            Some(("The bridge stopped", reason, Some(stop)))
+        } else {
+            None
+        };
+        let Some((title, reason, stop)) = alert else {
+            return;
+        };
+        let colours = palette(ctx);
+        let mut action = None;
+        egui::Window::new(title)
+            .id(egui::Id::unique("bridge_alert"))
+            // Above the drawer, which is `Foreground` too.
+            .order(egui::Order::Foreground)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .default_width(480.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(colours.strip)
+                    .stroke(egui::Stroke::new(1.0, colours.error))
+                    .corner_radius(egui::CornerRadius::same(12))
+                    .inner_margin(egui::Margin::same(16)),
+            )
+            .show(ctx, |ui| {
+                ui.set_max_width(448.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(reason)
+                            .font(font(Face::Sans, TypeRole::Body))
+                            .color(colours.error_text),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        match stop {
+                            None => {
+                                if banner_button(ui, "Open Setup").clicked() {
+                                    action = Some(BridgeAlertAction::Setup);
+                                }
+                                if banner_button(ui, "Open diagnostics").clicked() {
+                                    action = Some(BridgeAlertAction::Diagnostics);
+                                }
+                            }
+                            Some(StopReason::DeviceLost) => {
+                                if banner_button(ui, "Rescan").clicked() {
+                                    action = Some(BridgeAlertAction::Rescan);
+                                }
+                                if banner_button(ui, "Open Setup").clicked() {
+                                    action = Some(BridgeAlertAction::Setup);
+                                }
+                            }
+                            Some(StopReason::Callback(_) | StopReason::Error) => {
+                                if banner_button(ui, "Open diagnostics").clicked() {
+                                    action = Some(BridgeAlertAction::Diagnostics);
+                                }
+                            }
+                        }
+                        if banner_button(ui, "Dismiss").clicked() {
+                            action = Some(BridgeAlertAction::Dismiss);
+                        }
+                    });
+                });
+            });
+        let Some(action) = action else {
+            return;
+        };
+        self.dismiss_bridge_alert();
+        match action {
+            BridgeAlertAction::Dismiss => {}
+            BridgeAlertAction::Rescan => self.rescan(),
+            BridgeAlertAction::Setup => self.open_setup(SetupSection::Devices),
+            BridgeAlertAction::Diagnostics => self.open_diagnostics(),
+        }
     }
 
     /// It never bypasses anything by itself.
@@ -353,7 +433,11 @@ impl RigWerkApp {
     }
 
     pub(crate) fn banner_open(&self) -> bool {
-        self.device_alert.is_some()
+        (self.start_alert.is_none()
+            && self
+                .device_alert
+                .as_ref()
+                .is_some_and(|(_, reason)| reason.is_none()))
             || self.nam_warning.is_some()
             || (self.chrome.error_title.is_some() && !self.chrome.error_dismissed)
     }
@@ -701,6 +785,14 @@ impl RigWerkApp {
                     });
             });
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BridgeAlertAction {
+    Dismiss,
+    Rescan,
+    Setup,
+    Diagnostics,
 }
 
 fn banner_button(ui: &mut egui::Ui, label: &str) -> egui::Response {

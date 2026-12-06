@@ -127,7 +127,7 @@ Three screens and two overlays.  No sidebar.
 ┌ Title bar ──────────────────────────────────────────────────────────────┐
 │ RigWerk │ Session ▾  ·  ● Running [Stop]  ≈ 7.6 ms  ·  ● Rec  ♩ 96 4/4  Mixer Board  Tuner │ Setup  Mute │
 ├─────────────────────────────────────────────────────────────────────────┤
-│ (Error banner, only while an error is open)                               │
+│ (Error banner, only while an overload error is open)                      │
 ├─────────────────────────────────────────────────────────────────────────┤
 │   Screen: Console | Tuner | Setup                ┌ Drawer (right) ┐     │
 │   ┌ Sheet (bottom, over the console) ┐                                   │
@@ -985,14 +985,18 @@ warnings that allow it (not the limiter warning).  Filter: *All*, *Warnings*,
   navigation actions map to anchors: `OpenRouting` → `Output(id)`,
   `OpenDevices` → `Setup(Devices)`, `OpenDiagnostics` → the diagnostics
   sheet, `ShowFollower` and `ShowOutput` → `Output(id)`.
-- A new issue makes the count pulse once.  An error raises the banner under
-  the title bar only when it stops the bridge or the paths overrun the
-  buffer (`IssueKey::BridgeStopped` and `IssueKey::Dsp`); every other error,
-  and every warning, stays in the drawer and the count.  The banner stays
-  until the error clears or is dismissed.  A disconnected device shows this
-  banner, with *Rescan* and *Open Setup*; a banner for a stopped real-time
-  callback offers *Open diagnostics* instead, because rescanning devices
-  cannot fix a plugin that panicked.
+- A new issue makes the count pulse once.  A DSP overload raises the banner
+  under the title bar (`IssueKey::Dsp`); every other issue stays in the
+  drawer and the count.  The banner stays until the error clears or is
+  dismissed.
+- An error that keeps the bridge from starting or ends a running bridge
+  raises the bridge window instead, with the reason in full.  A bridge that
+  did not start offers *Open Setup* and *Open diagnostics*; a stopped one
+  offers *Rescan* and *Open Setup* after a lost device, or *Open
+  diagnostics* after a failed callback or another engine error.  *Dismiss*
+  closes the window and leaves the row in the drawer, and does not raise it
+  again for that error.  A device that went away while no bridge ran keeps
+  the banner, with *Rescan* and *Open Setup*.
 - An overload that outgrows a native PipeWire low-latency graph offers
   *Restart at N frames*.  It opens a small *DSP buffer* window that
   explains the current and new block and asks before the bridge stops;

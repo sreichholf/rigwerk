@@ -2,7 +2,7 @@ use eframe::egui;
 use egui::{pos2, vec2, Event, Key, Modifiers, Pos2};
 
 use crate::app::blank_app;
-use crate::app::issues::StopReason;
+use crate::app::issues::{IssueKey, StopReason};
 use crate::app::screen::{format_ms, Drawer, SetupSection, Sheet};
 use crate::app::Page;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
@@ -237,6 +237,41 @@ fn click_error_banner(app: &mut crate::app::RigWerkApp, label: &str) {
     click_in(app, label, |app, ui| app.error_banner(ui));
 }
 
+/// A window is laid out on the pass after it is created, so its AccessKit
+/// tree only appears on the second pass.
+fn bridge_alert_tree(app: &mut crate::app::RigWerkApp) -> egui::accesskit::TreeUpdate {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::ui::theme::configure_style(&ctx);
+    let input = test_input(None);
+    let _ = run_frame(&ctx, input.clone(), |ui| app.bridge_alert_window(ui.ctx()));
+    run_frame(&ctx, input, |ui| app.bridge_alert_window(ui.ctx()))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree")
+}
+
+fn click_bridge_alert(app: &mut crate::app::RigWerkApp, label: &str) {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::ui::theme::configure_style(&ctx);
+    let mut input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1040.0, 700.0),
+        )),
+        ..Default::default()
+    };
+    let _ = run_frame(&ctx, input.clone(), |ui| app.bridge_alert_window(ui.ctx()));
+    let tree = run_frame(&ctx, input.clone(), |ui| app.bridge_alert_window(ui.ctx()))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = centre(&tree, label);
+    input.events = vec![Event::PointerMoved(at), button(at, true), button(at, false)];
+    let _ = run_frame(&ctx, input, |ui| app.bridge_alert_window(ui.ctx()));
+}
+
 fn press(app: &mut crate::app::RigWerkApp, key: Key, modifiers: Modifiers) {
     let ctx = egui::Context::default();
     crate::ui::theme::configure_style(&ctx);
@@ -349,16 +384,17 @@ fn leaving_setup_for_the_tuner_clears_its_section_and_filters() {
 }
 
 #[test]
-fn the_banner_diagnostics_button_on_another_screen_returns_to_the_console() {
+fn the_bridge_alert_diagnostics_button_on_another_screen_returns_to_the_console() {
     let mut app = blank_app();
     app.page = Page::Tuner;
     app.alert_stopped_bridge(
         "A real-time audio callback panicked. The bridge was stopped.".to_owned(),
         StopReason::Callback(CallbackFailure::Panic),
     );
-    click_error_banner(&mut app, "Open diagnostics");
+    click_bridge_alert(&mut app, "Open diagnostics");
     assert_eq!(app.page, Page::Console);
     assert_eq!(app.chrome.sheet, Some(Sheet::Diagnostics));
+    assert!(app.device_alert.is_none(), "the action closes the alert");
 }
 
 #[test]
@@ -390,13 +426,35 @@ fn the_status_bar_names_the_heard_estimate() {
 }
 
 #[test]
-fn a_lost_device_alert_offers_a_rescan() {
+fn a_stopped_bridge_uses_the_window_and_a_missing_device_the_banner() {
     let mut app = blank_app();
     app.alert_stopped_bridge(
         "Scarlett 2i2 was unplugged, so the bridge was stopped.".to_owned(),
         StopReason::DeviceLost,
     );
-    let tree = accesskit_frame(|ui| app.error_banner(ui));
+    assert!(!app.banner_open(), "the stop has its own window");
+    app.device_alert = Some((
+        "Scarlett 2i2 was unplugged. Choose another device before starting the bridge.".to_owned(),
+        None,
+    ));
+    assert!(app.banner_open(), "a device gone while stopped is a banner");
+}
+
+#[test]
+fn the_overload_banner_dismisses() {
+    let mut app = blank_app();
+    app.chrome.error_title = Some("Paths overload the output buffer".to_owned());
+    click_error_banner(&mut app, "Dismiss");
+    assert!(app.chrome.error_dismissed);
+}
+
+#[test]
+fn a_lost_device_alert_offers_a_rescan() {
+    let mut app = blank_app();
+    let reason = "Scarlett 2i2 was unplugged, so the bridge was stopped.";
+    app.alert_stopped_bridge(reason.to_owned(), StopReason::DeviceLost);
+    let tree = bridge_alert_tree(&mut app);
+    let _ = node_named(&tree, "The bridge stopped");
     let _ = node_named(&tree, "Rescan");
     let _ = node_named(&tree, "Open Setup");
     let _ = node_named(&tree, "Dismiss");
@@ -405,11 +463,13 @@ fn a_lost_device_alert_offers_a_rescan() {
 #[test]
 fn a_callback_alert_offers_diagnostics_not_a_rescan() {
     let mut app = blank_app();
+    let reason = "A real-time audio callback panicked. The bridge was stopped.";
     app.alert_stopped_bridge(
-        "A real-time audio callback panicked. The bridge was stopped.".to_owned(),
+        reason.to_owned(),
         StopReason::Callback(CallbackFailure::Panic),
     );
-    let tree = accesskit_frame(|ui| app.error_banner(ui));
+    let tree = bridge_alert_tree(&mut app);
+    let _ = node_named(&tree, "The bridge stopped");
     let _ = node_named(&tree, "Open diagnostics");
     let _ = node_named(&tree, "Dismiss");
     for label in ["Rescan", "Open Setup"] {
@@ -420,6 +480,34 @@ fn a_callback_alert_offers_diagnostics_not_a_rescan() {
             "a failed callback is not a device problem, so no {label:?}"
         );
     }
+}
+
+#[test]
+fn a_start_failure_alert_offers_setup_and_diagnostics() {
+    let mut app = blank_app();
+    let reason = "Could not open the output device: it is already in use.";
+    app.start_alert = Some(reason.to_owned());
+    let tree = bridge_alert_tree(&mut app);
+    let _ = node_named(&tree, "The bridge did not start");
+    let _ = node_named(&tree, "Open Setup");
+    let _ = node_named(&tree, "Open diagnostics");
+    let _ = node_named(&tree, "Dismiss");
+}
+
+#[test]
+fn dismissing_the_start_alert_leaves_its_issue_row() {
+    let mut app = blank_app();
+    let reason = "Could not open the output device: it is already in use.";
+    app.start_alert = Some(reason.to_owned());
+    app.issue_state.start_failed = Some(reason.to_owned());
+    click_bridge_alert(&mut app, "Dismiss");
+    assert!(app.start_alert.is_none());
+    assert!(
+        app.live_issues()
+            .iter()
+            .any(|issue| issue.key == IssueKey::BridgeStartFailed),
+        "the row stays after the alert"
+    );
 }
 
 #[test]

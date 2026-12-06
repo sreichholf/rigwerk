@@ -12,6 +12,9 @@ use rigwerk_audio::{
     self, AsioPanelSide, DspTime, EngineState, PluginLockReport, PluginView, StartConfig,
 };
 
+const RELEASING_DEVICE: &str = "The previous bridge is still releasing its audio device. Start \
+                                again once it has finished.";
+
 impl RigWerkApp {
     #[cfg(debug_assertions)]
     pub(crate) fn audio_thread_allocations(&self) -> u64 {
@@ -126,14 +129,17 @@ impl RigWerkApp {
                 "The previous bridge is still releasing its audio device.",
                 LogTone::Amber,
             );
+            self.alert_start_failed(RELEASING_DEVICE);
             return;
         }
         if self.is_preview() && self.engine.teardown_pending() {
             // Preview would replace the state and clear the teardown watchdog
             // while the previous driver still owns its device.
             self.push_log(
-                "The previous bridge is still releasing its audio device. Demo starts once it has finished.",
-                LogTone::Amber);
+                "The previous bridge is still releasing its audio device.",
+                LogTone::Amber,
+            );
+            self.alert_start_failed(RELEASING_DEVICE);
             return;
         }
         self.bridge_restart_pending = false;
@@ -145,6 +151,8 @@ impl RigWerkApp {
         self.driver_checked = false;
         self.issue_state.new_run();
         self.issue_state.stopped = None;
+        self.device_alert = None;
+        self.start_alert = None;
         self.apply_gains();
         self.apply_metronome();
         if self.is_preview() {
@@ -203,6 +211,8 @@ impl RigWerkApp {
     pub(crate) fn stop_bridge(&mut self) {
         self.bridge_restart_pending = false;
         self.bridge_signature = 0;
+        self.device_alert = None;
+        self.start_alert = None;
         // A stopped bridge cannot honour a stale restart prompt.
         self.dsp_restart = None;
         self.cancel_loudness_measurement();
@@ -267,11 +277,24 @@ impl RigWerkApp {
         self.issue_state.new_run();
         self.issue_state.stopped = Some((reason, alert.clone()));
         self.device_alert = Some((alert, Some(reason)));
+        self.start_alert = None;
+    }
+
+    /// The window carries it; the row stays once it is dismissed.
+    fn alert_start_failed(&mut self, reason: &str) {
+        self.issue_state.new_run();
+        self.issue_state.stopped = None;
+        self.issue_state.start_failed = Some(reason.to_owned());
+        self.device_alert = None;
+        self.start_alert = Some(reason.to_owned());
     }
 
     /// The mute flag from before any stop this pass.  Recomputing it
     /// after a disconnect would change the frame the device was lost.
     pub(crate) fn publish_engine(&mut self) -> bool {
+        // Before `poll` turns an error into `Error`: a run that was live
+        // stopped, one that never became live did not start.
+        let was_running = self.engine.state == EngineState::Running;
         // Preview draws its levels here, so a second check would leave
         // those meters moving while the tuner layer holds.
         let output_muted = self.mute || self.tuner.auto_muted(self.page, self.engine.state);
@@ -346,7 +369,46 @@ impl RigWerkApp {
                 );
             }
         }
+        self.note_bridge_failure(was_running);
         output_muted
+    }
+
+    /// The engine ended a start or a run in `Error`.  The alert carries the
+    /// reason; the issue row is what stays after the alert is dismissed.
+    fn note_bridge_failure(&mut self, was_running: bool) {
+        if self.engine.state != EngineState::Error {
+            return;
+        }
+        let Some(reason) = self.visible_error().map(str::to_owned) else {
+            return;
+        };
+        if self.issue_state.bridge_error.as_deref() == Some(reason.as_str()) {
+            return;
+        }
+        self.issue_state.new_run();
+        self.issue_state.bridge_error = Some(reason.clone());
+        if was_running || self.bridge_signature == 0 {
+            self.start_alert = None;
+            self.issue_state.stopped = Some((StopReason::Error, reason.clone()));
+            self.device_alert = Some((reason, Some(StopReason::Error)));
+        } else {
+            self.device_alert = None;
+            self.issue_state.stopped = None;
+            self.issue_state.start_failed = Some(reason.clone());
+            self.start_alert = Some(reason);
+        }
+    }
+
+    /// The alert window's Dismiss and its actions close it before they run.
+    pub(crate) fn dismiss_bridge_alert(&mut self) {
+        self.start_alert = None;
+        if self
+            .device_alert
+            .as_ref()
+            .is_some_and(|(_, reason)| reason.is_some())
+        {
+            self.device_alert = None;
+        }
     }
 
     /// `output_muted` is the flag [`Self::publish_engine`] captured

@@ -461,9 +461,10 @@ fn a_new_error_sets_the_banner_and_a_warning_does_not() {
 }
 
 #[test]
-fn only_a_stop_or_an_overload_raises_the_banner() {
-    assert!(IssueKey::BridgeStopped.raises_banner());
+fn only_an_overload_raises_the_banner() {
     assert!(IssueKey::Dsp.raises_banner());
+    assert!(!IssueKey::BridgeStopped.raises_banner());
+    assert!(!IssueKey::BridgeStartFailed.raises_banner());
     assert!(!IssueKey::Dropouts.raises_banner());
     assert!(!IssueKey::SinkSilent.raises_banner());
 }
@@ -531,9 +532,9 @@ fn a_lost_device_leaves_an_error_row_once_the_alert_is_dismissed() {
         Anchor::Setup(crate::app::screen::SetupSection::Devices)
     );
     app.expand_on_new_error();
-    assert_eq!(
-        app.chrome.error_title.as_deref(),
-        Some("The bridge stopped: a device was disconnected")
+    assert!(
+        app.chrome.error_title.is_none(),
+        "the alert window carried the stop, not the banner"
     );
     app.apply_issue_action(issue.action);
     assert!(app.page == Page::Setup);
@@ -659,6 +660,71 @@ fn a_lost_device_alerts_as_a_device() {
     assert_eq!(*reason, StopReason::DeviceLost);
     assert!(detail.contains("Reconnect"), "{detail}");
     assert!(detail.contains("Output device disconnected"), "{detail}");
+}
+
+#[test]
+fn a_start_error_raises_the_alert_with_its_reason() {
+    let mut app = blank_app();
+    app.bridge_signature = 7;
+    app.engine.state = EngineState::Error;
+    let reason = "Could not open the output device: it is already in use.";
+    app.engine.shared.set_error(reason);
+    app.publish_engine();
+
+    assert_eq!(app.start_alert.as_deref(), Some(reason));
+    assert!(app.device_alert.is_none());
+    assert!(
+        app.live_issues().is_empty(),
+        "the alert window is the hard stop"
+    );
+
+    app.dismiss_bridge_alert();
+    let rows = app.live_issues();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].key, IssueKey::BridgeStartFailed);
+    assert_eq!(rows[0].title, "The bridge did not start");
+    assert_eq!(rows[0].detail, reason);
+
+    app.publish_engine();
+    assert!(
+        app.start_alert.is_none(),
+        "the dismissed error does not raise the alert again"
+    );
+}
+
+#[test]
+fn an_error_that_ends_a_running_bridge_raises_the_alert_with_its_reason() {
+    let mut app = blank_app();
+    app.engine.state = EngineState::Running;
+    app.bridge_signature = 7;
+    let reason = "The bridge stopped producing audio: no output frames arrived.";
+    app.engine.shared.set_error(reason);
+    app.publish_engine();
+
+    assert!(app.start_alert.is_none());
+    let (detail, stop) = app.device_alert.as_ref().expect("the alert");
+    assert_eq!(*stop, Some(StopReason::Error));
+    assert_eq!(detail, reason);
+
+    app.dismiss_bridge_alert();
+    let rows = app.live_issues();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].key, IssueKey::BridgeStopped);
+    assert_eq!(rows[0].title, "The bridge stopped: an error ended the run");
+    assert_eq!(rows[0].detail, reason);
+}
+
+#[test]
+fn a_start_while_the_old_bridge_releases_the_device_alerts() {
+    let mut app = blank_app();
+    app.engine.state = EngineState::Stopping;
+    app.start_bridge();
+    let reason = app.start_alert.as_deref().expect("the alert");
+    assert!(
+        reason.contains("still releasing its audio device"),
+        "{reason}"
+    );
+    assert_eq!(app.issue_state.start_failed.as_deref(), Some(reason));
 }
 
 /// An app with one warning: an unmuted second path routed nowhere.
