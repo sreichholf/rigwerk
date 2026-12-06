@@ -26,7 +26,9 @@ cpal = "0.18"
 rustfft = "6"
 # The netlink uevent socket for sound-card add/remove; no libudev.
 libc = "0.2"
-nam-rs = "0.5"
+# The fused multiply-add changes rounding; the output is not bit-identical to
+# the unfused build but stays inside nam-rs's parity bounds.
+nam-rs = { version = "0.5.1", features = ["fma"] }
 # WAV reader for cabinet impulse responses.  The UI thread is the only
 # caller; the audio callback never opens a file.
 hound = "3.5.1"
