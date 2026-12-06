@@ -100,17 +100,81 @@ fn a_clicked_option_without_a_hint_selects_its_own_index() {
 }
 
 #[test]
-fn an_option_without_a_hint_is_explained_by_its_label() {
+fn a_hint_is_a_tooltip_only_when_it_adds_something() {
     assert_eq!(
         hint(&["Play what the device hears"], 0, "Source"),
-        "Play what the device hears"
+        Some("Play what the device hears")
     );
-    assert_eq!(
-        hint(&["Play what the device hears"], 1, "Loopback"),
-        "Loopback"
+    assert_eq!(hint(&["Play what the device hears"], 1, "Loopback"), None);
+    assert_eq!(hint(&[], 0, "Source"), None);
+    assert_eq!(hint(&["Source"], 0, "Source"), None);
+    assert_eq!(hint(&[""], 0, "Source"), None);
+    assert_eq!(hint(&[" "], 0, "Source"), None);
+    assert_eq!(hint(&["one", "two", "three"], 2, "Silent"), Some("three"));
+}
+
+fn draw_segments(
+    ctx: &egui::Context,
+    time: f64,
+    events: Vec<egui::Event>,
+    hints: Option<&[&str]>,
+    rect: &mut Option<egui::Rect>,
+    tooltip: &mut bool,
+) {
+    const LABELS: [&str; 2] = ["Source", "Loopback"];
+    let mut selected = 0usize;
+    let mut input = test_input(None);
+    input.time = Some(time);
+    input.events = events;
+    run_frame(ctx, input, |ui| {
+        let response = match hints {
+            Some(hints) => segmented_hinted(ui, &mut selected, &LABELS, hints),
+            None => segmented(ui, &mut selected, &LABELS),
+        };
+        *rect = Some(response.rect);
+        *tooltip |= response.is_tooltip_open();
+    });
+}
+
+fn hovered_tooltip(hints: Option<&[&str]>) -> bool {
+    let ctx = egui::Context::default();
+    crate::ui::theme::configure_style(&ctx);
+    let mut rect = None;
+    let mut tooltip = false;
+    draw_segments(&ctx, 0.0, Vec::new(), hints, &mut rect, &mut tooltip);
+    let bounds = rect.expect("segment layout");
+    let at = egui::pos2(bounds.left() + 6.0, bounds.center().y);
+    draw_segments(
+        &ctx,
+        0.1,
+        vec![egui::Event::PointerMoved(at)],
+        hints,
+        &mut rect,
+        &mut tooltip,
     );
-    assert_eq!(hint(&[], 0, "Source"), "Source");
-    assert_eq!(hint(&["one", "two", "three"], 2, "Silent"), "three");
+    draw_segments(&ctx, 1.0, Vec::new(), hints, &mut rect, &mut tooltip);
+    draw_segments(&ctx, 1.5, Vec::new(), hints, &mut rect, &mut tooltip);
+    tooltip
+}
+
+#[test]
+fn a_segment_tooltip_appears_only_when_it_adds_information() {
+    assert!(
+        !hovered_tooltip(None),
+        "a plain segment showed its own label as a tooltip"
+    );
+    assert!(
+        !hovered_tooltip(Some(&["Source"])),
+        "a hint equal to the label still opened a tooltip"
+    );
+    assert!(
+        !hovered_tooltip(Some(&[" "])),
+        "a blank hint still opened a tooltip"
+    );
+    assert!(
+        hovered_tooltip(Some(&["Play what the device hears"])),
+        "a hint with real explanation text opened no tooltip"
+    );
 }
 
 #[test]

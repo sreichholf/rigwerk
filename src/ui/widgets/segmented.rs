@@ -19,8 +19,8 @@ pub(crate) fn segmented(
     paint(ui, selected, options, Hover::Text(&[]))
 }
 
-/// [`segmented`] with a hover text per option; an option without one is
-/// explained by its label, as in [`segmented`].
+/// [`segmented`] with a hover text per option; a hint that only repeats its
+/// label is dropped, as a segment without a hint gets no tooltip.
 pub(crate) fn segmented_hinted(
     ui: &mut egui::Ui,
     selected: &mut usize,
@@ -156,7 +156,10 @@ fn paint(
         );
         palette_focus(ui, &response, segment);
         response = match hover {
-            Hover::Text(hints) => response.on_hover_text(hint(hints, index, option)),
+            Hover::Text(hints) => match hint(hints, index, option) {
+                Some(text) => response.on_hover_text(text),
+                None => response,
+            },
             Hover::Card(tip) => response.on_hover_ui(|ui| tip(ui, index)),
         };
         responses.push(response);
@@ -180,10 +183,13 @@ fn paint(
     response
 }
 
-/// The hover text for the option at `index`: its hint when one was given,
-/// else the label itself.
-fn hint<'a>(hints: &[&'a str], index: usize, option: &'a str) -> &'a str {
-    hints.get(index).copied().unwrap_or(option)
+/// The tooltip for the option at `index`: a hint only when it says more than
+/// the label, which the segment already shows.
+fn hint<'a>(hints: &[&'a str], index: usize, option: &'a str) -> Option<&'a str> {
+    hints
+        .get(index)
+        .copied()
+        .filter(|hint| !hint.trim().is_empty() && *hint != option)
 }
 
 fn arrows(ui: &egui::Ui, response: &egui::Response, index: usize, count: usize) -> Option<usize> {
