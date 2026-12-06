@@ -615,6 +615,32 @@ fn the_drawer_close_is_named_close_not_the_glyph() {
 }
 
 #[test]
+fn the_sheet_edge_is_a_splitter_not_a_slider_without_a_range() {
+    use egui::accesskit::Action;
+    let mut app = blank_app();
+    app.open_sheet(Sheet::Diagnostics);
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::ui::theme::configure_style(&ctx);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+    let mut tree = None;
+    for _ in 0..2 {
+        tree = run_frame(&ctx, test_input(None), |ui| {
+            app.sheet_host(ui.ctx(), screen);
+        })
+        .platform_output
+        .accesskit_update;
+    }
+    let tree = tree.expect("accesskit tree");
+    let edge = node_named(&tree, "Sheet height");
+    assert_eq!(edge.role(), egui::Role::Splitter);
+    assert!(!edge.supports_action(Action::SetValue));
+    assert!(!edge.supports_action(Action::Increment));
+    assert!(!edge.supports_action(Action::Decrement));
+    assert_eq!(edge.description(), Some("Drag to change the height"));
+}
+
+#[test]
 fn the_sheet_edge_uses_a_resize_cursor_and_a_drag_grows_it() {
     let mut app = blank_app();
     app.open_sheet(Sheet::Diagnostics);

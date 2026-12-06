@@ -581,13 +581,13 @@ impl RigWerkApp {
                 );
                 // Drag only, so the shared hand rule does not cover it.  The
                 // vertical resize is this edge's own cursor.
-                let grab = grab
-                    .on_hover_text("Drag to change the height")
-                    .on_hover_and_drag_cursor(egui::CursorIcon::ResizeVertical);
-                let reported = height;
-                grab.widget_info(move || {
-                    egui::WidgetInfo::slider(true, f64::from(reported), "Sheet height")
+                let grab = grab.on_hover_and_drag_cursor(egui::CursorIcon::ResizeVertical);
+                // A splitter, not a slider: the edge has no value to set or
+                // step from a screen reader, only a drag.
+                grab.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Splitter, true, "Sheet height")
                 });
+                let grab = grab.on_hover_text("Drag to change the height");
                 if grab.dragged() {
                     let low = available.min(SHEET_MIN);
                     height = (height - grab.drag_delta().y).clamp(low, available);
