@@ -558,6 +558,105 @@ fn a_painted_click_target_uses_the_same_hand() {
     );
 }
 
+fn shape_has_stroke(shape: &egui::Shape) -> bool {
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter().any(shape_has_stroke),
+        egui::Shape::Rect(rect) => rect.stroke.width > 0.0 && rect.stroke.color.a() > 0,
+        _ => false,
+    }
+}
+
+fn shape_has_fill(shape: &egui::Shape, colour: egui::Color32) -> bool {
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter().any(|shape| shape_has_fill(shape, colour)),
+        egui::Shape::Rect(rect) => rect.fill == colour,
+        _ => false,
+    }
+}
+
+fn shape_has_stroke_colour(shape: &egui::Shape, colour: egui::Color32) -> bool {
+    match shape {
+        egui::Shape::Vec(shapes) => shapes
+            .iter()
+            .any(|shape| shape_has_stroke_colour(shape, colour)),
+        egui::Shape::Rect(rect) => rect.stroke.color == colour && rect.stroke.width > 0.0,
+        _ => false,
+    }
+}
+
+#[test]
+fn a_title_bar_button_is_ghost_at_rest_and_lights_on_hover() {
+    let ctx = egui::Context::default();
+    crate::ui::theme::configure_style(&ctx);
+    let mut rect = egui::Rect::NOTHING;
+    let rest = run_frame(&ctx, test_input(None), |ui| {
+        rect = super::bar_button(ui, "Setup", false).rect;
+    });
+    assert!(
+        !rest.shapes.iter().any(|s| shape_has_stroke(&s.shape)),
+        "the title bar drew a border at rest"
+    );
+    let slot = crate::ui::theme::palette(&ctx).slot;
+    let mut input = test_input(None);
+    input.events.push(Event::PointerMoved(rect.center()));
+    let hovered = run_frame(&ctx, input, |ui| {
+        super::bar_button(ui, "Setup", false);
+    });
+    assert!(
+        hovered
+            .shapes
+            .iter()
+            .any(|s| shape_has_fill(&s.shape, slot)),
+        "hover left the bar button unchanged"
+    );
+
+    let mut on_rect = egui::Rect::NOTHING;
+    let mut away = test_input(None);
+    away.events.push(Event::PointerMoved(pos2(790.0, 590.0)));
+    let on = run_frame(&ctx, away, |ui| {
+        on_rect = super::bar_button(ui, "Mute", true).rect;
+    });
+    let accent_bg = crate::ui::theme::palette(&ctx).accent_bg;
+    assert!(
+        on.shapes
+            .iter()
+            .any(|s| shape_has_fill(&s.shape, accent_bg)),
+        "an on title-bar button lost its accent fill"
+    );
+    assert!(!on.shapes.iter().any(|s| shape_has_stroke(&s.shape)));
+
+    let accent = crate::ui::theme::palette(&ctx).accent;
+    let mut input = test_input(None);
+    input.events.push(Event::PointerMoved(on_rect.center()));
+    let on_hovered = run_frame(&ctx, input, |ui| {
+        super::bar_button(ui, "Mute", true);
+    });
+    assert!(
+        on_hovered
+            .shapes
+            .iter()
+            .any(|s| shape_has_stroke_colour(&s.shape, accent)),
+        "an on title-bar button gave no hover feedback"
+    );
+
+    let mut app = blank_app();
+    ctx.enable_accesskit();
+    let mut away = test_input(None);
+    away.events.push(Event::PointerMoved(pos2(790.0, 590.0)));
+    let record = run_frame(&ctx, away, |ui| app.record_control(ui));
+    assert!(
+        !record.shapes.iter().any(|s| shape_has_stroke(&s.shape)),
+        "the Record button drew a border at rest"
+    );
+    let tree = record
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let rec = node_named(&tree, "Rec");
+    assert!(rec.is_disabled());
+    assert_eq!(rec.description(), Some("Start the bridge to record."));
+}
+
 #[test]
 fn the_overlay_blocker_takes_a_click_but_is_not_a_control() {
     assert!(!super::OVERLAY_BLOCKER.is_focusable());

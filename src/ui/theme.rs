@@ -302,6 +302,39 @@ pub(crate) fn tune_ghost_visuals(ui: &mut egui::Ui) {
     widgets.open.bg_stroke = Stroke::NONE;
 }
 
+/// The title bar's ghost toggle.  Off is clear.  On keeps `fill`, and its
+/// hover and press add `edge` so the engaged control still answers.
+pub(crate) fn tune_ghost_toggle(ui: &mut egui::Ui, on: bool, fill: Color32, edge: Color32) {
+    tune_ghost_visuals(ui);
+    let widgets = &mut ui.visuals_mut().widgets;
+    for widget in [
+        &mut widgets.noninteractive,
+        &mut widgets.inactive,
+        &mut widgets.hovered,
+        &mut widgets.active,
+        &mut widgets.open,
+    ] {
+        widget.bg_stroke = Stroke::NONE;
+    }
+    widgets.noninteractive.bg_fill = Color32::TRANSPARENT;
+    widgets.noninteractive.weak_bg_fill = Color32::TRANSPARENT;
+    if on {
+        for widget in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.open,
+        ] {
+            widget.bg_fill = fill;
+            widget.weak_bg_fill = fill;
+        }
+        let stroke = Stroke::new(1.0, edge);
+        widgets.hovered.bg_stroke = stroke;
+        widgets.active.bg_stroke = stroke;
+        widgets.open.bg_stroke = stroke;
+    }
+}
+
 /// Installs both themes.  `app` picks which one is drawn.
 pub(crate) fn configure_style(ctx: &egui::Context) {
     crate::ui::fonts::install(ctx);

@@ -12,7 +12,7 @@ use crate::app::screen::{format_ms, Drawer, SetupSection, Sheet, SHEET_MIN};
 use crate::app::settings::rate_label;
 use crate::app::{Page, RigWerkApp};
 use crate::ui::brand;
-use crate::ui::theme::{font, palette, tune_button_visuals, tune_ghost_visuals, Face, TypeRole};
+use crate::ui::theme::{font, palette, tune_ghost_toggle, tune_ghost_visuals, Face, TypeRole};
 use crate::ui::widgets::{engine_state_label, row_info, segmented, text_width};
 use rigwerk_audio::EngineState;
 
@@ -712,7 +712,8 @@ fn banner_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     )
 }
 
-/// Sits on the bar, so the rest fill is clear. `on` is the accent face.
+/// Sits on the bar, so the rest fill is clear and no edge is drawn. `on`
+/// keeps the accent fill; the ghost face keeps the hover and press.
 fn bar_button(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
     let colours = palette(ui.ctx());
     let text = if on {
@@ -721,7 +722,7 @@ fn bar_button(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
         colours.text
     };
     ui.scope(|ui| {
-        tune_button_visuals(ui, on, egui::Color32::TRANSPARENT, text);
+        tune_ghost_toggle(ui, on, colours.accent_bg, colours.accent);
         ui.add(
             egui::Button::new(
                 RichText::new(label)
@@ -729,7 +730,8 @@ fn bar_button(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
                     .color(text),
             )
             .corner_radius(CornerRadius::same(4))
-            .min_size(Vec2::new(BAR_CONTROL_H, BAR_CONTROL_H)),
+            .min_size(Vec2::new(BAR_CONTROL_H, BAR_CONTROL_H))
+            .frame_when_inactive(on),
         )
     })
     .inner

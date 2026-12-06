@@ -1,9 +1,11 @@
 use eframe::egui;
-use egui::{CornerRadius, RichText, Stroke};
+use egui::{CornerRadius, RichText};
 
 use crate::app::record::{dry_input_label, lost_samples_label, record_source, take_label};
 use crate::app::RigWerkApp;
-use crate::ui::theme::{font, palette, tune_button_visuals, tune_ghost_visuals, Face, TypeRole};
+use crate::ui::theme::{
+    font, palette, tune_ghost_toggle, tune_ghost_visuals, with_alpha, Face, TypeRole,
+};
 use crate::ui::widgets::disabled_reason;
 use rigwerk_audio::{EngineState, RecordPhase, RecordSource};
 
@@ -24,14 +26,7 @@ impl RigWerkApp {
         };
         let button = ui
             .scope(|ui| {
-                tune_button_visuals(ui, recording, egui::Color32::TRANSPARENT, text);
-                // The on-face hover is accent.  A take in progress stays red.
-                if recording {
-                    let stroke = Stroke::new(1.0, colours.error);
-                    let widgets = &mut ui.visuals_mut().widgets;
-                    widgets.hovered.bg_stroke = stroke;
-                    widgets.active.bg_stroke = stroke;
-                }
+                tune_ghost_toggle(ui, recording, with_alpha(colours.error, 26), colours.error);
                 ui.add_enabled(
                     running,
                     egui::Button::new(
@@ -40,7 +35,8 @@ impl RigWerkApp {
                             .color(text),
                     )
                     .corner_radius(CornerRadius::same(4))
-                    .min_size(egui::vec2(32.0, 32.0)),
+                    .min_size(egui::vec2(32.0, 32.0))
+                    .frame_when_inactive(recording),
                 )
             })
             .inner;

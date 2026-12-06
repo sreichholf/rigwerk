@@ -8,7 +8,7 @@ use crate::app::screen::{format_ms, ConfirmAction};
 use crate::app::settings::rate_label;
 use crate::app::RigWerkApp;
 use crate::ui::theme::{
-    control_face, font, palette, tune_button_visuals, with_alpha, Face, TypeRole,
+    control_face, font, palette, tune_ghost_visuals, with_alpha, Face, TypeRole,
 };
 use crate::ui::widgets::{fit_text, palette_focus, row_info, OutlineButton, TextField};
 
@@ -372,11 +372,12 @@ impl RigWerkApp {
         let shown = fit_text(ui, &label, &label_font, (max_width - pad).max(0.0));
         let button = ui
             .scope(|ui| {
-                tune_button_visuals(ui, false, egui::Color32::TRANSPARENT, colours.text);
+                tune_ghost_visuals(ui);
                 ui.add(
                     egui::Button::new(RichText::new(shown).font(label_font).color(colours.text))
                         .corner_radius(CornerRadius::same(4))
-                        .min_size(Vec2::new(32.0, 32.0)),
+                        .min_size(Vec2::new(32.0, 32.0))
+                        .frame_when_inactive(false),
                 )
             })
             .inner;
