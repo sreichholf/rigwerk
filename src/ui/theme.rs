@@ -208,6 +208,14 @@ pub(crate) fn control_face(
     }
 }
 
+/// §4.5: keyboard focus is a 1.5 pt accent ring inside the control's edge.
+pub(crate) const FOCUS_RING_WIDTH: f32 = 1.5;
+pub(crate) const FOCUS_RING_RADIUS: u8 = 4;
+
+pub(crate) fn focus_ring(colours: &Palette) -> Stroke {
+    Stroke::new(FOCUS_RING_WIDTH, colours.accent)
+}
+
 /// A list row. Selection keeps the teal wash. Hover only lifts the fill,
 /// so a hovered row does not read as the selected one.
 pub(crate) fn row_fill(colours: &Palette, selected: bool, hovered: bool) -> Color32 {

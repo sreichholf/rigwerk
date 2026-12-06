@@ -41,10 +41,12 @@ pub(crate) use text_field::TextField;
 pub(crate) use slider::nudge_slider;
 
 use eframe::egui;
-use egui::{Align, Color32, CornerRadius, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2};
+use egui::{Align, Color32, CornerRadius, FontId, Layout, Rect, RichText, Sense, Vec2};
 
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, with_alpha, Palette, TypeRole};
+use crate::ui::theme::{
+    focus_ring, font, palette, with_alpha, Palette, TypeRole, FOCUS_RING_RADIUS,
+};
 use rigwerk_audio::EngineState;
 
 /// One setting row's height and its readout width: the path and output
@@ -63,8 +65,8 @@ pub(crate) fn palette_focus(ui: &egui::Ui, response: &egui::Response, rect: Rect
     if response.has_focus() {
         ui.painter().rect_stroke(
             rect,
-            CornerRadius::same(4),
-            Stroke::new(1.5, palette(ui.ctx()).accent),
+            CornerRadius::same(FOCUS_RING_RADIUS),
+            focus_ring(palette(ui.ctx())),
             egui::StrokeKind::Inside,
         );
     }

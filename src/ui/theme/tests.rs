@@ -2,8 +2,9 @@ use eframe::egui;
 use egui::Color32;
 
 use super::{
-    control_face, dash_colour, font, hex, hover_cursor, led_colour, palette, row_fill, type_size,
-    Face, Palette, TypeRole, DARK, LIGHT, PATH_COLOUR_NAMES,
+    control_face, dash_colour, focus_ring, font, hex, hover_cursor, led_colour, palette, row_fill,
+    type_size, Face, Palette, TypeRole, DARK, FOCUS_RING_RADIUS, FOCUS_RING_WIDTH, LIGHT,
+    PATH_COLOUR_NAMES,
 };
 
 fn channel(c: u8) -> f64 {
@@ -162,6 +163,15 @@ fn a_control_face_lights_its_border_and_keeps_its_fill() {
     assert_eq!(led_colour(p, false, true), p.text2);
     assert_eq!(led_colour(p, true, false), p.accent);
     assert_eq!(led_colour(p, true, true), p.accent_text);
+}
+
+#[test]
+fn the_focus_ring_geometry_is_the_control_spec() {
+    assert_eq!(FOCUS_RING_RADIUS, 4);
+    assert_eq!(FOCUS_RING_WIDTH, 1.5);
+    let ring = focus_ring(&DARK);
+    assert_eq!(ring.width, FOCUS_RING_WIDTH);
+    assert_eq!(ring.color, DARK.accent);
 }
 
 #[test]
