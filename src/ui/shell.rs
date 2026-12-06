@@ -13,7 +13,7 @@ use crate::app::settings::rate_label;
 use crate::app::{Page, RigWerkApp};
 use crate::ui::brand;
 use crate::ui::theme::{font, palette, tune_button_visuals, tune_ghost_visuals, Face, TypeRole};
-use crate::ui::widgets::{engine_state_label, segmented, text_width};
+use crate::ui::widgets::{engine_state_label, row_info, segmented, text_width};
 use rigwerk_audio::EngineState;
 
 const DRAWER_W: f32 = 460.0;
@@ -679,7 +679,16 @@ impl RigWerkApp {
                                 );
                             }
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if banner_button(ui, "×").on_hover_text("Close").clicked() {
+                                let close = banner_button(ui, "×");
+                                row_info(
+                                    &close,
+                                    egui::Role::Button,
+                                    true,
+                                    "Close",
+                                    None,
+                                    Some("×".to_owned()),
+                                );
+                                if close.on_hover_text("Close").clicked() {
                                     self.close_drawer();
                                 }
                             });

@@ -589,6 +589,32 @@ fn the_drawer_scrim_keeps_the_default_cursor() {
 }
 
 #[test]
+fn the_drawer_close_is_named_close_not_the_glyph() {
+    let mut app = blank_app();
+    app.open_issues();
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::ui::theme::configure_style(&ctx);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+    let mut tree = None;
+    for _ in 0..2 {
+        tree = run_frame(&ctx, test_input(None), |ui| {
+            app.drawer_host(ui.ctx(), screen);
+        })
+        .platform_output
+        .accesskit_update;
+    }
+    let tree = tree.expect("accesskit tree");
+    let close = node_named(&tree, "Close");
+    assert_eq!(close.role(), egui::Role::Button);
+    assert_eq!(close.value(), Some("×"));
+    assert!(
+        tree.nodes.iter().all(|(_, node)| node.label() != Some("×")),
+        "the glyph is not the control's name"
+    );
+}
+
+#[test]
 fn the_sheet_edge_uses_a_resize_cursor_and_a_drag_grows_it() {
     let mut app = blank_app();
     app.open_sheet(Sheet::Diagnostics);
