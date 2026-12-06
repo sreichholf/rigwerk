@@ -3,7 +3,7 @@ use egui::{pos2, vec2, Event, Key, Modifiers, Pos2};
 
 use crate::app::blank_app;
 use crate::app::issues::StopReason;
-use crate::app::screen::{Drawer, SetupSection, Sheet};
+use crate::app::screen::{format_ms, Drawer, SetupSection, Sheet};
 use crate::app::Page;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
 use rigwerk_audio::CallbackFailure;
@@ -13,7 +13,8 @@ use super::{title_bar_fit, TitleBarFit, TitleBarWidths};
 #[test]
 fn the_title_bar_names_mute_setup_and_the_tuner_but_no_classic_menu() {
     let mut app = blank_app();
-    let tree = accesskit_frame(|ui| app.title_bar(ui));
+    let heard = app.heard_estimate();
+    let tree = accesskit_frame(|ui| app.title_bar(ui, &heard));
     let _ = node_named(&tree, "Mute");
     let _ = node_named(&tree, "Setup");
     let _ = node_named(&tree, "Tuner");
@@ -29,9 +30,10 @@ fn the_title_bar_names_mute_setup_and_the_tuner_but_no_classic_menu() {
 #[test]
 fn the_view_switch_stays_on_the_title_bar_on_every_screen() {
     let mut app = blank_app();
+    let heard = app.heard_estimate();
     for page in [Page::Console, Page::Tuner, Page::Setup] {
         app.page = page;
-        let tree = accesskit_frame(|ui| app.title_bar(ui));
+        let tree = accesskit_frame(|ui| app.title_bar(ui, &heard));
         let _ = node_named(&tree, "Mixer");
         let _ = node_named(&tree, "Board");
     }
@@ -100,6 +102,7 @@ fn title_bar_at(app: &mut crate::app::RigWerkApp) -> egui::accesskit::TreeUpdate
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     crate::ui::theme::configure_style(&ctx);
+    let heard = app.heard_estimate();
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -110,7 +113,7 @@ fn title_bar_at(app: &mut crate::app::RigWerkApp) -> egui::accesskit::TreeUpdate
     run_frame(&ctx, input, |ui| {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(12, 10))
-            .show(ui, |ui| app.title_bar(ui));
+            .show(ui, |ui| app.title_bar(ui, &heard));
     })
     .platform_output
     .accesskit_update
@@ -184,13 +187,14 @@ fn clicking_a_view_leaves_the_tuner_for_the_console() {
         )),
         ..Default::default()
     };
-    let tree = run_frame(&ctx, input.clone(), |ui| app.title_bar(ui))
+    let heard = app.heard_estimate();
+    let tree = run_frame(&ctx, input.clone(), |ui| app.title_bar(ui, &heard))
         .platform_output
         .accesskit_update
         .expect("accesskit tree");
     let at = centre(&tree, "Mixer");
     input.events = vec![Event::PointerMoved(at), button(at, true), button(at, false)];
-    let _ = run_frame(&ctx, input, |ui| app.title_bar(ui));
+    let _ = run_frame(&ctx, input, |ui| app.title_bar(ui, &heard));
     assert_eq!(app.page, Page::Console);
     assert!(!app.chrome.board);
 }
@@ -220,11 +224,13 @@ fn click_in(
 }
 
 fn click_title_bar(app: &mut crate::app::RigWerkApp, label: &str) {
-    click_in(app, label, |app, ui| app.title_bar(ui));
+    let heard = app.heard_estimate();
+    click_in(app, label, |app, ui| app.title_bar(ui, &heard));
 }
 
 fn click_status_bar(app: &mut crate::app::RigWerkApp, label: &str) {
-    click_in(app, label, |app, ui| app.status_bar(ui));
+    let heard = app.heard_estimate();
+    click_in(app, label, |app, ui| app.status_bar(ui, &heard));
 }
 
 fn click_error_banner(app: &mut crate::app::RigWerkApp, label: &str) {
@@ -358,9 +364,29 @@ fn the_banner_diagnostics_button_on_another_screen_returns_to_the_console() {
 #[test]
 fn the_status_bar_names_the_issue_count_and_the_log() {
     let mut app = blank_app();
-    let tree = accesskit_frame(|ui| app.status_bar(ui));
+    let heard = app.heard_estimate();
+    let tree = accesskit_frame(|ui| app.status_bar(ui, &heard));
     let _ = node_named(&tree, "No issues");
     let _ = node_named(&tree, "Log ▴");
+}
+
+#[test]
+fn the_status_bar_names_the_heard_estimate() {
+    let mut app = blank_app();
+    app.sample_rate = 48_000;
+    app.engine.screenshot_path_latency(0, 480);
+    let heard = app.heard_estimate();
+    let bridge = format_ms(app.latency_ms());
+    assert_ne!(
+        format_ms(heard.total_ms),
+        bridge,
+        "the chain latency is not in the bridge-only estimate"
+    );
+    assert!(
+        app.status_latency(&heard)
+            .starts_with(&format!("Estimated {}", format_ms(heard.total_ms))),
+        "the status bar shows the estimate the title bar shows"
+    );
 }
 
 #[test]

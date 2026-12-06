@@ -63,7 +63,12 @@ impl RigWerkApp {
             ui.spacing_mut().item_spacing.x = 24.0;
             stat(ui, "Peak in", &format!("{peak_in:.1} dBFS"), colours);
             stat(ui, "Peak out", &format!("{peak_out:.1} dBFS"), colours);
-            stat(ui, "Estimated", &format_ms(self.latency_ms()), colours);
+            stat(
+                ui,
+                "Estimated",
+                &format_ms(self.heard_estimate().total_ms),
+                colours,
+            );
             stat(
                 ui,
                 "Samples",

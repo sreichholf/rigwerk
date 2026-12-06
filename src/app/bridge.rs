@@ -533,7 +533,9 @@ impl RigWerkApp {
     }
 
     /// Input block, bridge buffer and output step.  AD/DA, the driver,
-    /// plugins and alignment are not included.
+    /// plugins and alignment are not included.  Test-only: the bars and the
+    /// sheets show [`Self::heard_estimate`].
+    #[cfg(test)]
     pub(crate) fn latency_ms(&self) -> f32 {
         self.latency_parts().bridge_ms()
     }
@@ -824,6 +826,7 @@ impl LatencyParts {
         self.output_reported && self.output_rate_reported
     }
 
+    #[cfg(test)]
     pub(crate) fn bridge_ms(&self) -> f32 {
         ((self.input_block + self.bridge_buffer) as f32 / self.input_rate.max(1) as f32
             + self.output_step as f32 / self.output_rate.max(1) as f32)

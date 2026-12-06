@@ -49,6 +49,8 @@ impl eframe::App for RigWerkApp {
         // Screenshots need a painted frame, so they stay on the drawing side.
         self.handle_screenshot(&ctx);
 
+        // The title bar and the status bar show the same estimate.
+        let heard = self.heard_estimate();
         let colours = palette(root.ctx());
         let bar = colours.bar;
         egui::Panel::top("rigwerk_title")
@@ -60,7 +62,7 @@ impl eframe::App for RigWerkApp {
                     .fill(bar)
                     .inner_margin(Margin::symmetric(12, 10)),
             )
-            .show(root, |ui| self.title_bar(ui));
+            .show(root, |ui| self.title_bar(ui, &heard));
 
         if self.banner_open() {
             egui::Panel::top("rigwerk_banner")
@@ -86,7 +88,7 @@ impl eframe::App for RigWerkApp {
                     .fill(bar)
                     .inner_margin(Margin::symmetric(12, 6)),
             )
-            .show(root, |ui| self.status_bar(ui));
+            .show(root, |ui| self.status_bar(ui, &heard));
 
         let margin = if self.page == Page::Console {
             Margin::same(12)

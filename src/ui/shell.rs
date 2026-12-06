@@ -6,6 +6,7 @@ use std::time::Instant;
 use eframe::egui;
 use egui::{Align, CornerRadius, Layout, Margin, RichText, Stroke, Vec2};
 
+use crate::app::budget::HeardEstimate;
 use crate::app::issues::StopReason;
 use crate::app::screen::{format_ms, Drawer, SetupSection, Sheet, SHEET_MIN};
 use crate::app::settings::rate_label;
@@ -74,12 +75,12 @@ pub(crate) fn title_bar_fit(widths: TitleBarWidths) -> TitleBarFit {
 }
 
 impl RigWerkApp {
-    pub(crate) fn title_bar(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn title_bar(&mut self, ui: &mut egui::Ui, heard: &HeardEstimate) {
         let colours = palette(ui.ctx());
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = BAR_GAP;
             ui.set_height(BAR_CONTROL_H);
-            let fit = title_bar_fit(self.title_bar_widths(ui));
+            let fit = title_bar_fit(self.title_bar_widths(ui, heard));
             let mark = brand::texture(ui.ctx(), brand::Mark::Compact);
             let response = ui
                 .add(
@@ -106,7 +107,7 @@ impl RigWerkApp {
             self.session_button(ui, fit.session);
             self.bridge_control(ui);
             if fit.show_latency {
-                self.latency_readout(ui);
+                self.latency_readout(ui, heard);
             }
             self.record_control(ui);
             self.metronome_control(ui, fit.show_beat);
@@ -143,7 +144,7 @@ impl RigWerkApp {
     /// Every label the bar shows now, in the fonts it draws them with.  The
     /// gaps count the separators once each; the latency carries its own, so
     /// hiding it drops both.
-    fn title_bar_widths(&self, ui: &egui::Ui) -> TitleBarWidths {
+    fn title_bar_widths(&self, ui: &egui::Ui, heard: &HeardEstimate) -> TitleBarWidths {
         let control_font = font(Face::Sans, TypeRole::Control);
         let title_font = font(Face::Sans, TypeRole::Title);
         let secondary_font = font(Face::Mono, TypeRole::Secondary);
@@ -180,7 +181,7 @@ impl RigWerkApp {
             // label always adds its own gap.
             core: items.iter().sum::<f32>() + 13.0 * gap,
             session: button(&self.session_label(), &control_font),
-            latency: text_width(ui, &self.latency_label(), &secondary_font) + gap,
+            latency: text_width(ui, &Self::latency_label(heard), &secondary_font) + gap,
             beat: (button(&beat, &control_font) - button(&plain, &control_font)).max(0.0),
             session_floor: text_width(ui, "…", &control_font),
         }
@@ -228,19 +229,21 @@ impl RigWerkApp {
         }
     }
 
-    fn latency_readout(&mut self, ui: &mut egui::Ui) {
+    fn latency_readout(&mut self, ui: &mut egui::Ui, heard: &HeardEstimate) {
         let colours = palette(ui.ctx());
         ui.label(
-            RichText::new(self.latency_label())
+            RichText::new(Self::latency_label(heard))
                 .font(font(Face::Mono, TypeRole::Secondary))
                 .color(colours.text2),
         )
-        .on_hover_text(self.heard_summary());
+        .on_hover_ui(|ui| {
+            ui.label(self.heard_summary());
+        });
     }
 
     /// The clock output's estimate, as the bar shows it.
-    pub(crate) fn latency_label(&self) -> String {
-        format!("≈ {}", format_ms(self.heard_estimate().total_ms))
+    fn latency_label(heard: &HeardEstimate) -> String {
+        format!("≈ {}", format_ms(heard.total_ms))
     }
 
     fn mute_button(&mut self, ui: &mut egui::Ui) {
@@ -354,7 +357,7 @@ impl RigWerkApp {
 
     /// The right side is laid out first, so a long line is cut instead of
     /// running under it.
-    pub(crate) fn status_bar(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn status_bar(&mut self, ui: &mut egui::Ui, heard: &HeardEstimate) {
         let colours = palette(ui.ctx());
         let now = Instant::now();
         ui.spacing_mut().item_spacing.x = 14.0;
@@ -403,7 +406,7 @@ impl RigWerkApp {
                 {
                     self.open_setup(SetupSection::Devices);
                 }
-                let latency = self.status_latency();
+                let latency = self.status_latency(heard);
                 let latency_response = status_label(ui, &latency);
                 let stale = self
                     .measured_latency
@@ -505,8 +508,8 @@ impl RigWerkApp {
         line
     }
 
-    fn status_latency(&self) -> String {
-        let estimated = format_ms(self.latency_ms());
+    fn status_latency(&self, heard: &HeardEstimate) -> String {
+        let estimated = format_ms(heard.total_ms);
         match self.measured_latency.as_ref() {
             Some(measured) => match measured.stale_reason(&self.latency_conditions()) {
                 None => format!(
