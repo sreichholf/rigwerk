@@ -1,7 +1,7 @@
 use super::{
     candidate_from_clap, candidates_from_bundle, category_tag, declared_channels, position_phrase,
-    sanitize_effect_ids, visible_effects, EffectFilter, EffectId, PluginCandidate, SCAN_GRACE,
-    SCAN_TIMEOUT,
+    sanitize_effect_ids, visible_effects, EffectFilter, EffectId, PluginBrowser, PluginCandidate,
+    SCAN_GRACE, SCAN_TIMEOUT,
 };
 use rigwerk_audio::vst3::TestBundles;
 use rigwerk_audio::PluginFormat;
@@ -248,6 +248,50 @@ fn a_finished_scan_is_applied_and_clears_the_wait() {
     assert!(!app.plugin_browser.scanning);
     assert!(app.plugin_browser.receiver.is_none());
     assert_eq!(app.plugin_browser.scan_deadline, None);
+}
+
+#[test]
+fn every_row_input_rebuilds_the_browser_cache() {
+    fn rows(browser: &mut PluginBrowser) -> Vec<usize> {
+        let rows = browser.take_visible_rows();
+        browser.restore_visible_rows(rows.clone());
+        rows
+    }
+
+    let mut app = crate::app::blank_app();
+    let mut clap = listed("Amp", "", "Amp");
+    clap.format = PluginFormat::Clap;
+    clap.path = PathBuf::from("Amp.clap");
+    app.plugin_browser.library = vec![listed("Room", "", "Reverb"), clap];
+
+    assert_eq!(rows(&mut app.plugin_browser), [1, 0], "Amp before Room");
+    let mut built = app.plugin_browser.rows_rebuilt();
+
+    app.plugin_browser.show_clap = false;
+    assert_eq!(rows(&mut app.plugin_browser), [0]);
+    assert!(app.plugin_browser.rows_rebuilt() > built, "format chip");
+    built = app.plugin_browser.rows_rebuilt();
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.plugin_browser.scanning = true;
+    app.plugin_browser.receiver = Some(rx);
+    app.plugin_browser.scan_deadline = Some(std::time::Instant::now() + SCAN_TIMEOUT);
+    tx.send(vec![
+        listed("Tone", "", "Filter"),
+        listed("Room", "", "Reverb"),
+    ])
+    .expect("send");
+    app.poll_plugin_scan();
+    assert_eq!(rows(&mut app.plugin_browser), [1, 0], "Room before Tone");
+    assert!(app.plugin_browser.rows_rebuilt() > built, "scan result");
+
+    app.plugin_browser.filter = EffectFilter::Recent;
+    assert!(rows(&mut app.plugin_browser).is_empty(), "nothing recent");
+    built = app.plugin_browser.rows_rebuilt();
+    let tone = app.plugin_browser.library[0].clone();
+    app.remember_recent(&tone);
+    assert_eq!(rows(&mut app.plugin_browser), [0]);
+    assert!(app.plugin_browser.rows_rebuilt() > built, "recent entry");
 }
 
 #[test]

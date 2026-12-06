@@ -4,9 +4,7 @@
 use eframe::egui;
 use egui::{Align, CornerRadius, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
-use crate::app::plugins::{
-    category_tags, position_phrase, visible_effects, EffectFilter, PluginCandidate,
-};
+use crate::app::plugins::{category_tags, position_phrase, EffectFilter, PluginCandidate};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, row_fill, tune_button_visuals, TypeRole};
@@ -65,22 +63,7 @@ impl RigWerkApp {
         let tags = category_tags(&self.plugin_browser.library);
         filters(ui, self, &tags);
 
-        let rows: Vec<PluginCandidate> = {
-            let browser = &self.plugin_browser;
-            visible_effects(
-                &browser.library,
-                &browser.search,
-                &browser.filter,
-                browser.show_vst3,
-                browser.show_clap,
-                browser.show_lv2,
-                &browser.favourites,
-                &browser.recent,
-            )
-            .into_iter()
-            .cloned()
-            .collect()
-        };
+        let rows = self.plugin_browser.take_visible_rows();
         if !rows.is_empty() {
             if up {
                 self.plugin_browser.chosen = self.plugin_browser.chosen.saturating_sub(1);
@@ -110,10 +93,14 @@ impl RigWerkApp {
             self.toggle_favourite(&candidate);
         }
         if enter || shift_enter {
-            if let Some(candidate) = rows.get(self.plugin_browser.chosen).cloned() {
+            if let Some(candidate) = rows
+                .get(self.plugin_browser.chosen)
+                .map(|index| self.plugin_browser.library[*index].clone())
+            {
                 picked = Some((candidate, shift_enter));
             }
         }
+        self.plugin_browser.restore_visible_rows(rows);
         if let Some((candidate, open_editor)) = picked {
             self.add_listed_effect(&candidate, open_editor);
         }
@@ -246,7 +233,7 @@ fn format_chip(ui: &mut egui::Ui, app: &mut RigWerkApp, format: PluginFormat) {
 fn list(
     ui: &mut egui::Ui,
     app: &mut RigWerkApp,
-    rows: &[PluginCandidate],
+    rows: &[usize],
     picked: &mut Option<(PluginCandidate, bool)>,
     starred: &mut Option<PluginCandidate>,
 ) {
@@ -302,12 +289,14 @@ fn list(
                     let rect = Rect::from_x_y_ranges(ui.max_rect().x_range(), y_min..=y_max);
                     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                         ui.skip_ahead_auto_ids(min_row);
-                        for (index, candidate) in rows
+                        for (row, index) in rows
                             .iter()
+                            .copied()
                             .enumerate()
                             .skip(min_row)
                             .take(max_row.saturating_sub(min_row))
                         {
+                            let candidate = &app.plugin_browser.library[index];
                             let holders = holder_names(app, candidate);
                             let favourite = app
                                 .plugin_browser
@@ -318,11 +307,11 @@ fn list(
                                 ui,
                                 candidate,
                                 &query,
-                                index == chosen,
+                                row == chosen,
                                 favourite,
                                 &holders,
                             ) {
-                                Some(RowAction::Choose) => app.plugin_browser.chosen = index,
+                                Some(RowAction::Choose) => app.plugin_browser.chosen = row,
                                 Some(RowAction::Add) => *picked = Some((candidate.clone(), false)),
                                 Some(RowAction::Favourite) => *starred = Some(candidate.clone()),
                                 None => {}

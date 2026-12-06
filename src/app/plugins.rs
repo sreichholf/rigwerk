@@ -127,12 +127,8 @@ pub(crate) fn position_phrase(names: &[String], position: usize) -> String {
     }
 }
 
-/// The library rows the browser shows, best match first.
-///
-/// A search matches the name, the maker, the format and the category.  A
-/// name that starts with the query ranks above one that contains it, and
-/// a favourite ranks above the rest of that tier.  Recent use is the
-/// Recent chip, not another sort of the whole library.
+/// [`ranked_indices`] as references, for the tests.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn visible_effects<'a>(
     library: &'a [PluginCandidate],
@@ -144,25 +140,79 @@ pub(crate) fn visible_effects<'a>(
     favourites: &[EffectId],
     recent: &[EffectId],
 ) -> Vec<&'a PluginCandidate> {
+    ranked_indices(
+        library, query, filter, show_vst3, show_clap, show_lv2, favourites, recent,
+    )
+    .into_iter()
+    .map(|index| &library[index])
+    .collect()
+}
+
+/// The library rows the browser shows, best match first, as indices into
+/// the library.
+///
+/// A search matches the name, the maker, the format and the category.  A
+/// name that starts with the query ranks above one that contains it, and
+/// a favourite ranks above the rest of that tier.  Recent use is the
+/// Recent chip, not another sort of the whole library.
+///
+/// The lowercased name and the rank are computed once per row, not once per
+/// comparison.
+#[allow(clippy::too_many_arguments)]
+fn ranked_indices(
+    library: &[PluginCandidate],
+    query: &str,
+    filter: &EffectFilter,
+    show_vst3: bool,
+    show_clap: bool,
+    show_lv2: bool,
+    favourites: &[EffectId],
+    recent: &[EffectId],
+) -> Vec<usize> {
     let query = query.trim().to_lowercase();
-    let mut rows: Vec<&PluginCandidate> = library
+    let mut rows: Vec<(usize, Ranked)> = library
         .iter()
-        .filter(|candidate| format_shown(candidate.format, show_vst3, show_clap, show_lv2))
-        .filter(|candidate| filter_shown(candidate, filter, favourites, recent))
-        .filter(|candidate| match_rank(candidate, &query).is_some())
+        .enumerate()
+        .filter(|(_, candidate)| format_shown(candidate.format, show_vst3, show_clap, show_lv2))
+        .filter(|(_, candidate)| filter_shown(candidate, filter, favourites, recent))
+        .filter_map(|(index, candidate)| {
+            let name = candidate.name.to_lowercase();
+            match_rank(candidate, &name, &query).map(|matched| {
+                let favourite = u8::from(!favourites.iter().any(|id| id.matches(candidate)));
+                (
+                    index,
+                    Ranked {
+                        matched,
+                        favourite,
+                        name,
+                    },
+                )
+            })
+        })
         .collect();
     if matches!(filter, EffectFilter::Recent) {
-        rows.sort_by(|left, right| {
-            recent_rank(left, recent)
-                .cmp(&recent_rank(right, recent))
-                .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+        rows.sort_by(|(left_index, left), (right_index, right)| {
+            recent_rank(&library[*left_index], recent)
+                .cmp(&recent_rank(&library[*right_index], recent))
+                .then_with(|| left.name.cmp(&right.name))
         });
     } else {
-        rows.sort_by(|left, right| {
-            rank_key(left, &query, favourites).cmp(&rank_key(right, &query, favourites))
+        rows.sort_by(|(_, left), (_, right)| {
+            (left.matched, left.favourite, &left.name).cmp(&(
+                right.matched,
+                right.favourite,
+                &right.name,
+            ))
         });
     }
-    rows
+    rows.into_iter().map(|(index, _)| index).collect()
+}
+
+/// One row's sort key, lowercased once.
+struct Ranked {
+    matched: u8,
+    favourite: u8,
+    name: String,
 }
 
 fn format_shown(format: PluginFormat, show_vst3: bool, show_clap: bool, show_lv2: bool) -> bool {
@@ -189,11 +239,11 @@ fn filter_shown(
 
 /// `0` is a name prefix, `1` a name containing the query, `2` another
 /// field.  `None` does not match.  An empty query matches everything as `1`.
-fn match_rank(candidate: &PluginCandidate, query: &str) -> Option<u8> {
+/// `name` is already lowercased.
+fn match_rank(candidate: &PluginCandidate, name: &str, query: &str) -> Option<u8> {
     if query.is_empty() {
         return Some(1);
     }
-    let name = candidate.name.to_lowercase();
     if name.starts_with(query) {
         return Some(0);
     }
@@ -209,17 +259,6 @@ fn match_rank(candidate: &PluginCandidate, query: &str) -> Option<u8> {
     } else {
         None
     }
-}
-
-/// Sort key: closer name match, then favourite, then name.
-fn rank_key(candidate: &PluginCandidate, query: &str, favourites: &[EffectId]) -> (u8, u8, String) {
-    let matched = match_rank(candidate, query).unwrap_or(3);
-    let favourite = if favourites.iter().any(|id| id.matches(candidate)) {
-        0
-    } else {
-        1
-    };
-    (matched, favourite, candidate.name.to_lowercase())
 }
 
 /// Newest recent effect first.  Missing ids sort last.
@@ -266,6 +305,20 @@ fn declared_channels(tags: &[String]) -> Option<u32> {
     }
 }
 
+/// The ordered library indices the browser last filtered, with the inputs
+/// that produced them.
+struct VisibleRows {
+    search: String,
+    filter: EffectFilter,
+    show_vst3: bool,
+    show_clap: bool,
+    show_lv2: bool,
+    favourites: u64,
+    recent: u64,
+    library: u64,
+    indices: Vec<usize>,
+}
+
 pub(crate) struct PluginBrowser {
     pub(crate) library: Vec<PluginCandidate>,
     /// A scan is running and not yet given up on.  True only while
@@ -296,6 +349,15 @@ pub(crate) struct PluginBrowser {
     pub(crate) recent: Vec<EffectId>,
     /// The screenshot hook has already opened the column.
     pub(crate) screenshot_ready: bool,
+    visible: Option<VisibleRows>,
+    /// Bumped by every write to `library`.
+    library_revision: u64,
+    /// Bumped by every write to `favourites`.
+    favourites_revision: u64,
+    /// Bumped by every write to `recent`.
+    recent_revision: u64,
+    /// How often the rows were filtered and sorted.  A test reads it.
+    rows_rebuilt: u64,
 }
 
 impl Default for PluginBrowser {
@@ -320,6 +382,11 @@ impl Default for PluginBrowser {
             favourites: Vec::new(),
             recent: Vec::new(),
             screenshot_ready: false,
+            visible: None,
+            library_revision: 0,
+            favourites_revision: 0,
+            recent_revision: 0,
+            rows_rebuilt: 0,
         }
     }
 }
@@ -388,6 +455,68 @@ impl PluginBrowser {
         self.receiver = None;
         self.scanning = false;
         self.scan_deadline = None;
+    }
+
+    /// The library indices the browser shows, taken out so painting can
+    /// mutate the browser while it walks them.  Put them back with
+    /// [`PluginBrowser::restore_visible_rows`].
+    pub(crate) fn take_visible_rows(&mut self) -> Vec<usize> {
+        self.refresh_visible_rows();
+        self.visible
+            .as_mut()
+            .map(|rows| std::mem::take(&mut rows.indices))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn restore_visible_rows(&mut self, indices: Vec<usize>) {
+        if let Some(rows) = self.visible.as_mut() {
+            rows.indices = indices;
+        }
+    }
+
+    /// Rebuilds the order only when an input changed.  Filtering and sorting
+    /// the whole library every frame is the browser's largest cost.
+    fn refresh_visible_rows(&mut self) {
+        let stale = self.visible.as_ref().is_none_or(|rows| {
+            rows.search != self.search
+                || rows.filter != self.filter
+                || rows.show_vst3 != self.show_vst3
+                || rows.show_clap != self.show_clap
+                || rows.show_lv2 != self.show_lv2
+                || rows.favourites != self.favourites_revision
+                || rows.recent != self.recent_revision
+                || rows.library != self.library_revision
+        });
+        if !stale {
+            return;
+        }
+        let indices = ranked_indices(
+            &self.library,
+            &self.search,
+            &self.filter,
+            self.show_vst3,
+            self.show_clap,
+            self.show_lv2,
+            &self.favourites,
+            &self.recent,
+        );
+        self.visible = Some(VisibleRows {
+            search: self.search.clone(),
+            filter: self.filter.clone(),
+            show_vst3: self.show_vst3,
+            show_clap: self.show_clap,
+            show_lv2: self.show_lv2,
+            favourites: self.favourites_revision,
+            recent: self.recent_revision,
+            library: self.library_revision,
+            indices,
+        });
+        self.rows_rebuilt = self.rows_rebuilt.wrapping_add(1);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn rows_rebuilt(&self) -> u64 {
+        self.rows_rebuilt
     }
 }
 
@@ -743,6 +872,8 @@ impl RigWerkApp {
             .position(|have| have.same(&id))
         {
             self.plugin_browser.favourites.remove(index);
+            self.plugin_browser.favourites_revision =
+                self.plugin_browser.favourites_revision.wrapping_add(1);
             return;
         }
         // A favourite of a row that cannot load would never match again.
@@ -751,6 +882,8 @@ impl RigWerkApp {
             return;
         }
         self.plugin_browser.favourites.push(id);
+        self.plugin_browser.favourites_revision =
+            self.plugin_browser.favourites_revision.wrapping_add(1);
     }
 
     fn remember_recent(&mut self, candidate: &PluginCandidate) {
@@ -758,6 +891,7 @@ impl RigWerkApp {
         self.plugin_browser.recent.retain(|have| !have.same(&id));
         self.plugin_browser.recent.push(id);
         sanitize_effect_ids(&mut self.plugin_browser.recent, true);
+        self.plugin_browser.recent_revision = self.plugin_browser.recent_revision.wrapping_add(1);
     }
 
     /// Puts a stand-in effect on path `slot` for a screenshot of the effect
@@ -797,6 +931,8 @@ impl RigWerkApp {
         }
         if self.plugin_browser.library.is_empty() && !self.plugin_browser.scanning {
             self.plugin_browser.library = screenshot_library();
+            self.plugin_browser.library_revision =
+                self.plugin_browser.library_revision.wrapping_add(1);
             if let Some(first) = self.plugin_browser.library.first() {
                 let id = EffectId::from_candidate(first);
                 if !self
@@ -806,6 +942,8 @@ impl RigWerkApp {
                     .any(|have| have.same(&id))
                 {
                     self.plugin_browser.favourites.push(id);
+                    self.plugin_browser.favourites_revision =
+                        self.plugin_browser.favourites_revision.wrapping_add(1);
                 }
             }
         }
@@ -830,6 +968,8 @@ impl RigWerkApp {
             // and its rows are worth more than a fresh start.
             Some(Ok(library)) => {
                 self.plugin_browser.library = library;
+                self.plugin_browser.library_revision =
+                    self.plugin_browser.library_revision.wrapping_add(1);
                 self.plugin_browser.stop_waiting();
                 self.push_log(
                     format!(
