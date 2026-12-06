@@ -1,8 +1,10 @@
 use super::{
-    body_note, control_value, editor_button, state_word, FAILED_CONTROLS, NOT_LOADED, NO_CONTROLS,
-    OWN_CONTROLS, STATE_ACTIVE, STATE_BYPASSED, STATE_NOT_LOADED,
+    body_note, control_value, editor_button, state_word, FAILED_CONTROLS, FILTER_MIN_CONTROLS,
+    NOT_LOADED, NO_CONTROLS, OWN_CONTROLS, STATE_ACTIVE, STATE_BYPASSED, STATE_NOT_LOADED,
 };
-use rigwerk_audio::{PluginFormat, PluginParamView, PluginView};
+use crate::app::{blank_app, RigWerkApp};
+use crate::ui::widgets::{run_frame, test_input};
+use rigwerk_audio::{PluginFormat, PluginParamView, PluginPref, PluginView};
 
 fn parameter(display: &str, unit: &str, value: f64) -> PluginParamView {
     PluginParamView {
@@ -62,6 +64,138 @@ fn a_control_prefers_the_plugin_own_display() {
 fn the_effect_body_texts_name_what_it_shows() {
     assert!(NO_CONTROLS.contains("no controls"));
     assert!(OWN_CONTROLS.contains("draws its own"));
+}
+
+fn missing(path: &str) -> PluginPref {
+    PluginPref {
+        path: path.to_owned(),
+        name: path.to_owned(),
+        ..PluginPref::default()
+    }
+}
+
+fn draw_effect(ctx: &egui::Context, app: &mut RigWerkApp, index: usize) {
+    let _ = run_frame(ctx, test_input(None), |ui| app.effect_sheet(ui, 0, index));
+}
+
+fn clap_pref(tag: &str) -> PluginPref {
+    PluginPref {
+        name: tag.to_owned(),
+        path: format!("{}{tag}", rigwerk_audio::TEST_PATH),
+        format: PluginFormat::Clap,
+        class_id: Some(tag.to_owned()),
+        ..PluginPref::default()
+    }
+}
+
+#[test]
+fn a_short_control_list_shows_every_row_and_hides_the_filter() {
+    let _main = rigwerk_audio::claim_main_thread();
+    let _loader = rigwerk_audio::set_test_loader(|_pref, _rate| {
+        Ok((
+            rigwerk_audio::clap::tests::fake_plugin_with_params_for_test(),
+            false,
+        ))
+    });
+    let mut app = blank_app();
+    app.engine
+        .add_plugin(0, clap_pref("short"))
+        .expect("load the fake effect");
+    let views = app.engine_plugin_views(0);
+    let view = views.first().expect("one effect");
+    assert!(view.loaded());
+    assert!(
+        view.parameters.len() < FILTER_MIN_CONTROLS,
+        "the fake reports two controls"
+    );
+    app.plugin_param_filter = "no such control".to_owned();
+
+    let tree = accesskit_frame(|ui| app.effect_sheet(ui, 0, 0));
+    for parameter in view.parameters.iter() {
+        let _ = node_named(&tree, &parameter.name);
+    }
+    assert!(
+        tree.nodes
+            .iter()
+            .all(|(_, node)| node.role() != egui::accesskit::Role::TextInput),
+        "the filter field is hidden below {FILTER_MIN_CONTROLS} controls"
+    );
+}
+
+#[test]
+fn a_short_plugin_replacement_clears_the_filter() {
+    let _main = rigwerk_audio::claim_main_thread();
+    let _loader = rigwerk_audio::set_test_loader(|_pref, _rate| {
+        Ok((
+            rigwerk_audio::clap::tests::fake_plugin_with_params_for_test(),
+            false,
+        ))
+    });
+    let ctx = egui::Context::default();
+    let mut app = blank_app();
+    app.engine
+        .add_plugin(0, clap_pref("first"))
+        .expect("load the first fake effect");
+    app.engine
+        .add_plugin(0, clap_pref("second"))
+        .expect("load the second fake effect");
+    let views = app.engine_plugin_views(0);
+    assert_eq!(views.len(), 2);
+    assert!(views
+        .iter()
+        .all(|view| { view.loaded() && view.parameters.len() < FILTER_MIN_CONTROLS }));
+
+    app.plugin_param_filter = "gain".to_owned();
+    draw_effect(&ctx, &mut app, 0);
+    draw_effect(&ctx, &mut app, 0);
+    assert_eq!(app.plugin_param_filter, "gain");
+
+    draw_effect(&ctx, &mut app, 1);
+    assert!(
+        app.plugin_param_filter.is_empty(),
+        "a different plugin kind clears the filter even with fewer than {FILTER_MIN_CONTROLS} controls"
+    );
+}
+
+#[test]
+fn the_control_filter_belongs_to_the_plugin_that_showed_it() {
+    let ctx = egui::Context::default();
+    let mut app = blank_app();
+    app.engine
+        .restore_plugins(0, vec![missing("A.vst3"), missing("A.vst3")]);
+    app.plugin_param_filter = "gain".to_owned();
+
+    draw_effect(&ctx, &mut app, 0);
+    draw_effect(&ctx, &mut app, 0);
+    assert_eq!(
+        app.plugin_param_filter, "gain",
+        "the same effect keeps its filter"
+    );
+
+    // The same plugin at another chain position is still the same effect.
+    draw_effect(&ctx, &mut app, 1);
+    assert_eq!(
+        app.plugin_param_filter, "gain",
+        "the chain position is not the identity"
+    );
+
+    // A different plugin at the same position starts clean.
+    app.engine
+        .restore_plugins(0, vec![missing("B.vst3"), missing("A.vst3")]);
+    draw_effect(&ctx, &mut app, 0);
+    assert!(
+        app.plugin_param_filter.is_empty(),
+        "a replacement clears the filter"
+    );
+
+    app.plugin_param_filter = "mix".to_owned();
+    app.engine
+        .restore_plugins(0, vec![missing("A.vst3"), missing("A.vst3")]);
+    draw_effect(&ctx, &mut app, 0);
+    assert!(
+        app.plugin_param_filter.is_empty(),
+        "returning to the first plugin does not bring its old filter back"
+    );
 }
 
 #[test]
