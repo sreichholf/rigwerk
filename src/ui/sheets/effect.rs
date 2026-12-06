@@ -10,7 +10,9 @@ use crate::app::screen::format_ms;
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{control_face, font, palette, Palette, TypeRole};
-use crate::ui::widgets::{row_info, styled_slider, SliderStyle, TextField, CONTROL_H};
+use crate::ui::widgets::{
+    disabled_reason, row_info, styled_slider, SliderStyle, TextField, CONTROL_H,
+};
 use rigwerk_audio::{PluginParamView, PluginView};
 
 use crate::ui::widgets::OutlineButton;
@@ -150,6 +152,7 @@ impl RigWerkApp {
                 }
                 if OutlineButton::new("Reset to defaults")
                     .enabled(!parameters.is_empty())
+                    .disabled_hint("This effect reports no controls to reset")
                     .show(ui)
                     .on_hover_text(RESET_HINT)
                     .clicked()
@@ -157,20 +160,22 @@ impl RigWerkApp {
                     reset = true;
                 }
                 let (label, editor_enabled) = editor_button(view);
+                let editor_hint = if error.is_some() {
+                    "This effect did not load"
+                } else if !loaded && format_can_have_editor {
+                    "Open the effect's editor; the effect loads first"
+                } else if !loaded {
+                    "Load the effect to show its controls"
+                } else if has_editor {
+                    "Open the editor the plugin draws itself"
+                } else {
+                    "This effect has no editor of its own"
+                };
                 if OutlineButton::new(label)
                     .enabled(editor_enabled)
+                    .disabled_hint(editor_hint)
                     .show(ui)
-                    .on_hover_text(if error.is_some() {
-                        "This effect did not load"
-                    } else if !loaded && format_can_have_editor {
-                        "Open the effect's editor; the effect loads first"
-                    } else if !loaded {
-                        "Load the effect to show its controls"
-                    } else if has_editor {
-                        "Open the editor the plugin draws itself"
-                    } else {
-                        "This effect has no editor of its own"
-                    })
+                    .on_hover_text(editor_hint)
                     .clicked()
                 {
                     editor = true;
@@ -395,13 +400,18 @@ fn control_row(ui: &mut egui::Ui, parameter: &PluginParamView, colours: &Palette
                 let width = (ui.available_width() - VALUE_W - 8.0).max(40.0);
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::click());
+                let enabled = !parameter.read_only;
                 let (fill, stroke, ink) = control_face(
                     colours,
                     on,
-                    response.hovered(),
-                    response.is_pointer_button_down_on(),
+                    enabled && response.hovered(),
+                    enabled && response.is_pointer_button_down_on(),
                     colours.slot,
-                    colours.text2,
+                    if enabled {
+                        colours.text2
+                    } else {
+                        colours.text3
+                    },
                 );
                 ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
                 ui.painter().rect_stroke(
@@ -420,12 +430,17 @@ fn control_row(ui: &mut egui::Ui, parameter: &PluginParamView, colours: &Palette
                 row_info(
                     &response,
                     egui::Role::CheckBox,
-                    !parameter.read_only,
+                    enabled,
                     &parameter.name,
                     Some(on),
                     None,
                 );
-                if response.clicked() && !parameter.read_only {
+                let response = if enabled {
+                    response
+                } else {
+                    disabled_reason(response, "This control is read-only")
+                };
+                if response.clicked() && enabled {
                     changed = Some(if on { 0.0 } else { 1.0 });
                 }
             } else {
@@ -450,6 +465,11 @@ fn control_row(ui: &mut egui::Ui, parameter: &PluginParamView, colours: &Palette
                         )
                     })
                     .inner;
+                let response = if parameter.read_only {
+                    disabled_reason(response, "This control is read-only")
+                } else {
+                    response
+                };
                 if response.changed() {
                     changed = Some(f64::from(value));
                 }

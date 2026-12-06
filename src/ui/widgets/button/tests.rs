@@ -43,6 +43,72 @@ fn a_glyph_button_is_named_and_shows_its_label_as_the_value() {
 }
 
 #[test]
+fn a_disabled_outline_button_explains_why() {
+    let tree = accesskit_frame(|ui| {
+        OutlineButton::new("Add block")
+            .enabled(false)
+            .disabled_hint("Four blocks is the most one path runs")
+            .show(ui);
+        OutlineButton::new("Remove")
+            .disabled_hint("Only a disabled reason")
+            .show(ui);
+    });
+    let add = node_named(&tree, "Add block");
+    assert!(add.is_disabled());
+    assert_eq!(
+        add.description(),
+        Some("Four blocks is the most one path runs")
+    );
+    let remove = node_named(&tree, "Remove");
+    assert_eq!(
+        remove.description(),
+        None,
+        "an enabled button does not call it a disabled reason"
+    );
+}
+
+fn draw_disabled_button(
+    ctx: &egui::Context,
+    time: f64,
+    events: Vec<egui::Event>,
+    rect: &mut Option<egui::Rect>,
+    tooltip_open: &mut bool,
+) {
+    let mut input = test_input(None);
+    input.time = Some(time);
+    input.events = events;
+    run_frame(ctx, input, |ui| {
+        let response = OutlineButton::new("Add block")
+            .enabled(false)
+            .disabled_hint("Four blocks is the most one path runs")
+            .show(ui);
+        *rect = Some(response.rect);
+        *tooltip_open |= response.is_tooltip_open();
+    });
+}
+
+#[test]
+fn a_disabled_outline_button_opens_its_tooltip_on_hover() {
+    let ctx = egui::Context::default();
+    theme::configure_style(&ctx);
+    let mut rect = None;
+    let mut tooltip_open = false;
+
+    draw_disabled_button(&ctx, 0.0, Vec::new(), &mut rect, &mut tooltip_open);
+    let at = rect.expect("button layout").center();
+    draw_disabled_button(
+        &ctx,
+        0.1,
+        vec![egui::Event::PointerMoved(at)],
+        &mut rect,
+        &mut tooltip_open,
+    );
+    draw_disabled_button(&ctx, 1.0, Vec::new(), &mut rect, &mut tooltip_open);
+    draw_disabled_button(&ctx, 1.5, Vec::new(), &mut rect, &mut tooltip_open);
+    assert!(tooltip_open, "the disabled button showed no tooltip");
+}
+
+#[test]
 fn an_outline_button_keeps_its_border_inside_a_menu() {
     let ctx = egui::Context::default();
     theme::configure_style(&ctx);

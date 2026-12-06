@@ -11,7 +11,8 @@ use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
 use crate::ui::widgets::{
-    format_db, row_info, segmented, styled_slider, OutlineButton, SliderStyle, TextField, CONTROL_H,
+    disabled_reason, format_db, row_info, segmented, styled_slider, OutlineButton, SliderStyle,
+    TextField, CONTROL_H,
 };
 use rigwerk_audio::{
     NamPosition, MAX_NAM_BLOCKS, NAM_MAX_TRIM_DB, NAM_MIN_TRIM_DB, NAM_SOFT_LIMIT,
@@ -238,14 +239,10 @@ impl RigWerkApp {
                     ui.add_space(8.0);
                     let button = OutlineButton::new("Add NAM block")
                         .enabled(can_add)
-                        .show(ui);
-                    let button = if can_add {
-                        button
-                    } else {
-                        button.on_hover_text(format!(
+                        .disabled_hint(format!(
                             "{MAX_NAM_BLOCKS} NAM blocks is the most one path runs"
                         ))
-                    };
+                        .show(ui);
                     if button.clicked() {
                         add = true;
                     }
@@ -301,14 +298,15 @@ impl RigWerkApp {
 
                 ui.add_space(8.0);
                 let mut auto = controls.auto_level;
-                if checkbox_row(
+                let (auto_changed, _) = checkbox_row(
                     ui,
                     "Auto level",
                     "Match this block's input to the calibration level of the block before \
                      it, when both files carry one.",
                     &mut auto,
                     colours,
-                ) {
+                );
+                if auto_changed {
                     controls.auto_level = auto;
                 }
                 let note = if calibrated {
@@ -350,10 +348,10 @@ impl RigWerkApp {
                 let response = ui.add_enabled_ui(enabled, |ui| {
                     checkbox_row(ui, "Normalize", &hint, &mut normalize, colours)
                 });
-                if response.inner {
+                if response.inner.0 {
                     controls.normalize = normalize;
                 }
-                response.response.on_hover_text(&hint);
+                disabled_reason(response.inner.1, &hint);
 
                 if overloaded {
                     ui.add_space(8.0);
@@ -430,14 +428,12 @@ impl RigWerkApp {
 
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    let button = OutlineButton::new("Add block").enabled(can_add).show(ui);
-                    let button = if can_add {
-                        button
-                    } else {
-                        button.on_hover_text(format!(
+                    let button = OutlineButton::new("Add block")
+                        .enabled(can_add)
+                        .disabled_hint(format!(
                             "{MAX_NAM_BLOCKS} NAM blocks is the most one path runs"
                         ))
-                    };
+                        .show(ui);
                     if button.clicked() {
                         add = true;
                     }
@@ -581,40 +577,43 @@ fn checkbox_row(
     hint: &str,
     value: &mut bool,
     colours: &Palette,
-) -> bool {
+) -> (bool, egui::Response) {
     let width = ui.available_width();
     let mut changed = false;
-    ui.allocate_ui_with_layout(
-        Vec2::new(width, ROW_H),
-        Layout::left_to_right(Align::Center),
-        |ui| {
-            ui.set_height(ROW_H);
-            ui.allocate_ui_with_layout(
-                Vec2::new(LABEL_W, ROW_H),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    ui.set_width(LABEL_W);
-                    ui.label(
-                        RichText::new(name)
-                            .font(font(Face::Sans, TypeRole::Body))
-                            .color(colours.text2),
-                    )
-                    .on_hover_text(hint);
-                },
-            );
-            let response = ui.checkbox(value, "");
-            changed = response.changed();
-            row_info(
-                &response,
-                egui::Role::CheckBox,
-                true,
-                name,
-                Some(*value),
-                None,
-            );
-        },
-    );
-    changed
+    let response = ui
+        .allocate_ui_with_layout(
+            Vec2::new(width, ROW_H),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.set_height(ROW_H);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(LABEL_W, ROW_H),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.set_width(LABEL_W);
+                        ui.label(
+                            RichText::new(name)
+                                .font(font(Face::Sans, TypeRole::Body))
+                                .color(colours.text2),
+                        )
+                        .on_hover_text(hint);
+                    },
+                );
+                let response = ui.checkbox(value, "");
+                changed = response.changed();
+                row_info(
+                    &response,
+                    egui::Role::CheckBox,
+                    response.enabled(),
+                    name,
+                    Some(*value),
+                    None,
+                );
+                response
+            },
+        )
+        .inner;
+    (changed, response)
 }
 
 fn trim_row(ui: &mut egui::Ui, name: &str, hint: &str, value: &mut f32, colours: &Palette) {

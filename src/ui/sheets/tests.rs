@@ -64,6 +64,31 @@ fn a_stage_sheet_header_names_its_stage_and_its_controls() {
 }
 
 #[test]
+fn the_sheet_ends_explain_why_step_is_disabled() {
+    let mut app = blank_app();
+    app.open_sheet(Sheet::Double { path: 0 });
+    let tree = accesskit_frame(|ui| app.sheet_header(ui));
+    let previous = node_named(&tree, "Previous stage");
+    assert!(previous.is_disabled());
+    assert_eq!(
+        previous.description(),
+        Some("This is the first stage in the chain")
+    );
+
+    app.open_sheet(Sheet::Eq {
+        path: 0,
+        post: true,
+    });
+    let tree = accesskit_frame(|ui| app.sheet_header(ui));
+    let next = node_named(&tree, "Next stage");
+    assert!(next.is_disabled());
+    assert_eq!(
+        next.description(),
+        Some("This is the last stage in the chain")
+    );
+}
+
+#[test]
 fn sheet_titles_name_the_item() {
     let mut app = blank_app();
     app.open_sheet(Sheet::Eq {

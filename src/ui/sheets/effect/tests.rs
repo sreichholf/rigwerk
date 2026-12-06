@@ -1,9 +1,11 @@
 use super::{
-    body_note, control_value, editor_button, state_word, FAILED_CONTROLS, FILTER_MIN_CONTROLS,
-    NOT_LOADED, NO_CONTROLS, OWN_CONTROLS, STATE_ACTIVE, STATE_BYPASSED, STATE_NOT_LOADED,
+    body_note, control_row, control_value, editor_button, state_word, FAILED_CONTROLS,
+    FILTER_MIN_CONTROLS, NOT_LOADED, NO_CONTROLS, OWN_CONTROLS, STATE_ACTIVE, STATE_BYPASSED,
+    STATE_NOT_LOADED,
 };
 use crate::app::{blank_app, RigWerkApp};
-use crate::ui::widgets::{run_frame, test_input};
+use crate::ui::theme;
+use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
 use rigwerk_audio::{PluginFormat, PluginParamView, PluginPref, PluginView};
 
 fn parameter(display: &str, unit: &str, value: f64) -> PluginParamView {
@@ -58,6 +60,33 @@ fn a_control_prefers_the_plugin_own_display() {
     );
     assert_eq!(control_value(&parameter("", "", 0.25)), "25 %");
     assert_eq!(control_value(&parameter("", "dB", 0.25)), "0.25 dB");
+}
+
+#[test]
+fn a_read_only_control_says_so() {
+    let mut parameter = parameter("", "dB", 0.25);
+    parameter.read_only = true;
+    let tree = accesskit_frame(|ui| {
+        let colours = theme::palette(ui.ctx());
+        control_row(ui, &parameter, colours);
+    });
+    let gain = node_named(&tree, "Gain");
+    assert!(gain.is_disabled());
+    assert_eq!(gain.description(), Some("This control is read-only"));
+}
+
+#[test]
+fn a_read_only_switch_says_so() {
+    let mut parameter = parameter("", "", 1.0);
+    parameter.step_count = 1;
+    parameter.read_only = true;
+    let tree = accesskit_frame(|ui| {
+        let colours = theme::palette(ui.ctx());
+        control_row(ui, &parameter, colours);
+    });
+    let gain = node_named(&tree, "Gain");
+    assert!(gain.is_disabled());
+    assert_eq!(gain.description(), Some("This control is read-only"));
 }
 
 #[test]

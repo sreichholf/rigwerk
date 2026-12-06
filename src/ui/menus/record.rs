@@ -4,6 +4,7 @@ use egui::{CornerRadius, RichText, Stroke};
 use crate::app::record::{dry_input_label, lost_samples_label, record_source, take_label};
 use crate::app::RigWerkApp;
 use crate::ui::theme::{font, palette, tune_button_visuals, tune_ghost_visuals, Face, TypeRole};
+use crate::ui::widgets::disabled_reason;
 use rigwerk_audio::{EngineState, RecordPhase, RecordSource};
 
 impl RigWerkApp {
@@ -42,14 +43,17 @@ impl RigWerkApp {
                     .min_size(egui::vec2(32.0, 32.0)),
                 )
             })
-            .inner
-            .on_hover_text(if recording {
+            .inner;
+        let button = disabled_reason(
+            button,
+            if recording {
                 "Stop and close the take."
             } else if running {
                 "Record what the clock output is playing."
             } else {
                 "Start the bridge to record."
-            });
+            },
+        );
         if button.clicked() {
             if recording {
                 self.stop_recording();

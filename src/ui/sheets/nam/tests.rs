@@ -41,6 +41,11 @@ fn the_nam_block_names_its_loudness_and_normalize_switch() {
     let tree = frame(&ctx, &mut app, Vec::new());
     let normalize = node_named(&tree, "Normalize");
     assert_eq!(normalize.role(), egui::accesskit::Role::CheckBox);
+    assert!(normalize.is_disabled());
+    assert_eq!(
+        normalize.description(),
+        Some("This capture has no loudness figure; nothing to normalize.")
+    );
 }
 
 fn text_field(tree: &egui::accesskit::TreeUpdate) -> &egui::accesskit::Node {
