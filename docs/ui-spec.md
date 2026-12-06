@@ -1003,7 +1003,7 @@ From *Log*.  Tabs:
 
 - *Log*: newest first; *Copy* and *Export* write it oldest first.
 - *Performance*: DSP load per path and in total (average and peak against
-  the buffer time); per path and per effect, how many buffers were skipped
+  the buffer time); per path and per effect, how many callbacks were skipped
   or paused out of how many were tried; *Reset*.
 - *Latency*: the estimate's parts and the measurement's conditions.
 - *Scan*: device and plugin scan notes, restore problems.

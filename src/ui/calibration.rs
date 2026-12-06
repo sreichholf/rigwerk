@@ -5,7 +5,9 @@ use eframe::egui;
 use egui::{Align, Align2, Color32, CornerRadius, Layout, Margin, RichText, Stroke, Vec2};
 
 use crate::app::calibration::CalibrationPhase;
-use crate::app::latency::{utc_stamp, LoopbackKind};
+use crate::app::latency::{output_mode_phrase, utc_stamp, LoopbackKind};
+use crate::app::screen::format_ms;
+use crate::app::settings::rate_label;
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, with_alpha, Palette, TypeRole};
@@ -28,6 +30,7 @@ impl RigWerkApp {
             close = true;
         }
         let conditions = self.latency_conditions();
+        let output_mode = output_mode_phrase(self.output_mode());
         let blocker = self.calibration_blocker();
         let budget = self.latency_budget();
         let measured = self.measured_latency.clone();
@@ -111,7 +114,7 @@ impl RigWerkApp {
                 });
                 ui.add_space(12.0);
 
-                ui.label(micro_label("LOOPBACK", colours.text3));
+                ui.label(micro_label("Loopback", colours.text3));
                 ui.add_space(4.0);
                 ui.add_enabled_ui(!measuring, |ui| {
                     let kinds = [LoopbackKind::Cable, LoopbackKind::Microphone];
@@ -141,42 +144,45 @@ impl RigWerkApp {
                     .show(ui, |ui| {
                         ui.set_width(496.0);
                         let input = format!(
-                            "{} · {:.1} kHz · {} smp",
+                            "{} · {} · {} smp",
                             conditions.input_name,
-                            conditions.input_rate as f32 / 1000.0,
+                            rate_label(conditions.input_rate),
                             conditions.input_buffer
                         );
-                        condition_row(ui, "INPUT", &input, colours);
-                        let live_step = output_step
-                            .map(|(frames, ms)| format!(" (live step {frames}, {ms:.1} ms)"))
+                        condition_row(ui, "Input", &input, colours);
+                        let live_size = output_step
+                            .map(|(frames, ms)| {
+                                format!(" (live size {frames}, {})", format_ms(ms))
+                            })
                             .unwrap_or_default();
                         let output = format!(
-                            "{} · {:.1} kHz · {} smp{live_step}",
+                            "{} · {} · {} smp{live_size}",
                             conditions.output_name,
-                            conditions.output_rate as f32 / 1000.0,
+                            rate_label(conditions.output_rate),
                             conditions.output_step
                         );
-                        condition_row(ui, "OUTPUT", &output, colours);
-                        condition_row(ui, "MODE", &conditions.output_mode.to_uppercase(), colours);
+                        condition_row(ui, "Output", &output, colours);
+                        condition_row(ui, "Mode", output_mode, colours);
                         let resolution = (conditions.input_buffer as f32
                             / conditions.input_rate.max(1) as f32)
                             .max(conditions.output_step as f32 / conditions.output_rate.max(1) as f32)
                             * 1000.0;
                         let resolution_note = format!(
-                            "±{resolution:.1} ms (one driver block; the stamps are taken at the callback)"
+                            "±{} (one driver buffer; the stamps are taken at the callback)",
+                            format_ms(resolution)
                         );
-                        condition_row(ui, "RESOLUTION", &resolution_note, colours);
+                        condition_row(ui, "Resolution", &resolution_note, colours);
                     });
                 ui.add_space(12.0);
 
                 if measuring {
                     let percent = format!("{}%", (progress * 100.0).round() as i32);
-                    progress_line(ui, "CAPTURE", &percent, progress, colours.warn);
+                    progress_line(ui, "Progress", &percent, progress, colours.warn);
                     ui.add_space(6.0);
                     ui.add(
                         egui::Label::new(
                             RichText::new(
-                                "The mix on the main output is muted while it measures. The click ignores that output's mute and fader, so a muted output still plays it. Extra outputs keep playing. Keep the loopback connected.",
+                                "The mix on the clock output is muted while it measures. The click ignores that output's mute and fader, so a muted output still plays it. Extra outputs keep playing. Keep the loopback connected.",
                             )
                             .font(font(Face::Sans, TypeRole::Secondary))
                             .color(colours.warn),
@@ -293,7 +299,7 @@ fn measured_summary(
 ) {
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new(format!("{:.1}", measured.latency_ms))
+            RichText::new(format_ms(measured.latency_ms))
                 .font(font(Face::Mono, TypeRole::Display))
                 .color(if stale.is_some() {
                     colours.warn
@@ -305,7 +311,7 @@ fn measured_summary(
             ui.add_space(6.0);
             ui.label(
                 RichText::new(format!(
-                    "ms · measured loopback (OUT → {} → IN)",
+                    "measured loopback (Output → {} → Input)",
                     measured.loopback.label()
                 ))
                 .font(font(Face::Sans, TypeRole::Secondary))
@@ -313,9 +319,9 @@ fn measured_summary(
             );
             ui.label(
                 RichText::new(format!(
-                    "{} samples at {:.1} kHz · {:.0}% confidence · {}",
+                    "{} samples at {} · {:.0}% confidence · {}",
                     measured.samples,
-                    measured.input_rate as f32 / 1000.0,
+                    rate_label(measured.input_rate),
                     measured.confidence * 100.0,
                     utc_stamp(measured.measured_at)
                 ))
@@ -342,10 +348,12 @@ fn measured_summary(
         egui::Label::new(
             RichText::new(match estimate_gap {
                 Some(gap) => format!(
-                    "Estimated path now {estimate_ms:.1} ms (derived; {gap}). It is a different leg, not this measurement's error."
+                    "Estimated latency now {} (derived; {gap}). It is a different leg, not this measurement's error.",
+                    format_ms(estimate_ms)
                 ),
                 None => format!(
-                    "Estimated path now {estimate_ms:.1} ms (derived; input block, bridge buffer, chain, output step and after-node). It is a different leg, not this measurement's error."
+                    "Estimated latency now {} (derived; input buffer, bridge buffer, chain, output buffer and after-node). It is a different leg, not this measurement's error.",
+                    format_ms(estimate_ms)
                 ),
             })
             .font(font(Face::Sans, TypeRole::Secondary))

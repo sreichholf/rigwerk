@@ -241,7 +241,7 @@ fn a_requested_native_start_is_not_reported_until_the_graph_measures_it() {
         app.latency_budget()
             .parts
             .into_iter()
-            .find(|part| part.label == "OUTPUT STEP")
+            .find(|part| part.label == "Output buffer")
             .expect("an output step part")
     };
     assert_eq!(
@@ -284,7 +284,7 @@ fn a_measured_output_step_over_an_unread_rate_stays_planned() {
         .latency_budget()
         .parts
         .into_iter()
-        .find(|part| part.label == "OUTPUT STEP")
+        .find(|part| part.label == "Output buffer")
         .expect("an output step part");
     assert_eq!(step.source, crate::app::budget::LatencySource::Planned);
     assert!(step.detail.ends_with("(planned)"));
@@ -357,7 +357,7 @@ fn path_delay_is_ignored_while_stopped() {
     let after = budget
         .parts
         .iter()
-        .find(|part| part.label == "AFTER PLAYBACK NODE")
+        .find(|part| part.label == "After playback node")
         .expect("an after-node part");
     assert_eq!(after.ms, None);
     let heard = app.heard_estimate();

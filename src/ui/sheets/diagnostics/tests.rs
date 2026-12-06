@@ -14,26 +14,26 @@ fn the_report_names_the_chain_and_effect_counts() {
 
     let text = app.diagnostics_text();
     assert!(
-        text.contains("- Main: chain: 0 skipped of 1 chunk (0%)"),
+        text.contains("- Main: chain: 0 skipped of 1 callback (0%)"),
         "{text}"
     );
     assert!(
-        text.contains("  - Delay: 0 paused of 1 chunk (0%)"),
+        text.contains("  - Delay: 0 paused of 1 callback (0%)"),
         "{text}"
     );
     assert!(
-        text.contains("Chain counts are chunks the path tried to process."),
+        text.contains("Chain counts are callbacks the path tried to process."),
         "{text}"
     );
     path.restore_plugins(Vec::new());
 }
 
 #[test]
-fn a_chunk_count_is_pluralised() {
-    assert_eq!(super::chunk_text(0), "0 chunks");
-    assert_eq!(super::chunk_text(1), "1 chunk");
-    assert_eq!(super::chunk_text(2), "2 chunks");
-    assert_eq!(super::chunk_text(1_000), "1000 chunks");
+fn a_callback_count_is_pluralised() {
+    assert_eq!(super::callback_text(0), "0 callbacks");
+    assert_eq!(super::callback_text(1), "1 callback");
+    assert_eq!(super::callback_text(2), "2 callbacks");
+    assert_eq!(super::callback_text(1_000), "1000 callbacks");
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn a_skip_that_rounds_to_zero_reads_below_one_percent() {
 }
 
 #[test]
-fn a_chain_that_skipped_every_chunk_says_no_effect_ran() {
+fn a_chain_that_skipped_every_callback_says_no_effect_ran() {
     use rigwerk_audio::{LockStats, PluginLockReport};
     let skipped = PluginLockReport {
         chain: LockStats {
@@ -93,18 +93,18 @@ fn a_poisoned_chain_is_named_instead_of_a_skip_rate() {
         text.contains("- Main: chain unavailable after an internal error"),
         "{text}"
     );
-    assert!(!text.contains("chain: 0 skipped of 1 chunk"), "{text}");
+    assert!(!text.contains("chain: 0 skipped of 1 callback"), "{text}");
     assert!(!text.contains(super::NO_EFFECT_TRIED), "{text}");
 
     // Reset clears the attempts but not the poison, so the section still
-    // has to show the dead chain instead of "No plugin blocks yet.".
+    // has to show the dead chain instead of "No plugin callbacks yet.".
     path.reset_plugin_lock_counters();
     let text = app.diagnostics_text();
     assert!(
         text.contains("- Main: chain unavailable after an internal error"),
         "{text}"
     );
-    assert!(!text.contains("No plugin blocks yet."), "{text}");
+    assert!(!text.contains("No plugin callbacks yet."), "{text}");
 }
 
 #[test]
@@ -162,8 +162,8 @@ fn the_report_includes_status_notes_and_the_log() {
     assert!(text.contains("Bridge ready."), "{text}");
     assert!(text.contains("cap 400"), "{text}");
     assert!(text.contains("- Main: 0.0 ms · not running"), "{text}");
-    assert!(text.contains("Plugin blocks"), "{text}");
-    assert!(text.contains("No plugin blocks yet."), "{text}");
+    assert!(text.contains("Plugin callbacks"), "{text}");
+    assert!(text.contains("No plugin callbacks yet."), "{text}");
     assert_eq!(
         super::dsp_text(Some(rigwerk_audio::DspTime {
             avg_ns: 210_000,
@@ -194,11 +194,11 @@ fn the_report_keeps_the_estimate_and_the_measurement_apart() {
     });
 
     let text = app.diagnostics_text();
-    assert!(text.contains("Latency budget:"), "{text}");
-    assert!(text.contains("Estimated path:"), "{text}");
-    assert!(text.contains("Measured loopback: 23.4 ms"), "{text}");
+    assert!(text.contains("Latency:"), "{text}");
+    assert!(text.contains("Estimated latency:"), "{text}");
+    assert!(text.contains("Measured loopback: 23 ms"), "{text}");
     assert!(
-        text.contains("OUT missing:output → cable → IN missing:input"),
+        text.contains("Output missing:output → cable → Input missing:input"),
         "{text}"
     );
     assert!(text.contains("2023-11-14 22:13 UTC"), "{text}");

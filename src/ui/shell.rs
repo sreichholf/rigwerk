@@ -325,7 +325,7 @@ impl RigWerkApp {
             .collect::<Vec<_>>()
             .join(", ");
         let text = format!(
-            "The NAM blocks project {:.0} % of the block.  Heaviest: {heaviest}.",
+            "The NAM models use {:.0} % of the buffer's time.  Heaviest: {heaviest}.",
             warning.load * 100.0
         );
         let label = format!("Bypass suggested ({})", warning.suggested);

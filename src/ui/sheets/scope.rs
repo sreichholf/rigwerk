@@ -34,7 +34,7 @@ impl RigWerkApp {
             legend(ui, colours, colours.accent, "Output");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
-                    RichText::new(if active { "Live" } else { "Idle" })
+                    RichText::new(if active { "Running" } else { "Stopped" })
                         .font(font(Face::Mono, TypeRole::GridHeader))
                         .color(if active {
                             colours.accent_text

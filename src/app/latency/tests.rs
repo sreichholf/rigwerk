@@ -79,20 +79,20 @@ fn every_changed_condition_marks_the_measurement_stale() {
             "output rate changed from 48 kHz to 44.1 kHz",
         ),
         (
-            "input block",
+            "input buffer",
             LatencyConditions {
                 input_buffer: 64,
                 ..conditions()
             },
-            "input block changed from 128 to 64 frames",
+            "input buffer changed from 128 to 64 frames",
         ),
         (
-            "output step",
+            "output buffer",
             LatencyConditions {
                 output_step: 256,
                 ..conditions()
             },
-            "output step changed from 128 to 256 frames",
+            "output buffer changed from 128 to 256 frames",
         ),
         (
             "mode",
@@ -100,7 +100,7 @@ fn every_changed_condition_marks_the_measurement_stale() {
                 output_mode: "shared".to_owned(),
                 ..conditions()
             },
-            "output mode changed from real-style to shared",
+            "output mode changed from Shared, smallest buffer to Shared",
         ),
     ];
     for (what, now, expected) in cases {
@@ -171,15 +171,28 @@ fn sanitizing_clamps_the_confidence() {
 #[test]
 fn the_summary_says_measured_and_names_the_stale_reason() {
     let text = measurement().summary(Some("the output rate changed"));
-    assert!(text.contains("21.5 ms"));
+    assert!(text.contains("22 ms"));
     assert!(text.contains("1032 smp"));
     assert!(
-        text.contains("OUT Speakers → cable → IN Focusrite USB"),
+        text.contains("Output Speakers → cable → Input Focusrite USB"),
         "{text}"
     );
     assert!(text.contains("48 kHz"));
+    assert!(text.contains("Shared, smallest buffer"), "{text}");
+    assert!(!text.contains("real-style"), "{text}");
     assert!(text.contains("2023-11-14 22:13 UTC"));
     assert!(text.contains("stale: the output rate changed"));
+}
+
+#[test]
+fn an_unknown_stored_mode_reads_unknown_not_the_raw_token() {
+    let text = MeasuredLatency {
+        output_mode: "hand-edited".to_owned(),
+        ..measurement()
+    }
+    .summary(None);
+    assert!(text.contains("unknown"), "{text}");
+    assert!(!text.contains("hand-edited"), "{text}");
 }
 
 #[test]

@@ -92,7 +92,7 @@ impl RigWerkApp {
                             "Driver panel",
                             false,
                             "The driver panel is available once the bridge is running on that ASIO driver.",
-                            "Open this ASIO driver's control panel.",
+                            "Open the ASIO driver panel.",
                         ) {
                             self.request_asio_panel(side);
                         }
@@ -770,7 +770,7 @@ impl RigWerkApp {
         }
         ui.label(
             RichText::new(
-                "Own ring between the mix and this output; clock drift is absorbed here.",
+                "Own bridge buffer between the mix and this output; clock drift is absorbed here.",
             )
             .font(font(Face::Sans, TypeRole::Secondary))
             .color(colours.text3),

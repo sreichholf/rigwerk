@@ -170,7 +170,7 @@ impl RigWerkApp {
                 ui.add_space(8.0);
                 let has_cable = vb_cable.is_some();
                 let detail = if has_cable {
-                    "VB-Cable · other apps capture CABLE Output"
+                    "VB-Cable · other apps record CABLE Output"
                 } else {
                     "Install VB-Audio Cable to use it"
                 };
