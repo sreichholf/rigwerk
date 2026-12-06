@@ -483,6 +483,20 @@ fn a_callback_alert_offers_diagnostics_not_a_rescan() {
 }
 
 #[test]
+fn a_driver_error_alert_offers_setup_and_diagnostics() {
+    let mut app = blank_app();
+    app.alert_stopped_bridge(
+        "The ASIO driver asked for a restart.".to_owned(),
+        StopReason::Error,
+    );
+    let tree = bridge_alert_tree(&mut app);
+    let _ = node_named(&tree, "The bridge stopped");
+    let _ = node_named(&tree, "Open Setup");
+    let _ = node_named(&tree, "Open diagnostics");
+    let _ = node_named(&tree, "Dismiss");
+}
+
+#[test]
 fn a_start_failure_alert_offers_setup_and_diagnostics() {
     let mut app = blank_app();
     let reason = "Could not open the output device: it is already in use.";

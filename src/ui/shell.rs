@@ -360,7 +360,15 @@ impl RigWerkApp {
                                     action = Some(BridgeAlertAction::Setup);
                                 }
                             }
-                            Some(StopReason::Callback(_) | StopReason::Error) => {
+                            Some(StopReason::Callback(_)) => {
+                                if banner_button(ui, "Open diagnostics").clicked() {
+                                    action = Some(BridgeAlertAction::Diagnostics);
+                                }
+                            }
+                            Some(StopReason::Error) => {
+                                if banner_button(ui, "Open Setup").clicked() {
+                                    action = Some(BridgeAlertAction::Setup);
+                                }
                                 if banner_button(ui, "Open diagnostics").clicked() {
                                     action = Some(BridgeAlertAction::Diagnostics);
                                 }

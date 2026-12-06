@@ -992,8 +992,9 @@ warnings that allow it (not the limiter warning).  Filter: *All*, *Warnings*,
 - An error that keeps the bridge from starting or ends a running bridge
   raises the bridge window instead, with the reason in full.  A bridge that
   did not start offers *Open Setup* and *Open diagnostics*; a stopped one
-  offers *Rescan* and *Open Setup* after a lost device, or *Open
-  diagnostics* after a failed callback or another engine error.  *Dismiss*
+  offers *Rescan* and *Open Setup* after a lost device, *Open diagnostics*
+  after a failed callback, or *Open Setup* and *Open diagnostics* after
+  another engine error.  *Dismiss*
   closes the window and leaves the row in the drawer, and does not raise it
   again for that error.  A device that went away while no bridge ran keeps
   the banner, with *Rescan* and *Open Setup*.

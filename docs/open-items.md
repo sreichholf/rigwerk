@@ -167,9 +167,11 @@ step.  Then the rest in the app:
   stopped responding* row (no callback for 2 s), the ring stays near its
   target and dropouts stay at 0 after the first second.
 - Reset delivery: change the buffer size or rate in the ASIO *Driver
-  panel* and apply.  Pass: the bridge ends with *The ASIO driver changed
-  its sample rate or buffer size and asked for a restart…*, and Start
-  opens the new rate and buffer.
+  panel* and apply.  Pass: the bridge ends with *The ASIO driver asked for
+  a restart…*, and Start opens the new rate and buffer.  Unplug a USB ASIO
+  interface: pass when the driver no longer reports it and the window says
+  it may have been unplugged, with *Rescan* and *Open Setup*; a driver that
+  still reports the interface keeps the restart wording.
 - Single-session refusal: press Stop and Start again at once, or start
   while the driver panel is still closing.  Pass: a start that wins before
   the callbacks are released is refused with *ASIO …: The previous ASIO

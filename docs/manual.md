@@ -289,8 +289,9 @@ thing the issue points at, in the console or in Setup. Warnings that allow
 it can be dismissed. A bridge that does not start, or that an error stops,
 opens a window with the reason. A start that failed offers *Open Setup* and
 *Open diagnostics*; a stopped bridge offers *Rescan* and *Open Setup* after
-a lost device, or *Open diagnostics* after a failed callback or another
-engine error. *Dismiss* closes the window and leaves the row in the drawer.
+a lost device, *Open diagnostics* after a failed callback, or *Open Setup*
+and *Open diagnostics* after another engine error. *Dismiss* closes the
+window and leaves the row in the drawer.
 A DSP overload raises a banner under the title bar until it clears or is
 dismissed, and a device that went away while no bridge ran shows the same
 banner with *Rescan* and *Open Setup*.
