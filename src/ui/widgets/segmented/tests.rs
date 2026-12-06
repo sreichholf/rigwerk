@@ -133,6 +133,124 @@ fn arrow_keys_move_the_focused_choice() {
 }
 
 #[test]
+fn a_click_moves_the_focus_with_the_choice() {
+    const LABELS: [&str; 4] = ["Auto", "Minimum", "Fixed", "Off"];
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut selected = 0usize;
+    let show = |ui: &mut egui::Ui, selected: &mut usize| segmented(ui, selected, &LABELS);
+    let output = run_frame(&ctx, test_input(None), |ui| {
+        show(ui, &mut selected).request_focus();
+    });
+    let tree = output.platform_output.accesskit_update.expect("tree");
+    let _ = run_frame(&ctx, test_input(None), |ui| {
+        show(ui, &mut selected);
+    });
+
+    let mut clicked = false;
+    click_segment(&ctx, &tree, "Fixed", |ui| {
+        clicked = show(ui, &mut selected).changed();
+    });
+    assert!(clicked);
+    assert_eq!(selected, 2);
+
+    let mut moved = false;
+    let _ = run_frame(&ctx, test_input(Some(egui::Key::ArrowRight)), |ui| {
+        moved = show(ui, &mut selected).changed();
+    });
+    assert_eq!(
+        selected, 3,
+        "right does not continue from the clicked segment"
+    );
+    assert!(moved);
+}
+
+#[test]
+fn tab_lands_on_the_chosen_segment() {
+    const LABELS: [&str; 4] = ["Auto", "Minimum", "Fixed", "Off"];
+    let ctx = egui::Context::default();
+    let mut selected = 2usize;
+    let show = |ui: &mut egui::Ui, selected: &mut usize| segmented(ui, selected, &LABELS);
+    let _ = run_frame(&ctx, test_input(None), |ui| {
+        show(ui, &mut selected);
+    });
+    let _ = run_frame(&ctx, test_input(Some(egui::Key::Tab)), |ui| {
+        show(ui, &mut selected);
+    });
+    let mut changed = false;
+    let _ = run_frame(&ctx, test_input(Some(egui::Key::ArrowRight)), |ui| {
+        changed = show(ui, &mut selected).changed();
+    });
+    assert_eq!(selected, 3, "tab does not focus the chosen segment");
+    assert!(changed);
+}
+
+#[test]
+fn requesting_focus_lands_on_the_chosen_segment() {
+    const LABELS: [&str; 4] = ["Auto", "Minimum", "Fixed", "Off"];
+    let ctx = egui::Context::default();
+    let mut selected = 2usize;
+    let show = |ui: &mut egui::Ui, selected: &mut usize| segmented(ui, selected, &LABELS);
+    let _ = run_frame(&ctx, test_input(None), |ui| {
+        show(ui, &mut selected).request_focus();
+    });
+    let _ = run_frame(&ctx, test_input(None), |ui| {
+        show(ui, &mut selected);
+    });
+    let mut changed = false;
+    let _ = run_frame(&ctx, test_input(Some(egui::Key::ArrowRight)), |ui| {
+        changed = show(ui, &mut selected).changed();
+    });
+    assert_eq!(
+        selected, 3,
+        "request_focus does not land on the chosen segment"
+    );
+    assert!(changed);
+}
+
+#[test]
+fn repeated_arrows_reach_every_option_and_stop_at_the_ends() {
+    const LABELS: [&str; 4] = ["Auto", "Minimum", "Fixed", "Off"];
+    let ctx = egui::Context::default();
+    let mut selected = 0usize;
+    let press = |key: Option<egui::Key>, selected: &mut usize| {
+        let mut changed = false;
+        let _ = run_frame(&ctx, test_input(key), |ui| {
+            changed = segmented(ui, selected, &LABELS).changed();
+        });
+        changed
+    };
+    let _ = run_frame(&ctx, test_input(None), |ui| {
+        segmented(ui, &mut selected, &LABELS).request_focus();
+    });
+    let _ = press(None, &mut selected);
+    for expected in 1..LABELS.len() {
+        assert!(
+            press(Some(egui::Key::ArrowRight), &mut selected),
+            "right does not reach {expected}"
+        );
+        assert_eq!(selected, expected);
+    }
+    assert!(
+        !press(Some(egui::Key::ArrowRight), &mut selected),
+        "right at the last option reports a change"
+    );
+    assert_eq!(selected, LABELS.len() - 1);
+    for expected in (0..LABELS.len() - 1).rev() {
+        assert!(
+            press(Some(egui::Key::ArrowLeft), &mut selected),
+            "left does not reach {expected}"
+        );
+        assert_eq!(selected, expected);
+    }
+    assert!(
+        !press(Some(egui::Key::ArrowLeft), &mut selected),
+        "left at the first option reports a change"
+    );
+    assert_eq!(selected, 0);
+}
+
+#[test]
 fn labels_survive_an_accesskit_pass() {
     let mut selected = 2usize;
     let tree = accesskit_frame(|ui| {

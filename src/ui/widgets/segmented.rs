@@ -74,19 +74,21 @@ fn paint(
         egui::StrokeKind::Inside,
     );
 
-    let mut changed = false;
-    let mut combined: Option<egui::Response> = None;
+    let selected_before = *selected;
+    let mut responses: Vec<egui::Response> = Vec::with_capacity(options.len());
+    let mut ids = Vec::with_capacity(options.len());
+    let mut focus_to: Option<usize> = None;
     let mut x = rect.left();
     for (index, option) in options.iter().enumerate() {
         let segment =
             Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(widths[index], HEIGHT));
         x += widths[index];
-        let mut response = ui.interact(
-            segment,
-            ui.scope_id().with(("segment", index, *option)),
-            Sense::click(),
-        );
+        let id = ui.scope_id().with(("segment", index, *option));
+        ids.push(id);
         let on = index == *selected;
+        // One tab stop: only the chosen segment takes focus.
+        let sense = if on { Sense::click() } else { Sense::CLICK };
+        let mut response = ui.interact(segment, id, sense);
         let pressed = response.is_pointer_button_down_on();
         let hovered = response.hovered();
         // The accent fill is the choice, or the press that selects it.
@@ -136,11 +138,14 @@ fn paint(
                 colours.text
             },
         );
-        if response.clicked() && !on {
+        if response.clicked() {
             *selected = index;
-            changed = true;
+            focus_to = Some(index);
         }
-        changed |= arrows(ui, &response, selected, index, options.len());
+        if let Some(target) = arrows(ui, &response, index, options.len()) {
+            *selected = target;
+            focus_to = Some(target);
+        }
         row_info(
             &response,
             egui::Role::RadioButton,
@@ -154,14 +159,23 @@ fn paint(
             Hover::Text(hints) => response.on_hover_text(hint(hints, index, option)),
             Hover::Card(tip) => response.on_hover_ui(|ui| tip(ui, index)),
         };
-        combined = Some(match combined {
-            Some(previous) => previous.union(response),
-            None => response,
-        });
+        responses.push(response);
     }
-    let mut response = combined.expect("at least one segment");
-    if changed {
+    // The group keeps the selected segment's id, so a caller's
+    // `request_focus` on the returned response lands on the choice.
+    let mut response = responses[*selected].clone();
+    for (index, other) in responses.iter().enumerate() {
+        if index != *selected {
+            response = response.union(other.clone());
+        }
+    }
+    if *selected != selected_before {
         response.mark_changed();
+    }
+    // A segment that gains focus cannot set its arrow lock filter until its
+    // next frame, so the focus has to follow the choice here.
+    if let Some(target) = focus_to {
+        ui.memory_mut(|memory| memory.request_focus(ids[target]));
     }
     response
 }
@@ -172,15 +186,9 @@ fn hint<'a>(hints: &[&'a str], index: usize, option: &'a str) -> &'a str {
     hints.get(index).copied().unwrap_or(option)
 }
 
-fn arrows(
-    ui: &egui::Ui,
-    response: &egui::Response,
-    selected: &mut usize,
-    index: usize,
-    count: usize,
-) -> bool {
+fn arrows(ui: &egui::Ui, response: &egui::Response, index: usize, count: usize) -> Option<usize> {
     if !response.has_focus() {
-        return false;
+        return None;
     }
     ui.memory_mut(|memory| {
         memory.set_focus_lock_filter(
@@ -197,14 +205,18 @@ fn arrows(
             input.key_pressed(egui::Key::ArrowRight),
         )
     });
+    if left || right {
+        // The pair belongs to the group even at an end: a segment that just
+        // gained focus has no lock filter yet, so the pass would otherwise
+        // move focus past it.
+        ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    }
     if right && index + 1 < count {
-        *selected = index + 1;
-        true
+        Some(index + 1)
     } else if left && index > 0 {
-        *selected = index - 1;
-        true
+        Some(index - 1)
     } else {
-        false
+        None
     }
 }
 
