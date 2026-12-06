@@ -11,8 +11,8 @@ use crate::ui::fonts::Face;
 use crate::ui::sheets::path::{PathView, DOUBLE_HINT};
 use crate::ui::theme::{font, palette, with_alpha, TypeRole, PATH_COLOUR_NAMES};
 use crate::ui::widgets::{
-    chip, fit_text, horizontal_meter, popover, row_info, segmented, text_width, FaderRange,
-    OutlineButton, TextField,
+    chip, clickable_surface, fit_text, horizontal_meter, popover, row_info, segmented, text_width,
+    FaderRange, OutlineButton, TextField,
 };
 use rigwerk_audio::{PATH_LEVEL_MAX_DB, PATH_LEVEL_MIN_DB};
 
@@ -29,11 +29,11 @@ impl RigWerkApp {
             return;
         };
         let colour = colours.path[path.colour as usize % colours.path.len()];
-        let (strip, mut top, mut bottom) = strip_parts(ui, rect, layout, Sense::click());
+        let (mut top, mut bottom) = strip_parts(ui, rect, layout);
         // A path carries its own colour into hover and selection; teal stays
         // the accent for everything that is not a path.
         let selected = self.chrome.sheet.and_then(Sheet::path) == Some(slot);
-        let hovered = strip.contains_pointer();
+        let hovered = ui.rect_contains_pointer(rect);
         if selected {
             ui.painter()
                 .rect_filled(rect, CornerRadius::same(4), with_alpha(colour, 26));
@@ -56,6 +56,15 @@ impl RigWerkApp {
                 se: 0,
             },
             colour,
+        );
+        let strip = clickable_surface(
+            ui,
+            rect,
+            egui::Role::Button,
+            true,
+            format!("{} path", path.name),
+            None,
+            None,
         );
 
         self.path_name(&mut top, slot, &path.name);
@@ -158,14 +167,6 @@ impl RigWerkApp {
         if events.solo {
             self.set_path_solo(slot, !path.mix.solo);
         }
-        row_info(
-            &strip,
-            egui::Role::Button,
-            true,
-            format!("{} path", path.name),
-            None,
-            None,
-        );
         if events.trim_line || strip.clicked() {
             self.open_sheet(Sheet::Path { path: slot });
         }

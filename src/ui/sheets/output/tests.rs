@@ -1,7 +1,9 @@
+use super::{map_cell, CELL};
 use crate::app::blank_app;
 use crate::app::screen::Sheet;
 use crate::app::settings::ExtraOutputPref;
 use crate::ui::widgets::{accesskit_frame, node_named};
+use eframe::egui;
 use eframe::egui::accesskit::Toggled;
 use rigwerk_audio::DeviceItem;
 
@@ -41,6 +43,38 @@ fn a_map_cell_names_its_path_side_and_channel() {
     assert_eq!(right.toggled(), Some(Toggled::True));
     let unused = node_named(&tree, "Main L to out 4");
     assert_eq!(unused.toggled(), Some(Toggled::False));
+}
+
+#[test]
+fn a_map_cell_fills_its_grid_column_and_row() {
+    let mut reference = egui::Rect::NOTHING;
+    let mut cell = egui::Rect::NOTHING;
+    let tree = accesskit_frame(|ui| {
+        egui::Grid::new("map_cell_bounds")
+            .spacing(egui::vec2(4.0, 4.0))
+            .min_col_width(CELL)
+            .show(ui, |ui| {
+                reference = ui
+                    .allocate_exact_size(egui::Vec2::splat(CELL), egui::Sense::hover())
+                    .0;
+                cell = map_cell(ui, true, "Map cell", crate::ui::theme::palette(ui.ctx())).rect;
+                ui.end_row();
+            });
+    });
+    let bounds = node_named(&tree, "Map cell").bounds().expect("cell bounds");
+    let left = bounds.x0 as f32;
+    let top = bounds.y0 as f32;
+    assert!(
+        (left - (reference.right() + 4.0)).abs() < 0.5,
+        "cell left {left}, column starts at {}",
+        reference.right() + 4.0
+    );
+    assert!(
+        (top - reference.top()).abs() < 0.5,
+        "cell top {top}, row starts at {}",
+        reference.top()
+    );
+    assert!((cell.width() - CELL).abs() < 0.5, "cell {cell:?}");
 }
 
 #[test]

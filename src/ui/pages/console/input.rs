@@ -30,7 +30,7 @@ impl RigWerkApp {
     }
 
     pub(super) fn input_strip(&mut self, ui: &mut egui::Ui, rect: Rect, layout: StripLayout) {
-        let (_, mut top, mut bottom) = strip_parts(ui, rect, layout, Sense::hover());
+        let (mut top, mut bottom) = strip_parts(ui, rect, layout);
         self.input_source_switch(&mut top);
         if self.file_input.is_file() {
             self.input_file_name(&mut top);

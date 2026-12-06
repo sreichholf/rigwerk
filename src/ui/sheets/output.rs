@@ -13,8 +13,8 @@ use crate::app::{LogTone, RigWerkApp};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{control_face, font, palette, Palette, TypeRole};
 use crate::ui::widgets::{
-    asio_panel_chip, chip, format_db, heading, horizontal_meter, level_row, row_info, segmented,
-    styled_slider, SliderStyle, ROW_H, VALUE_W,
+    asio_panel_chip, chip, finish_clickable_surface, format_db, heading, horizontal_meter,
+    level_row, row_info, segmented, styled_slider, SliderStyle, ROW_H, VALUE_W,
 };
 use rigwerk_audio::{
     BufferMode, MapPreset, MixSide, OutputDeviceSettings, UnusedChannels, DEVICE_LEVEL_MAX_DB,
@@ -563,16 +563,8 @@ impl RigWerkApp {
                         );
                         for channel in 0..channels {
                             let on = entry.map.routes(side, channel);
-                            let response = map_cell(ui, on, colours);
                             let cell_name = format!("{name} {letter} to out {}", channel + 1);
-                            row_info(
-                                &response,
-                                egui::Role::CheckBox,
-                                true,
-                                cell_name.clone(),
-                                Some(on),
-                                None,
-                            );
+                            let response = map_cell(ui, on, &cell_name, colours);
                             if response.on_hover_text(cell_name).clicked() {
                                 edits.push(MapEdit::Cell {
                                     slot: *slot,
@@ -592,16 +584,8 @@ impl RigWerkApp {
                 );
                 for channel in 0..channels {
                     let on = settings.click_mask & (1 << channel) != 0;
-                    let response = map_cell(ui, on, colours);
                     let cell_name = format!("Metronome on out {}", channel + 1);
-                    row_info(
-                        &response,
-                        egui::Role::CheckBox,
-                        true,
-                        cell_name.clone(),
-                        Some(on),
-                        None,
-                    );
+                    let response = map_cell(ui, on, &cell_name, colours);
                     if response.on_hover_text(cell_name).clicked() {
                         click_edit = Some((channel, !on));
                     }
@@ -853,7 +837,7 @@ fn limiter(ui: &mut egui::Ui, reduction_db: f32, colours: &Palette) {
     let _ = response.on_hover_text(format!("Limiter reduction: {reduction:.1} dB"));
 }
 
-fn map_cell(ui: &mut egui::Ui, on: bool, colours: &Palette) -> egui::Response {
+fn map_cell(ui: &mut egui::Ui, on: bool, name: &str, colours: &Palette) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(CELL), Sense::click());
     let (fill, stroke, _) = control_face(
         colours,
@@ -874,6 +858,16 @@ fn map_cell(ui: &mut egui::Ui, on: bool, colours: &Palette) -> egui::Response {
         ui.painter()
             .circle_filled(rect.center(), 3.5, colours.accent);
     }
+    finish_clickable_surface(
+        ui,
+        &response,
+        rect,
+        egui::Role::CheckBox,
+        true,
+        name,
+        Some(on),
+        None,
+    );
     response
 }
 

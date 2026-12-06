@@ -5,7 +5,7 @@ use eframe::egui;
 use egui::{Sense, Stroke, Vec2};
 
 use crate::ui::theme::palette;
-use crate::ui::widgets::row_info;
+use crate::ui::widgets::finish_clickable_surface;
 
 pub(crate) fn path_dot(
     ui: &mut egui::Ui,
@@ -26,10 +26,13 @@ pub(crate) fn path_dot(
         ui.painter()
             .circle_stroke(rect.center(), 6.0, Stroke::new(1.0, colour));
     }
-    row_info(
+    let enabled = ui.is_enabled();
+    finish_clickable_surface(
+        ui,
         &response,
+        rect,
         egui::Role::Button,
-        ui.is_enabled(),
+        enabled,
         label,
         Some(filled),
         None,

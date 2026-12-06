@@ -109,8 +109,22 @@ fn rows_expose_their_name_and_state() {
     );
     assert_eq!(node_named(&tree, "+ Add effect").role(), egui::Role::Button);
     assert!(node_named(&tree, "+ Add effect").is_disabled());
+    assert_eq!(
+        node_named(&tree, "+ Add effect").description(),
+        Some("32 effects is the most")
+    );
     assert_eq!(node_named(&tree, "Effects 2").role(), egui::Role::Heading);
     assert_eq!(node_named(&tree, "Effects 2").value(), Some("5.0 ms"));
+}
+
+#[test]
+fn the_add_effect_row_is_named_when_it_is_enabled() {
+    let tree = accesskit_frame(|ui| {
+        add_effect_row(ui, true);
+    });
+    let add = node_named(&tree, "+ Add effect");
+    assert_eq!(add.role(), egui::Role::Button);
+    assert!(!add.is_disabled());
 }
 
 #[test]

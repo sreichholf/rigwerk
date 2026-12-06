@@ -13,7 +13,7 @@ use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
-use crate::ui::widgets::{horizontal_meter, path_dot, row_info, FaderRange};
+use crate::ui::widgets::{clickable_surface, horizontal_meter, path_dot, row_info, FaderRange};
 use rigwerk_audio::{LoudnessReading, DEVICE_LEVEL_MAX_DB, DEVICE_LEVEL_MIN_DB};
 
 const LIMITER_RANGE_DB: f32 = 12.0;
@@ -31,7 +31,16 @@ impl RigWerkApp {
         let Some(row) = rows.get(device).cloned() else {
             return;
         };
-        let (strip, mut top, mut bottom) = strip_parts(ui, rect, layout, Sense::click());
+        let (mut top, mut bottom) = strip_parts(ui, rect, layout);
+        let strip = clickable_surface(
+            ui,
+            rect,
+            egui::Role::Button,
+            true,
+            format!("{} output", row.name),
+            None,
+            None,
+        );
         let mini = matches!(layout.step, DensityStep::MiniOutputs | DensityStep::Scroll);
         let badge = self.output_badge(device);
         let detail = format!("{} · {} ch", row.backend, row.channels);
@@ -110,14 +119,6 @@ impl RigWerkApp {
         if events.mute {
             self.set_output_mute(device, !row.settings.mute);
         }
-        row_info(
-            &strip,
-            egui::Role::Button,
-            true,
-            format!("{} output", row.name),
-            None,
-            None,
-        );
         if events.trim_line || strip.clicked() {
             self.open_sheet(Sheet::Output { output: device });
         }
