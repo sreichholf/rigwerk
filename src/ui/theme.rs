@@ -208,6 +208,14 @@ pub(crate) fn control_face(
     }
 }
 
+/// §4.5: keyboard focus is a 1.5 pt accent ring inside the control's edge.
+pub(crate) const FOCUS_RING_WIDTH: f32 = 1.5;
+pub(crate) const FOCUS_RING_RADIUS: u8 = 4;
+
+pub(crate) fn focus_ring(colours: &Palette) -> Stroke {
+    Stroke::new(FOCUS_RING_WIDTH, colours.accent)
+}
+
 /// A list row. Selection keeps the teal wash. Hover only lifts the fill,
 /// so a hovered row does not read as the selected one.
 pub(crate) fn row_fill(colours: &Palette, selected: bool, hovered: bool) -> Color32 {
@@ -294,6 +302,39 @@ pub(crate) fn tune_ghost_visuals(ui: &mut egui::Ui) {
     widgets.open.bg_stroke = Stroke::NONE;
 }
 
+/// The title bar's ghost toggle.  Off is clear.  On keeps `fill`, and its
+/// hover and press add `edge` so the engaged control still answers.
+pub(crate) fn tune_ghost_toggle(ui: &mut egui::Ui, on: bool, fill: Color32, edge: Color32) {
+    tune_ghost_visuals(ui);
+    let widgets = &mut ui.visuals_mut().widgets;
+    for widget in [
+        &mut widgets.noninteractive,
+        &mut widgets.inactive,
+        &mut widgets.hovered,
+        &mut widgets.active,
+        &mut widgets.open,
+    ] {
+        widget.bg_stroke = Stroke::NONE;
+    }
+    widgets.noninteractive.bg_fill = Color32::TRANSPARENT;
+    widgets.noninteractive.weak_bg_fill = Color32::TRANSPARENT;
+    if on {
+        for widget in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.open,
+        ] {
+            widget.bg_fill = fill;
+            widget.weak_bg_fill = fill;
+        }
+        let stroke = Stroke::new(1.0, edge);
+        widgets.hovered.bg_stroke = stroke;
+        widgets.active.bg_stroke = stroke;
+        widgets.open.bg_stroke = stroke;
+    }
+}
+
 /// Installs both themes.  `app` picks which one is drawn.
 pub(crate) fn configure_style(ctx: &egui::Context) {
     crate::ui::fonts::install(ctx);
@@ -303,10 +344,12 @@ pub(crate) fn configure_style(ctx: &egui::Context) {
     install_hover_cursor(ctx);
 }
 
-/// Anything that can be clicked is a hand.  A fader, a slider, a curve
-/// handle and the sheet edge set their own cursor, and that choice wins.
+/// A control that can be clicked is a hand.  A click target that cannot take
+/// focus is not a control: the sheet blocker and the drawer scrim keep the
+/// default cursor.  A fader, a slider, a curve handle and the sheet edge set
+/// their own cursor, and that choice wins.
 pub(crate) fn hover_cursor(sense: egui::Sense, enabled: bool) -> Option<egui::CursorIcon> {
-    if enabled && sense.senses_click() {
+    if enabled && sense.senses_click() && sense.is_focusable() {
         Some(egui::CursorIcon::PointingHand)
     } else {
         None

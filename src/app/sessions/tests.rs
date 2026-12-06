@@ -1,3 +1,5 @@
+use crate::app::output_devices::PlaysClick;
+use crate::app::settings::ExtraOutputPref;
 use crate::app::settings::{
     DEFAULT_BUFFER, DEFAULT_INPUT_GAIN, DEFAULT_SAMPLE_RATE, INPUT_GAIN_MIN_DB, MIN_OUTPUT_BUFFER,
     OUTPUT_GAIN_MAX_DB, RATES,
@@ -5,7 +7,7 @@ use crate::app::settings::{
 use crate::app::LogTone;
 use crate::app::Page;
 use crate::app::RigWerkApp;
-use rigwerk_audio::{BufferMode, DeviceItem, PluginFormat, PluginPref};
+use rigwerk_audio::{BufferMode, ChannelMap, DeviceItem, PluginFormat, PluginPref};
 
 fn device(id: &str, name: &str, backend: &str) -> DeviceItem {
     DeviceItem {
@@ -498,10 +500,109 @@ fn a_saved_session_is_edited_when_the_gain_changes() {
     app.devices.output_idx = 0;
     app.save_session();
     assert!(!app.session_edited(), "a fresh save matches");
-    app.input_gain += 1.0;
+    app.set_input_gain(1.0);
     assert!(app.session_edited());
     app.start_new_session();
     assert_eq!(app.session_name, "Untitled session");
+    assert!(app.session_edited());
+}
+
+#[test]
+fn the_edited_flag_refreshes_after_an_edit_save_load_and_rename() {
+    let mut app = test_app();
+    app.devices.asio_idx = 0;
+    app.devices.use_asio_input = true;
+    app.devices.output_idx = 0;
+    app.session_name = "Clean".to_owned();
+    app.save_session();
+    assert!(!app.session_edited());
+
+    app.set_path_level(0, -6.0);
+    assert!(app.session_edited());
+
+    app.save_session();
+    assert!(!app.session_edited());
+
+    app.set_input_gain(3.0);
+    assert!(app.session_edited());
+    app.apply_session(0);
+    assert!(!app.session_edited());
+
+    assert!(app.rename_session("Renamed"));
+    assert_eq!(app.sessions[0].name, "Renamed");
+    assert!(!app.session_edited());
+}
+
+#[test]
+fn the_edited_flag_does_not_recompare_on_every_title_bar_frame() {
+    let mut app = test_app();
+    app.devices.asio_idx = 0;
+    app.devices.use_asio_input = true;
+    app.devices.output_idx = 0;
+    app.session_name = "Clean".to_owned();
+    app.save_session();
+
+    assert!(!app.session_edited());
+    let runs = app.session_edited_runs.get();
+    for _ in 0..5 {
+        app.publish_engine();
+        assert!(!app.session_edited());
+    }
+    assert_eq!(app.session_edited_runs.get(), runs);
+
+    app.set_input_gain(1.0);
+    assert!(app.session_edited());
+    assert_eq!(app.session_edited_runs.get(), runs + 1);
+}
+
+#[test]
+fn the_edited_flag_catches_the_extra_output_and_nam_edits() {
+    let mut app = test_app();
+    app.devices.asio_idx = 0;
+    app.devices.use_asio_input = true;
+    app.devices.output_idx = 0;
+    app.extra_outputs.push(ExtraOutputPref::virtual_output());
+    app.session_name = "Clean".to_owned();
+    app.save_session();
+    assert!(!app.session_edited());
+
+    app.set_extra_output_virtual(0, false);
+    assert!(app.session_edited());
+    app.save_session();
+    assert!(!app.session_edited());
+
+    app.set_extra_output_bridge_buffer_mode(0, BufferMode::Fixed);
+    assert!(app.session_edited());
+    app.save_session();
+    assert!(!app.session_edited());
+
+    app.set_extra_output_bridge_buffer_ms(0, 7.5);
+    assert!(app.session_edited());
+    app.save_session();
+    assert!(!app.session_edited());
+
+    app.clock_output.path_map[0].map = ChannelMap { left: 0, right: 0 };
+    app.save_session();
+    assert!(!app.session_edited());
+    assert_eq!(app.click_plays(0, 0), PlaysClick::Applied);
+    assert!(app.session_edited());
+    app.save_session();
+    assert!(!app.session_edited());
+    assert_eq!(app.click_plays(0, 0), PlaysClick::Cleared);
+    assert!(app.session_edited());
+    app.save_session();
+    assert!(!app.session_edited());
+
+    let slot = app.path_slots()[0];
+    let index = app.add_nam_block(slot).expect("a block");
+    let block = &mut app.paths[slot].as_mut().unwrap().nam[index];
+    block.controls.level_in_dbu = Some(12.0);
+    app.save_session();
+    assert!(!app.session_edited());
+
+    let block = &mut app.paths[slot].as_mut().unwrap().nam[index];
+    block.install.path = "old.nam".to_owned();
+    app.sync_nam_models();
     assert!(app.session_edited());
 }
 
@@ -571,4 +672,80 @@ fn an_old_session_on_an_all_shown_path_is_not_edited() {
     assert!(!app.session_edited());
     let stored = &app.sessions[0].paths[0];
     assert!(stored.shown.all_shown() && stored.eq.enabled && stored.gate.enabled);
+}
+
+#[test]
+fn saving_as_an_existing_name_does_not_replace_that_session() {
+    let mut app = test_app();
+    app.session_name = "Clean".to_owned();
+    app.input_gain = 3.0;
+    app.save_session();
+    app.input_gain = 9.0;
+
+    assert!(!app.save_session_as("Clean"));
+
+    assert_eq!(app.sessions.len(), 1);
+    assert_eq!(app.sessions[0].input_gain, 3.0);
+    assert_eq!(app.session_name, "Clean");
+    assert!(log_lines(&app)
+        .iter()
+        .any(|line| line.contains("already saved")));
+}
+
+#[test]
+fn saving_as_a_new_name_adds_a_session() {
+    let mut app = test_app();
+    app.session_name = "Clean".to_owned();
+    app.input_gain = 3.0;
+    app.save_session();
+    app.input_gain = 9.0;
+
+    assert!(app.save_session_as("Lead"));
+
+    assert_eq!(app.sessions.len(), 2);
+    assert_eq!(app.sessions[0].name, "Lead");
+    assert_eq!(app.sessions[0].input_gain, 9.0);
+    assert_eq!(app.sessions[1].name, "Clean");
+    assert_eq!(app.sessions[1].input_gain, 3.0);
+    assert_eq!(app.session_name, "Lead");
+    assert_eq!(app.selected_session, Some(0));
+}
+
+#[test]
+fn save_as_skips_names_that_are_already_saved() {
+    let mut app = test_app();
+    for name in ["Clean", "Clean 2"] {
+        app.sessions.push(crate::app::settings::Session {
+            name: name.to_owned(),
+            ..crate::app::settings::Session::default()
+        });
+    }
+    assert_eq!(app.unused_session_name("Clean"), "Clean 3");
+    assert_eq!(app.unused_session_name("Clean 2"), "Clean 3");
+    app.sessions.push(crate::app::settings::Session {
+        name: "Clean 3".to_owned(),
+        ..crate::app::settings::Session::default()
+    });
+    assert_eq!(app.unused_session_name("Clean"), "Clean 4");
+    assert_eq!(app.unused_session_name("Clean 2"), "Clean 4");
+    assert_eq!(app.unused_session_name("Lead"), "Lead");
+    assert_eq!(app.unused_session_name(""), "Untitled session");
+}
+
+#[test]
+fn renaming_an_unsaved_name_refuses_one_that_is_saved() {
+    let mut app = test_app();
+    app.sessions.push(crate::app::settings::Session {
+        name: "Clean".to_owned(),
+        ..crate::app::settings::Session::default()
+    });
+    app.session_name = "Draft".to_owned();
+
+    assert!(!app.rename_session("Clean"));
+
+    assert_eq!(app.session_name, "Draft");
+    assert_eq!(app.sessions[0].name, "Clean");
+    assert!(log_lines(&app)
+        .iter()
+        .any(|line| line.contains("already saved")));
 }

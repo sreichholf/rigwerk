@@ -10,7 +10,9 @@ use crate::app::screen::format_ms;
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{control_face, font, palette, Palette, TypeRole};
-use crate::ui::widgets::{row_info, styled_slider, SliderStyle, TextField, CONTROL_H};
+use crate::ui::widgets::{
+    disabled_reason, row_info, styled_slider, SliderStyle, TextField, CONTROL_H,
+};
 use rigwerk_audio::{PluginParamView, PluginView};
 
 use crate::ui::widgets::OutlineButton;
@@ -18,6 +20,8 @@ use crate::ui::widgets::OutlineButton;
 const LABEL_W: f32 = 220.0;
 const VALUE_W: f32 = 92.0;
 const ROW_H: f32 = 28.0;
+/// The control filter and its field start at this many controls.
+const FILTER_MIN_CONTROLS: usize = 8;
 /// The wet/dry default: the effect's own output.
 const WET_DEFAULT: f32 = 100.0;
 
@@ -115,6 +119,13 @@ impl RigWerkApp {
             path,
             effect: index,
         };
+        // The filter belongs to one plugin: a sheet that shows another one
+        // drops it, even when the new one takes the same chain position.
+        clear_filter_for_other_effect(
+            ui,
+            (&view.path, view.class_id.as_deref()),
+            &mut self.plugin_param_filter,
+        );
 
         let state = state_word(bypass, error.is_some(), loaded);
         let mut mix = view.mix * 100.0;
@@ -141,6 +152,7 @@ impl RigWerkApp {
                 }
                 if OutlineButton::new("Reset to defaults")
                     .enabled(!parameters.is_empty())
+                    .disabled_hint("This effect reports no controls to reset")
                     .show(ui)
                     .on_hover_text(RESET_HINT)
                     .clicked()
@@ -148,20 +160,22 @@ impl RigWerkApp {
                     reset = true;
                 }
                 let (label, editor_enabled) = editor_button(view);
+                let editor_hint = if error.is_some() {
+                    "This effect did not load"
+                } else if !loaded && format_can_have_editor {
+                    "Open the effect's editor; the effect loads first"
+                } else if !loaded {
+                    "Load the effect to show its controls"
+                } else if has_editor {
+                    "Open the editor the plugin draws itself"
+                } else {
+                    "This effect has no editor of its own"
+                };
                 if OutlineButton::new(label)
                     .enabled(editor_enabled)
+                    .disabled_hint(editor_hint)
                     .show(ui)
-                    .on_hover_text(if error.is_some() {
-                        "This effect did not load"
-                    } else if !loaded && format_can_have_editor {
-                        "Open the effect's editor; the effect loads first"
-                    } else if !loaded {
-                        "Load the effect to show its controls"
-                    } else if has_editor {
-                        "Open the editor the plugin draws itself"
-                    } else {
-                        "This effect has no editor of its own"
-                    })
+                    .on_hover_text(editor_hint)
                     .clicked()
                 {
                     editor = true;
@@ -253,7 +267,13 @@ impl RigWerkApp {
             );
         } else {
             controls_header(ui, parameters.len(), &mut self.plugin_param_filter, colours);
-            let needle = self.plugin_param_filter.to_lowercase();
+            // Below eight controls the field is not drawn, so the filter
+            // does not apply either.
+            let needle = if parameters.len() >= FILTER_MIN_CONTROLS {
+                self.plugin_param_filter.to_lowercase()
+            } else {
+                String::new()
+            };
             let shown: Vec<&PluginParamView> = parameters
                 .iter()
                 .filter(|parameter| {
@@ -301,7 +321,27 @@ impl RigWerkApp {
     }
 }
 
-/// *Controls n* and the filter field from eight controls on.
+/// Drops the control filter when the sheet shows another plugin.  The
+/// plugin file and class are the identity: the chain position is not, so a
+/// removed effect's filter cannot land on whatever takes its place.
+fn clear_filter_for_other_effect(ui: &egui::Ui, plugin: (&str, Option<&str>), filter: &mut String) {
+    let owner_id = egui::Id::unique("effect-sheet-filter-owner");
+    let owner: Option<(String, Option<String>)> = ui.data(|data| data.get_temp(owner_id));
+    let same = owner
+        .as_ref()
+        .is_some_and(|(path, class)| path == plugin.0 && class.as_deref() == plugin.1);
+    if same {
+        return;
+    }
+    if owner.is_some() {
+        filter.clear();
+    }
+    ui.data_mut(|data| {
+        data.insert_temp(owner_id, (plugin.0.to_owned(), plugin.1.map(str::to_owned)))
+    });
+}
+
+/// *Controls n* and the filter field from [`FILTER_MIN_CONTROLS`] on.
 fn controls_header(ui: &mut egui::Ui, count: usize, filter: &mut String, colours: &Palette) {
     ui.horizontal(|ui| {
         ui.label(
@@ -309,7 +349,7 @@ fn controls_header(ui: &mut egui::Ui, count: usize, filter: &mut String, colours
                 .font(font(Face::SansMedium, TypeRole::Secondary))
                 .color(colours.text3),
         );
-        if count >= 8 {
+        if count >= FILTER_MIN_CONTROLS {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 TextField::new(filter, "Find a control")
                     .hint("Find a control…")
@@ -360,13 +400,18 @@ fn control_row(ui: &mut egui::Ui, parameter: &PluginParamView, colours: &Palette
                 let width = (ui.available_width() - VALUE_W - 8.0).max(40.0);
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::click());
+                let enabled = !parameter.read_only;
                 let (fill, stroke, ink) = control_face(
                     colours,
                     on,
-                    response.hovered(),
-                    response.is_pointer_button_down_on(),
+                    enabled && response.hovered(),
+                    enabled && response.is_pointer_button_down_on(),
                     colours.slot,
-                    colours.text2,
+                    if enabled {
+                        colours.text2
+                    } else {
+                        colours.text3
+                    },
                 );
                 ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
                 ui.painter().rect_stroke(
@@ -385,12 +430,17 @@ fn control_row(ui: &mut egui::Ui, parameter: &PluginParamView, colours: &Palette
                 row_info(
                     &response,
                     egui::Role::CheckBox,
-                    !parameter.read_only,
+                    enabled,
                     &parameter.name,
                     Some(on),
                     None,
                 );
-                if response.clicked() && !parameter.read_only {
+                let response = if enabled {
+                    response
+                } else {
+                    disabled_reason(response, "This control is read-only")
+                };
+                if response.clicked() && enabled {
                     changed = Some(if on { 0.0 } else { 1.0 });
                 }
             } else {
@@ -415,6 +465,11 @@ fn control_row(ui: &mut egui::Ui, parameter: &PluginParamView, colours: &Palette
                         )
                     })
                     .inner;
+                let response = if parameter.read_only {
+                    disabled_reason(response, "This control is read-only")
+                } else {
+                    response
+                };
                 if response.changed() {
                     changed = Some(f64::from(value));
                 }

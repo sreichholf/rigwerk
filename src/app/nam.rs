@@ -22,6 +22,23 @@ use rigwerk_audio::nam::{
 };
 use rigwerk_audio::{NamBlockControls, MAX_NAM_BLOCKS, NAM_SOFT_LIMIT};
 
+// A scan runs on the thread of the test that asked for it; the count keeps
+// parallel tests apart.
+#[cfg(test)]
+std::thread_local! {
+    static NAM_SCAN_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_nam_scan_count_for_test() {
+    NAM_SCAN_COUNT.with(|count| count.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn nam_scan_count_for_test() -> usize {
+    NAM_SCAN_COUNT.with(std::cell::Cell::get)
+}
+
 /// The viewport the folder window is parented to, so it opens in front.
 /// Copied from the frame at the start of each pass.
 #[derive(Clone, Copy)]
@@ -306,6 +323,8 @@ impl RigWerkApp {
 
     /// Lists `*.nam` files in the models folder.  UI thread only.
     pub(crate) fn rescan_models_folder(&mut self) {
+        #[cfg(test)]
+        NAM_SCAN_COUNT.with(|count| count.set(count.get() + 1));
         let folder = normalize_models_folder(&self.nam_folder);
         self.nam_folder = folder.clone();
         let entries = scan_nam_folder(&folder);
@@ -322,11 +341,11 @@ impl RigWerkApp {
         }
     }
 
-    /// A keystroke or a Ctrl+V into the folder field.  A multi-character
-    /// change that is not itself a directory may be Explorer's copied
-    /// folder, whose clipboard text is only the name.
-    pub(crate) fn apply_typed_models_folder(&mut self, previous: &str, edited: String) {
-        let folder = if looks_pasted(previous, &edited) {
+    /// A typed path committed by Enter or focus loss, or a Ctrl+V into the
+    /// field.  A pasted folder in Explorer is only a file list, so `pasted`
+    /// selects the clipboard lookup; a typed path never reads it.
+    pub(crate) fn apply_typed_models_folder(&mut self, edited: String, pasted: bool) {
+        let folder = if pasted {
             pasted_folder(&edited).unwrap_or_else(|| normalize_models_folder(&edited))
         } else {
             normalize_models_folder(&edited)
@@ -392,6 +411,7 @@ impl RigWerkApp {
         let index = stack.index_of(id)?;
         path.order_nam_like(&stack);
         self.push_paths_to_engine();
+        self.touch_session();
         Some(index)
     }
 
@@ -453,6 +473,7 @@ impl RigWerkApp {
         self.push_log(format!("Removed NAM block {name}."), LogTone::Muted);
         self.follow_nam_blocks(slot, &before);
         self.push_paths_to_engine();
+        self.touch_session();
         true
     }
 
@@ -477,6 +498,7 @@ impl RigWerkApp {
         path.order_nam_like(&stack);
         self.follow_nam_blocks(slot, &before);
         self.push_paths_to_engine();
+        self.touch_session();
         Some(at)
     }
 
@@ -520,6 +542,7 @@ impl RigWerkApp {
             );
         }
         self.sync_nam_slot(slot);
+        self.touch_session();
         Some(moved)
     }
 
@@ -566,6 +589,7 @@ impl RigWerkApp {
         block.install = NamInstall::default();
         block.oversample = false;
         self.sync_nam_slot(slot);
+        self.touch_session();
     }
 
     /// Installs or clears each live path's captures.  Same path, rate, run,
@@ -634,6 +658,7 @@ impl RigWerkApp {
                 // The cleared levels are part of the published stack.
                 if changed {
                     self.push_paths_to_engine();
+                    self.touch_session();
                 }
                 continue;
             }
@@ -766,6 +791,7 @@ impl RigWerkApp {
         if let Some(prepared) = queue {
             self.engine.queue_nam(slot, id, prepared);
         }
+        self.touch_session();
         // A heavy preset's banner refreshes as its captures come in: the
         // estimates it opened with are replaced by what each one measured.
         if self.nam_warning.is_some() {
@@ -870,6 +896,7 @@ impl RigWerkApp {
         }
         if bypassed > 0 {
             self.push_paths_to_engine();
+            self.touch_session();
             self.push_log(format!("Bypassed {bypassed} NAM block(s)."), LogTone::Amber);
         }
     }
@@ -918,6 +945,7 @@ impl RigWerkApp {
         }
         if bypassed > 0 {
             self.push_paths_to_engine();
+            self.touch_session();
             self.push_log(format!("Bypassed {bypassed} NAM block(s)."), LogTone::Amber);
         }
         self.check_nam_load();

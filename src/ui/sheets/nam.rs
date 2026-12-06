@@ -11,7 +11,8 @@ use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
 use crate::ui::widgets::{
-    format_db, row_info, segmented, styled_slider, OutlineButton, SliderStyle, TextField, CONTROL_H,
+    disabled_reason, format_db, row_info, segmented, styled_slider, OutlineButton, SliderStyle,
+    TextField, CONTROL_H,
 };
 use rigwerk_audio::{
     NamPosition, MAX_NAM_BLOCKS, NAM_MAX_TRIM_DB, NAM_MIN_TRIM_DB, NAM_SOFT_LIMIT,
@@ -28,8 +29,12 @@ fn percent(share: f32) -> String {
 impl RigWerkApp {
     /// The add view when the stack has no block at `index`.
     pub(crate) fn nam_sheet(&mut self, ui: &mut egui::Ui, path: usize, index: usize) {
+        let draft_id = ui.make_persistent_id("nam-models-folder-draft");
         if self.nam_rescan || self.nam_catalog.folder != self.nam_folder {
             self.rescan_models_folder();
+            // A newly opened sheet starts at the stored folder, not at an
+            // uncommitted draft from last time.
+            ui.data_mut(|data| data.remove::<String>(draft_id));
         }
         let Some(signal) = self.paths.get(path).and_then(Option::as_ref) else {
             return;
@@ -72,15 +77,18 @@ impl RigWerkApp {
         );
         ui.add_space(8.0);
 
+        let mut external_change = false;
         if let Some(path) = dropped_folder(ui) {
             self.set_models_folder(path);
             self.rescan_models_folder();
+            external_change = true;
         }
         // egui drops Ctrl+V when the clipboard has no text.  A folder
         // copied in Explorer is only a file list, so the key never arrives
         // and the field would stay unchanged.  Read that chord here.
         let edit_id = ui.make_persistent_id("nam-models-folder");
         let was_focused = ui.memory(|memory| memory.has_focus(edit_id));
+        let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
         let nothing_focused = ui.memory(|memory| memory.focused().is_none());
         let window_focused = ui.input(|input| input.focused);
         let chord_down = folder_paste_down(ui);
@@ -92,13 +100,21 @@ impl RigWerkApp {
         self.nam_paste_down = paste_held;
         let text_inserts = was_focused && paste_text_queued(ui);
         if paste_now && !text_inserts {
-            self.paste_models_folder();
+            external_change |= self.paste_models_folder();
         }
-        let mut folder = self.nam_folder.clone();
-        let previous = folder.clone();
+        // A typed path is kept raw until focus leaves the field: trimming
+        // each keystroke deletes the space just typed, and scanning each
+        // one blocks the UI thread.
+        let mut folder = if external_change {
+            self.nam_folder.clone()
+        } else {
+            ui.data(|data| data.get_temp::<String>(draft_id))
+                .unwrap_or_else(|| self.nam_folder.clone())
+        };
         let mut paste_clicked = false;
         let mut browse_clicked = false;
         let mut changed = false;
+        let mut commit = false;
         // The buttons on the right, the field fills the rest of the row.
         ui.horizontal(|ui| {
             ui.set_min_height(CONTROL_H);
@@ -130,17 +146,29 @@ impl RigWerkApp {
                     }
                 });
                 changed = response.changed();
+                // A paste is a whole path, so it lands at once.  Typing
+                // waits for Enter or for focus to leave.
+                commit = response.lost_focus() || (text_inserts && changed);
             });
         });
-        if changed {
-            self.apply_typed_models_folder(&previous, folder);
+        if commit {
+            if escape {
+                // Escape leaves the stored folder alone; the next frame
+                // draws it in place of the dropped draft.
+                folder = self.nam_folder.clone();
+            } else {
+                self.apply_typed_models_folder(folder, text_inserts);
+                folder = self.nam_folder.clone();
+            }
         }
-        if paste_clicked {
-            self.paste_models_folder();
+        if paste_clicked && self.paste_models_folder() {
+            folder = self.nam_folder.clone();
         }
         if browse_clicked {
             self.browse_models_folder();
+            folder = self.nam_folder.clone();
         }
+        ui.data_mut(|data| data.insert_temp(draft_id, folder));
 
         let entries = self.nam_catalog.entries.clone();
         ui.add_space(8.0);
@@ -211,14 +239,10 @@ impl RigWerkApp {
                     ui.add_space(8.0);
                     let button = OutlineButton::new("Add NAM block")
                         .enabled(can_add)
-                        .show(ui);
-                    let button = if can_add {
-                        button
-                    } else {
-                        button.on_hover_text(format!(
+                        .disabled_hint(format!(
                             "{MAX_NAM_BLOCKS} NAM blocks is the most one path runs"
                         ))
-                    };
+                        .show(ui);
                     if button.clicked() {
                         add = true;
                     }
@@ -274,14 +298,15 @@ impl RigWerkApp {
 
                 ui.add_space(8.0);
                 let mut auto = controls.auto_level;
-                if checkbox_row(
+                let (auto_changed, _) = checkbox_row(
                     ui,
                     "Auto level",
                     "Match this block's input to the calibration level of the block before \
                      it, when both files carry one.",
                     &mut auto,
                     colours,
-                ) {
+                );
+                if auto_changed {
                     controls.auto_level = auto;
                 }
                 let note = if calibrated {
@@ -323,10 +348,10 @@ impl RigWerkApp {
                 let response = ui.add_enabled_ui(enabled, |ui| {
                     checkbox_row(ui, "Normalize", &hint, &mut normalize, colours)
                 });
-                if response.inner {
+                if response.inner.0 {
                     controls.normalize = normalize;
                 }
-                response.response.on_hover_text(&hint);
+                disabled_reason(response.inner.1, &hint);
 
                 if overloaded {
                     ui.add_space(8.0);
@@ -403,14 +428,12 @@ impl RigWerkApp {
 
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    let button = OutlineButton::new("Add block").enabled(can_add).show(ui);
-                    let button = if can_add {
-                        button
-                    } else {
-                        button.on_hover_text(format!(
+                    let button = OutlineButton::new("Add block")
+                        .enabled(can_add)
+                        .disabled_hint(format!(
                             "{MAX_NAM_BLOCKS} NAM blocks is the most one path runs"
                         ))
-                    };
+                        .show(ui);
                     if button.clicked() {
                         add = true;
                     }
@@ -554,40 +577,43 @@ fn checkbox_row(
     hint: &str,
     value: &mut bool,
     colours: &Palette,
-) -> bool {
+) -> (bool, egui::Response) {
     let width = ui.available_width();
     let mut changed = false;
-    ui.allocate_ui_with_layout(
-        Vec2::new(width, ROW_H),
-        Layout::left_to_right(Align::Center),
-        |ui| {
-            ui.set_height(ROW_H);
-            ui.allocate_ui_with_layout(
-                Vec2::new(LABEL_W, ROW_H),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    ui.set_width(LABEL_W);
-                    ui.label(
-                        RichText::new(name)
-                            .font(font(Face::Sans, TypeRole::Body))
-                            .color(colours.text2),
-                    )
-                    .on_hover_text(hint);
-                },
-            );
-            let response = ui.checkbox(value, "");
-            changed = response.changed();
-            row_info(
-                &response,
-                egui::Role::CheckBox,
-                true,
-                name,
-                Some(*value),
-                None,
-            );
-        },
-    );
-    changed
+    let response = ui
+        .allocate_ui_with_layout(
+            Vec2::new(width, ROW_H),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.set_height(ROW_H);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(LABEL_W, ROW_H),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.set_width(LABEL_W);
+                        ui.label(
+                            RichText::new(name)
+                                .font(font(Face::Sans, TypeRole::Body))
+                                .color(colours.text2),
+                        )
+                        .on_hover_text(hint);
+                    },
+                );
+                let response = ui.checkbox(value, "");
+                changed = response.changed();
+                row_info(
+                    &response,
+                    egui::Role::CheckBox,
+                    response.enabled(),
+                    name,
+                    Some(*value),
+                    None,
+                );
+                response
+            },
+        )
+        .inner;
+    (changed, response)
 }
 
 fn trim_row(ui: &mut egui::Ui, name: &str, hint: &str, value: &mut f32, colours: &Palette) {

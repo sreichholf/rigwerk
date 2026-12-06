@@ -6,18 +6,22 @@ use std::time::Instant;
 use eframe::egui;
 use egui::{Align, CornerRadius, Layout, Margin, RichText, Stroke, Vec2};
 
+use crate::app::budget::HeardEstimate;
 use crate::app::issues::StopReason;
 use crate::app::screen::{format_ms, Drawer, SetupSection, Sheet, SHEET_MIN};
 use crate::app::settings::rate_label;
 use crate::app::{Page, RigWerkApp};
 use crate::ui::brand;
-use crate::ui::theme::{font, palette, tune_button_visuals, tune_ghost_visuals, Face, TypeRole};
-use crate::ui::widgets::{engine_state_label, segmented, text_width};
+use crate::ui::theme::{font, palette, tune_ghost_toggle, tune_ghost_visuals, Face, TypeRole};
+use crate::ui::widgets::{engine_state_label, row_info, segmented, text_width};
 use rigwerk_audio::EngineState;
 
 const DRAWER_W: f32 = 460.0;
 /// How far the sheet's resize handle reaches, above the edge and inside.
 const GRAB: f32 = 10.0;
+/// The sheet's click blocker and the drawer's scrim take a click so the page
+/// below does not, but they are not controls: no Tab stop and no hand.
+const OVERLAY_BLOCKER: egui::Sense = egui::Sense::CLICK;
 
 /// The gap the title bar puts between its items.
 const BAR_GAP: f32 = 6.0;
@@ -74,12 +78,12 @@ pub(crate) fn title_bar_fit(widths: TitleBarWidths) -> TitleBarFit {
 }
 
 impl RigWerkApp {
-    pub(crate) fn title_bar(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn title_bar(&mut self, ui: &mut egui::Ui, heard: &HeardEstimate) {
         let colours = palette(ui.ctx());
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = BAR_GAP;
             ui.set_height(BAR_CONTROL_H);
-            let fit = title_bar_fit(self.title_bar_widths(ui));
+            let fit = title_bar_fit(self.title_bar_widths(ui, heard));
             let mark = brand::texture(ui.ctx(), brand::Mark::Compact);
             let response = ui
                 .add(
@@ -106,7 +110,7 @@ impl RigWerkApp {
             self.session_button(ui, fit.session);
             self.bridge_control(ui);
             if fit.show_latency {
-                self.latency_readout(ui);
+                self.latency_readout(ui, heard);
             }
             self.record_control(ui);
             self.metronome_control(ui, fit.show_beat);
@@ -118,8 +122,9 @@ impl RigWerkApp {
                 self.chrome.board = which == 1;
                 if self.page == Page::Setup {
                     self.close_setup();
+                } else {
+                    self.set_page(Page::Console);
                 }
-                self.page = Page::Console;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 self.mute_button(ui);
@@ -142,7 +147,7 @@ impl RigWerkApp {
     /// Every label the bar shows now, in the fonts it draws them with.  The
     /// gaps count the separators once each; the latency carries its own, so
     /// hiding it drops both.
-    fn title_bar_widths(&self, ui: &egui::Ui) -> TitleBarWidths {
+    fn title_bar_widths(&self, ui: &egui::Ui, heard: &HeardEstimate) -> TitleBarWidths {
         let control_font = font(Face::Sans, TypeRole::Control);
         let title_font = font(Face::Sans, TypeRole::Title);
         let secondary_font = font(Face::Mono, TypeRole::Secondary);
@@ -179,7 +184,7 @@ impl RigWerkApp {
             // label always adds its own gap.
             core: items.iter().sum::<f32>() + 13.0 * gap,
             session: button(&self.session_label(), &control_font),
-            latency: text_width(ui, &self.latency_label(), &secondary_font) + gap,
+            latency: text_width(ui, &Self::latency_label(heard), &secondary_font) + gap,
             beat: (button(&beat, &control_font) - button(&plain, &control_font)).max(0.0),
             session_floor: text_width(ui, "…", &control_font),
         }
@@ -187,7 +192,7 @@ impl RigWerkApp {
 
     fn screen_button(&mut self, ui: &mut egui::Ui, label: &str, on: bool, page: Page) {
         if bar_button(ui, label, on).clicked() {
-            self.page = if on { Page::Console } else { page };
+            self.set_page(if on { Page::Console } else { page });
         }
     }
 
@@ -227,19 +232,21 @@ impl RigWerkApp {
         }
     }
 
-    fn latency_readout(&mut self, ui: &mut egui::Ui) {
+    fn latency_readout(&mut self, ui: &mut egui::Ui, heard: &HeardEstimate) {
         let colours = palette(ui.ctx());
         ui.label(
-            RichText::new(self.latency_label())
+            RichText::new(Self::latency_label(heard))
                 .font(font(Face::Mono, TypeRole::Secondary))
                 .color(colours.text2),
         )
-        .on_hover_text(self.heard_summary());
+        .on_hover_ui(|ui| {
+            ui.label(self.heard_summary());
+        });
     }
 
     /// The clock output's estimate, as the bar shows it.
-    pub(crate) fn latency_label(&self) -> String {
-        format!("≈ {}", format_ms(self.heard_estimate().total_ms))
+    fn latency_label(heard: &HeardEstimate) -> String {
+        format!("≈ {}", format_ms(heard.total_ms))
     }
 
     fn mute_button(&mut self, ui: &mut egui::Ui) {
@@ -318,7 +325,7 @@ impl RigWerkApp {
             .collect::<Vec<_>>()
             .join(", ");
         let text = format!(
-            "The NAM blocks project {:.0} % of the block.  Heaviest: {heaviest}.",
+            "The NAM models use {:.0} % of the buffer's time.  Heaviest: {heaviest}.",
             warning.load * 100.0
         );
         let label = format!("Bypass suggested ({})", warning.suggested);
@@ -353,7 +360,7 @@ impl RigWerkApp {
 
     /// The right side is laid out first, so a long line is cut instead of
     /// running under it.
-    pub(crate) fn status_bar(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn status_bar(&mut self, ui: &mut egui::Ui, heard: &HeardEstimate) {
         let colours = palette(ui.ctx());
         let now = Instant::now();
         ui.spacing_mut().item_spacing.x = 14.0;
@@ -402,7 +409,7 @@ impl RigWerkApp {
                 {
                     self.open_setup(SetupSection::Devices);
                 }
-                let latency = self.status_latency();
+                let latency = self.status_latency(heard);
                 let latency_response = status_label(ui, &latency);
                 let stale = self
                     .measured_latency
@@ -430,7 +437,7 @@ impl RigWerkApp {
                     ui.add(
                         egui::Label::new(
                             RichText::new(line)
-                                .font(font(Face::Sans, TypeRole::Secondary))
+                                .font(font(Face::Mono, TypeRole::Secondary))
                                 .color(colours.text2),
                         )
                         .truncate(),
@@ -455,18 +462,20 @@ impl RigWerkApp {
         } else {
             self.sample_rate
         };
-        let mut rates = if in_rate == out_rate {
-            rate_label(in_rate)
+        // While the bridge starts or runs, a request is not a reading
+        // (AGENTS.md, Audio thread).  The reported half stays visible and the
+        // other reads `…`, so the item does not vanish and come back.
+        let live = matches!(
+            self.engine_state(),
+            EngineState::Starting | EngineState::Running
+        );
+        let rates = if live {
+            let input = (self.snapshot.input_rate_reported && in_rate > 0).then_some(in_rate);
+            let output = (self.snapshot.output_rate_reported && out_rate > 0).then_some(out_rate);
+            rates_label(input, output)
         } else {
-            format!("{} → {}", rate_label(in_rate), rate_label(out_rate))
+            rates_label(Some(in_rate), Some(out_rate))
         };
-        // A rate the native path only asked for is marked: the graph has not
-        // read its own yet.
-        if self.engine_state() == EngineState::Running
-            && (!self.snapshot.input_rate_reported || !self.snapshot.output_rate_reported)
-        {
-            rates.push_str(" (asked)");
-        }
         if self.file_input.is_file() {
             format!("File → {} · {rates}", output.backend)
         } else if input.backend == output.backend {
@@ -477,35 +486,25 @@ impl RigWerkApp {
     }
 
     fn buffers_line(&self) -> String {
-        let input_read = self.snapshot.input_block_frames > 0;
-        let output_read = self.snapshot.output_step_reported;
-        let input = if input_read {
-            self.snapshot.input_block_frames as usize
+        let live = matches!(
+            self.engine_state(),
+            EngineState::Starting | EngineState::Running
+        );
+        let (input, output) = if live {
+            let input = (self.snapshot.input_block_frames > 0)
+                .then_some(self.snapshot.input_block_frames as usize);
+            let output = (self.snapshot.output_step_reported
+                && self.snapshot.output_step_frames > 0)
+                .then_some(self.snapshot.output_step_frames as usize);
+            (input, output)
         } else {
-            self.buffer_size
+            (Some(self.buffer_size), Some(self.output_buffer))
         };
-        // The published quantum is the number even before it is a reading,
-        // so the line does not print the setting and then flip.  Only the
-        // `(asked)` mark tells the two apart.
-        let output = if self.snapshot.output_step_frames > 0 {
-            self.snapshot.output_step_frames as usize
-        } else {
-            self.output_buffer
-        };
-        let mut line = if input == output {
-            format!("{input} smp")
-        } else {
-            format!("{input} / {output} smp")
-        };
-        // A size that is only the request is marked while the bridge runs.
-        if self.engine_state() == EngineState::Running && !(input_read && output_read) {
-            line.push_str(" (asked)");
-        }
-        line
+        buffers_label(input, output)
     }
 
-    fn status_latency(&self) -> String {
-        let estimated = format_ms(self.latency_ms());
+    fn status_latency(&self, heard: &HeardEstimate) -> String {
+        let estimated = format_ms(heard.total_ms);
         match self.measured_latency.as_ref() {
             Some(measured) => match measured.stale_reason(&self.latency_conditions()) {
                 None => format!(
@@ -541,6 +540,9 @@ impl RigWerkApp {
     }
 
     pub(crate) fn sheet_host(&mut self, ctx: &egui::Context, screen: egui::Rect) {
+        if self.page != Page::Console {
+            return;
+        }
         self.tidy_sheet();
         if self.chrome.sheet.is_none() {
             return;
@@ -572,20 +574,20 @@ impl RigWerkApp {
                     egui::Rect::from_min_max(egui::pos2(screen.left(), top), screen.right_bottom());
                 // A click on the empty part of the sheet must not land on a
                 // strip behind it.
-                let _ = ui.interact(fill, ui.scope_id().with("sheet_fill"), egui::Sense::click());
+                let _ = ui.interact(fill, ui.scope_id().with("sheet_fill"), OVERLAY_BLOCKER);
                 let (_grab_rect, grab) = ui.allocate_exact_size(
                     Vec2::new(screen.width(), overhang + GRAB),
                     egui::Sense::drag(),
                 );
                 // Drag only, so the shared hand rule does not cover it.  The
                 // vertical resize is this edge's own cursor.
-                let grab = grab
-                    .on_hover_text("Drag to change the height")
-                    .on_hover_and_drag_cursor(egui::CursorIcon::ResizeVertical);
-                let reported = height;
-                grab.widget_info(move || {
-                    egui::WidgetInfo::slider(true, f64::from(reported), "Sheet height")
+                let grab = grab.on_hover_and_drag_cursor(egui::CursorIcon::ResizeVertical);
+                // A splitter, not a slider: the edge has no value to set or
+                // step from a screen reader, only a drag.
+                grab.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Splitter, true, "Sheet height")
                 });
+                let grab = grab.on_hover_text("Drag to change the height");
                 if grab.dragged() {
                     let low = available.min(SHEET_MIN);
                     height = (height - grab.drag_delta().y).clamp(low, available);
@@ -619,6 +621,9 @@ impl RigWerkApp {
     }
 
     pub(crate) fn drawer_host(&mut self, ctx: &egui::Context, screen: egui::Rect) {
+        if self.page != Page::Console {
+            return;
+        }
         if self.chrome.drawer.is_none() {
             return;
         }
@@ -640,7 +645,7 @@ impl RigWerkApp {
                     egui::Color32::BLACK.gamma_multiply(0.38),
                 );
                 if ui
-                    .interact(scrim, ui.scope_id().with("scrim"), egui::Sense::click())
+                    .interact(scrim, ui.scope_id().with("scrim"), OVERLAY_BLOCKER)
                     .clicked()
                 {
                     self.close_drawer();
@@ -674,7 +679,16 @@ impl RigWerkApp {
                                 );
                             }
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if banner_button(ui, "×").on_hover_text("Close").clicked() {
+                                let close = banner_button(ui, "×");
+                                row_info(
+                                    &close,
+                                    egui::Role::Button,
+                                    true,
+                                    "Close",
+                                    None,
+                                    Some("×".to_owned()),
+                                );
+                                if close.on_hover_text("Close").clicked() {
                                     self.close_drawer();
                                 }
                             });
@@ -698,7 +712,8 @@ fn banner_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     )
 }
 
-/// Sits on the bar, so the rest fill is clear. `on` is the accent face.
+/// Sits on the bar, so the rest fill is clear and no edge is drawn. `on`
+/// keeps the accent fill; the ghost face keeps the hover and press.
 fn bar_button(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
     let colours = palette(ui.ctx());
     let text = if on {
@@ -707,7 +722,7 @@ fn bar_button(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
         colours.text
     };
     ui.scope(|ui| {
-        tune_button_visuals(ui, on, egui::Color32::TRANSPARENT, text);
+        tune_ghost_toggle(ui, on, colours.accent_bg, colours.accent);
         ui.add(
             egui::Button::new(
                 RichText::new(label)
@@ -715,7 +730,8 @@ fn bar_button(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
                     .color(text),
             )
             .corner_radius(CornerRadius::same(4))
-            .min_size(Vec2::new(BAR_CONTROL_H, BAR_CONTROL_H)),
+            .min_size(Vec2::new(BAR_CONTROL_H, BAR_CONTROL_H))
+            .frame_when_inactive(on),
         )
     })
     .inner
@@ -738,6 +754,36 @@ fn status_text(ctx: &egui::Context, text: &str) -> RichText {
 
 fn status_label(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ghost_button(ui, status_text(ui.ctx(), text))
+}
+
+/// The status bar's rate pair: one unit at the end, so a drifting pair reads
+/// `48 → 44.1 kHz` (docs/ui-spec.md §3.2).  A rate the driver has not
+/// reported is `…`.
+fn rates_label(input: Option<u32>, output: Option<u32>) -> String {
+    match (input, output) {
+        (Some(input), Some(output)) if input == output => rate_label(input),
+        _ => format!("{} → {} kHz", rate_half(input), rate_half(output)),
+    }
+}
+
+fn rate_half(rate: Option<u32>) -> String {
+    rate.map_or_else(
+        || "…".to_owned(),
+        |rate| rate_label(rate).trim_end_matches(" kHz").to_owned(),
+    )
+}
+
+/// [`rates_label`] for buffer sizes: `64 / 128 smp`, or `…` for a half the
+/// driver has not reported.
+fn buffers_label(input: Option<usize>, output: Option<usize>) -> String {
+    match (input, output) {
+        (Some(input), Some(output)) if input == output => format!("{input} smp"),
+        _ => format!("{} / {} smp", size_half(input), size_half(output)),
+    }
+}
+
+fn size_half(size: Option<usize>) -> String {
+    size.map_or_else(|| "…".to_owned(), |size| size.to_string())
 }
 
 fn dropout_line(count: u64) -> String {

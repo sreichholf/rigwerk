@@ -158,6 +158,7 @@ impl RigWerkApp {
                 };
             }
         }
+        self.touch_session();
         self.push_paths_to_engine();
         self.push_devices_to_engine();
         self.routing_last_layout = Some(layout);

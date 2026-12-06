@@ -93,10 +93,94 @@ fn clicking_a_latched_bar_clears_it() {
             modifiers: egui::Modifiers::default(),
         });
     }
+    let mut changed = false;
     let _ = run_frame(&ctx, click, |ui| {
-        vertical_meter(ui, &[0.1], &mut state, 160.0, true, "Input meter");
+        changed = vertical_meter(ui, &[0.1], &mut state, 160.0, true, "Input meter").changed();
     });
     assert!(!state[0].clipped);
+    assert!(changed, "the click clear is not reported");
+}
+
+#[test]
+fn a_latched_meter_labels_the_clear() {
+    let mut state = vec![MeterChannel {
+        clipped: true,
+        ..MeterChannel::default()
+    }];
+    let tree = crate::ui::widgets::accesskit_frame(|ui| {
+        vertical_meter(ui, &[0.1], &mut state, 160.0, true, "Input meter");
+    });
+    let node = node_named(&tree, "Input meter, clipped");
+    assert_eq!(node.role(), egui::Role::Meter);
+}
+
+#[test]
+fn a_clipped_meter_clears_from_the_keyboard() {
+    let ctx = egui::Context::default();
+    let mut state = vec![
+        MeterChannel {
+            clipped: true,
+            ..MeterChannel::default()
+        },
+        MeterChannel {
+            clipped: true,
+            ..MeterChannel::default()
+        },
+    ];
+    let show = |ui: &mut egui::Ui, state: &mut Vec<MeterChannel>| {
+        vertical_meter(ui, &[0.1, 0.2], state, 160.0, true, "Input meter")
+    };
+    let _ = run_frame(&ctx, test_input(None), |ui| {
+        show(ui, &mut state);
+    });
+    let _ = run_frame(&ctx, test_input(Some(egui::Key::Tab)), |ui| {
+        show(ui, &mut state);
+    });
+    let mut changed = false;
+    let _ = run_frame(&ctx, test_input(Some(egui::Key::Space)), |ui| {
+        changed = show(ui, &mut state).changed();
+    });
+    assert!(
+        state.iter().all(|channel| !channel.clipped),
+        "space leaves a latch"
+    );
+    assert!(changed, "the keyboard clear is not reported");
+}
+
+#[test]
+fn only_a_latched_clip_makes_a_meter_clickable() {
+    let ctx = egui::Context::default();
+    let mut state = Vec::new();
+    let mut quiet = None;
+    let _ = run_frame(&ctx, test_input(None), |ui| {
+        quiet = Some(vertical_meter(
+            ui,
+            &[0.1],
+            &mut state,
+            160.0,
+            true,
+            "Input meter",
+        ));
+    });
+    let quiet = quiet.expect("a response");
+    assert!(!quiet.sense.senses_click(), "an idle meter is no control");
+
+    state[0].clipped = true;
+    let mut latched = None;
+    let _ = run_frame(&ctx, test_input(None), |ui| {
+        latched = Some(vertical_meter(
+            ui,
+            &[0.1],
+            &mut state,
+            160.0,
+            true,
+            "Input meter",
+        ));
+    });
+    assert!(
+        latched.expect("a response").sense.senses_click(),
+        "a latched clip is cleared by a click"
+    );
 }
 
 #[test]

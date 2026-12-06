@@ -13,7 +13,9 @@ use crate::app::tuner::{
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{control_face, font, palette, Palette, TypeRole};
-use crate::ui::widgets::{chip, engine_state_label, row_info, segmented, OutlineButton};
+use crate::ui::widgets::{
+    chip, engine_state_label, palette_focus, row_info, segmented, OutlineButton,
+};
 use rigwerk_audio::{
     cents_to_ratio, note_name, octave, EngineState, TuneState, TunerChannel, TunerFrame,
     TunerTolerance, Tuning, TuningGroup, TUNINGS,
@@ -272,7 +274,8 @@ fn readout(
     active: bool,
     colours: &Palette,
 ) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 150.0), Sense::hover());
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 150.0), Sense::hover());
     let painter = ui.painter();
     let tint = |colour: Color32| {
         if active {
@@ -350,6 +353,25 @@ fn readout(
         font(Face::SansMedium, TypeRole::Title),
         colour,
     );
+    // A live status role would announce every frame's cents; a label reads
+    // when a reader reaches it.
+    let status = readout_text(lead, tuning);
+    row_info(&response, egui::Role::Label, true, status, None, None);
+}
+
+/// The readout as a screen reader hears it: the note, its cents, the state
+/// and both frequencies.
+fn readout_text(lead: &Lead, tuning: Option<&'static Tuning>) -> String {
+    let Some((name, octave)) = note_label(lead, tuning) else {
+        return "No note".to_owned();
+    };
+    format!(
+        "{name}{octave}. {} cents. {}. {:.2} Hz target. {:.2} Hz heard.",
+        signed_cents(lead.cents),
+        state_text(lead.state),
+        lead.target_hz,
+        lead.detected_hz,
+    )
 }
 
 /// The note as the preset spells it, flats included; chromatic falls back to
@@ -620,7 +642,7 @@ fn strings_section(
     let gap = STRING_COLUMN_GAP;
     let count = tuning.strings.len();
     let width = ((rect.width() - gap * count.saturating_sub(1) as f32) / count as f32).max(36.0);
-    for (index, (name, _)) in tuning.strings.iter().enumerate() {
+    for (index, &(name, _)) in tuning.strings.iter().enumerate() {
         let left = rect.left() + index as f32 * (width + gap);
         if left + width > rect.right() + 0.5 {
             break;
@@ -657,6 +679,31 @@ fn strings_section(
         );
         if response.clicked() {
             actions.pin = Some(index);
+        }
+        let cell_name = row.map(|row| row.name).unwrap_or(name);
+        let label = if ghost {
+            format!("{cell_name}, harmonic")
+        } else {
+            string_cell_name(cell_name, pinned)
+        };
+        if ghost {
+            row_info(
+                &response,
+                egui::Role::Label,
+                ui.is_enabled(),
+                label,
+                None,
+                None,
+            );
+        } else {
+            row_info(
+                &response,
+                egui::Role::CheckBox,
+                ui.is_enabled(),
+                label,
+                Some(pinned),
+                None,
+            );
         }
         let painter = ui.painter();
         // A harmonic is not a target, so it keeps the quiet face.
@@ -700,7 +747,7 @@ fn strings_section(
         painter.text(
             egui::pos2(cell.center().x, cell.top() + 4.0),
             Align2::CENTER_TOP,
-            row.map(|row| row.name).unwrap_or(*name),
+            row.map(|row| row.name).unwrap_or(name),
             font(Face::Mono, TypeRole::TunerString),
             if !active || ghost {
                 colours.text3
@@ -759,6 +806,19 @@ fn strings_section(
                 colours.text3,
             );
         }
+        if !ghost {
+            palette_focus(ui, &response, cell);
+        }
+    }
+}
+
+/// A cell's name stays the same while its reading changes: the string and
+/// the pin action.
+fn string_cell_name(name: &str, pinned: bool) -> String {
+    if pinned {
+        format!("Unpin {name}")
+    } else {
+        format!("Pin {name}")
     }
 }
 

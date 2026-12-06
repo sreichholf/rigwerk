@@ -891,6 +891,15 @@ fn show_selects_the_anchor_and_closes_the_drawer() {
         Some(crate::app::screen::SetupSection::Clock)
     );
     assert!(app.chrome.drawer.is_none());
+
+    // A sheet opened from Setup must survive the switch to the console.
+    app.show_issue(Anchor::Path(slot));
+    assert_eq!(app.page, Page::Console);
+    assert_eq!(
+        app.chrome.sheet,
+        Some(crate::app::screen::Sheet::Path { path: slot })
+    );
+    assert_eq!(app.chrome.setup_section, None);
 }
 
 /// A running bridge with one generic extra output, "USB Headphones", in the

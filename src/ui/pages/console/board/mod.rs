@@ -41,12 +41,26 @@ const PAN_SLIDER_W: f32 = 96.0;
 /// the pan itself stays.
 const PAN_SLIDER_NARROW_W: f32 = 64.0;
 const PAN_SHORT_BELOW: f32 = 480.0;
-/// The path name keeps this much before the optional header items are
-/// considered.  It fits the name, its caret and the menu's padding.
-const NAME_MIN_W: f32 = 72.0;
-/// The level fader gives up width before the name drops, but stops here;
-/// below it the track is no longer usable.
+/// The path name's floor: a two-word name stays readable before it ellipsizes.
+const NAME_MIN_W: f32 = 96.0;
+/// A long name cannot reserve more than this; it ellipsizes instead, so the
+/// optional header items and the collapse chevron keep their room.
+const NAME_MAX_W: f32 = 160.0;
+/// The chevron's square, shared by the header budget and the button.
+const CHEVRON_W: f32 = 18.0;
+/// The level fader's width, and the floor it stops at before an optional
+/// header item drops.
+const LEVEL_W: f32 = 96.0;
 const LEVEL_MIN_W: f32 = 64.0;
+/// The header's horizontal meter.
+const HEADER_METER_W: f32 = 40.0;
+/// The value readout's padding around its worst-case `-60.0 dB`.
+const READOUT_PAD: f32 = 2.0;
+/// The widest DSP label: the marker plus a full share.
+const DSP_WORST: &str = "▲ DSP 100 %";
+/// An outline button's inner padding; [`crate::ui::widgets::fit_text`] needs
+/// this much to show the label without an ellipsis.
+const SOURCE_PAD: f32 = 16.0;
 const ADD_GAP: f32 = 12.0;
 /// The lower tier starts this far above the well, so its inset shadow shows
 /// behind the first row of pedals.
@@ -516,19 +530,6 @@ impl RigWerkApp {
         let selected = self.chrome.sheet.and_then(Sheet::path) == Some(snap.slot);
         let hovered = ui.rect_contains_pointer(row.rect);
         paint::card(ui, row.rect, fill, colours.line, 4);
-        if selected {
-            ui.painter()
-                .rect_filled(row.rect, CornerRadius::same(4), with_alpha(path_colour, 26));
-        }
-        if selected || hovered {
-            ui.painter().rect_stroke(
-                row.rect,
-                CornerRadius::same(4),
-                Stroke::new(if selected { 1.5 } else { 1.0 }, path_colour),
-                egui::StrokeKind::Inside,
-            );
-        }
-        paint_cap(ui, row, path_colour);
 
         if row.tier != Tier::Collapsed {
             let well = row.middle_well();
@@ -571,6 +572,21 @@ impl RigWerkApp {
                 self.middle_scroll(ui, well, row, snap);
             }
         }
+
+        // The floor covers the card, so the path mark goes on last.
+        if selected {
+            ui.painter()
+                .rect_filled(row.rect, CornerRadius::same(4), with_alpha(path_colour, 26));
+        }
+        if selected || hovered {
+            ui.painter().rect_stroke(
+                row.rect,
+                CornerRadius::same(4),
+                Stroke::new(if selected { 1.5 } else { 1.0 }, path_colour),
+                egui::StrokeKind::Inside,
+            );
+        }
+        paint_cap(ui, row, path_colour);
 
         self.path_header(ui, colours, row, snap);
 
@@ -702,7 +718,7 @@ impl RigWerkApp {
                 .layout(Layout::right_to_left(Align::Center)),
         );
         hui.shrink_clip_rect(content.intersect(ui.clip_rect()));
-        hui.spacing_mut().item_spacing.x = 6.0;
+        hui.spacing_mut().item_spacing.x = 4.0;
 
         // The pan, the name and its chevron never drop.  Source is the last
         // optional item to go, then Bypass all, the DSP load, and the meter
@@ -711,24 +727,20 @@ impl RigWerkApp {
         let text_w =
             |text: &str, face, role| crate::ui::widgets::text_width(&hui, text, &font(face, role));
         let latency = format_ms(snap.latency_ms);
-        let dsp_text = match snap.dsp_load {
-            Some(share) if snap.dsp_marker => format!("▲ DSP {share:.0} %"),
-            Some(share) => format!("DSP {share:.0} %"),
-            None if snap.dsp_marker => "▲ DSP –".to_owned(),
-            None => "DSP –".to_owned(),
-        };
-        let source_w = (text_w(&snap.source, Face::SansMedium, TypeRole::Control) + 22.0)
-            .clamp(90.0, 190.0)
-            + gap;
+        let latency_w = text_w(&latency, Face::Mono, TypeRole::Secondary);
+        let dsp_show_w = text_w(DSP_WORST, Face::Mono, TypeRole::Secondary) + gap;
+        let source_w = text_w(&snap.source, Face::SansMedium, TypeRole::Control) + SOURCE_PAD + gap;
         let wants_bypass = !snap.collapsed && snap.effects > 0;
         let bypass_w = if wants_bypass {
             text_w("Bypass all", Face::Sans, TypeRole::Control) + 20.0 + gap
         } else {
             0.0
         };
-        let dsp_w = text_w(&dsp_text, Face::Mono, TypeRole::Secondary) + gap;
-        let readout_w = 56.0 + gap;
-        let meter_w = 56.0 + gap;
+        let level_text = format_db(snap.level_db, 1);
+        let worst_level = format_db(rigwerk_audio::PATH_LEVEL_MIN_DB, 1);
+        let readout_show_w =
+            text_w(&worst_level, Face::Mono, TypeRole::Secondary) + READOUT_PAD + gap;
+        let meter_w = HEADER_METER_W + gap;
         // "L100" is the widest readout. A label sized to its text would
         // grow the slot as the pan moves and shove the slider sideways.
         let pan_value_w = text_w("L100", Face::Mono, TypeRole::GridHeader);
@@ -737,27 +749,47 @@ impl RigWerkApp {
         } else {
             PAN_SLIDER_W
         };
-        let fixed = (pan_value_w + gap + pan_w)
+        let caret_w = text_w(" ▾", Face::SansMedium, TypeRole::Control);
+        // The name menu's padding plus the caret; `path_name` fits the text
+        // into this width and adds a 2 pt margin.
+        let name_need = (text_w(&snap.name, Face::SansMedium, TypeRole::Control) + caret_w + 8.0)
+            .clamp(NAME_MIN_W, NAME_MAX_W);
+        // The drop decision uses the worst-case value and DSP text and the
+        // name floor, so it does not move with the live numbers.
+        let base = (pan_value_w + gap + pan_w)
             + gap
-            + if snap.is_return { 0.0 } else { 28.0 + gap }
-            + 28.0
+            + if snap.is_return {
+                0.0
+            } else {
+                super::TOGGLE_W + gap
+            }
+            + super::TOGGLE_W
             + gap
-            + 96.0
-            + gap
-            + text_w(&latency, Face::Mono, TypeRole::Secondary)
+            + latency_w
             + gap
             + NAME_MIN_W
             + gap
-            + 24.0;
-        // The fader stays at 96 pt unless the name floor needs the points;
-        // it stops at its floor so the chevron stays on the card too.
-        let level_w = (96.0 - (fixed - content.width()).max(0.0)).max(LEVEL_MIN_W);
-        let fixed = fixed - 96.0 + level_w;
+            + CHEVRON_W;
+        let fixed = base + LEVEL_MIN_W + gap;
         let room = (content.width() - fixed).max(0.0);
         let show_source = room >= source_w;
         let show_bypass = wants_bypass && room >= source_w + bypass_w;
-        let show_dsp = room >= source_w + bypass_w + dsp_w;
-        let show_readout = room >= source_w + bypass_w + dsp_w + readout_w + meter_w;
+        let show_dsp = room >= source_w + bypass_w + dsp_show_w;
+        let show_readout = room >= source_w + bypass_w + dsp_show_w + readout_show_w + meter_w;
+        // Lay out with the widths that survived, so a live number never
+        // truncates the Source or the name.  The name gets its text before
+        // the fader grows past its floor.
+        let optional = (if show_source { source_w } else { 0.0 })
+            + (if show_bypass { bypass_w } else { 0.0 })
+            + (if show_dsp { dsp_show_w } else { 0.0 })
+            + (if show_readout {
+                readout_show_w + meter_w
+            } else {
+                0.0
+            });
+        let name_extra = (name_need - NAME_MIN_W).max(0.0);
+        let level_w =
+            (content.width() - base - optional - gap - name_extra).clamp(LEVEL_MIN_W, LEVEL_W);
 
         // Same order as the mixer strip: level, M, S, then the pan.
         // The header lays out right to left, so the pan is allocated first.
@@ -790,16 +822,14 @@ impl RigWerkApp {
             self.set_path_mute(snap.slot, !snap.mute);
         }
         if show_readout {
-            hui.allocate_ui_with_layout(
-                Vec2::new(56.0, 20.0),
-                Layout::right_to_left(Align::Center),
-                |ui| {
-                    ui.label(
-                        RichText::new(format_db(snap.level_db, 1))
-                            .font(font(Face::Mono, TypeRole::Secondary))
-                            .color(colours.text2),
-                    );
-                },
+            let (rect, _) =
+                hui.allocate_exact_size(Vec2::new(readout_show_w - gap, 20.0), Sense::hover());
+            hui.painter().text(
+                rect.right_center(),
+                Align2::RIGHT_CENTER,
+                &level_text,
+                font(Face::Mono, TypeRole::Secondary),
+                colours.text2,
             );
         }
         let mut level = snap.level_db;
@@ -820,7 +850,7 @@ impl RigWerkApp {
         }
         if show_readout {
             hui.allocate_ui_with_layout(
-                Vec2::new(56.0, 10.0),
+                Vec2::new(HEADER_METER_W, 10.0),
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     horizontal_meter(ui, snap.meter, &format!("{} meter", snap.name));
@@ -828,7 +858,7 @@ impl RigWerkApp {
             );
         }
         if show_dsp {
-            dsp_label(&mut hui, colours, snap);
+            dsp_label(&mut hui, colours, snap, dsp_show_w - gap);
         }
         hui.label(
             RichText::new(latency)
@@ -846,9 +876,9 @@ impl RigWerkApp {
             }
         }
         if show_source {
-            let source_w = (source_w - gap).min(hui.available_width().max(90.0));
+            let width = source_w - gap;
             hui.allocate_ui_with_layout(
-                Vec2::new(source_w, content.height()),
+                Vec2::new(width, content.height()),
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     let button = OutlineButton::new(&snap.source)
@@ -860,9 +890,9 @@ impl RigWerkApp {
                 },
             );
         }
-        // The fixed budget reserves the name; the floor keeps it readable even
-        // when the fader has already given up its points.
-        let name_w = (hui.available_width() - 30.0).max(NAME_MIN_W);
+        // The budget reserves the name floor; share any room the fader could
+        // not take with it, and never push the chevron off.
+        let name_w = (hui.available_width() - (CHEVRON_W + gap)).max(0.0);
         hui.allocate_ui_with_layout(
             Vec2::new(name_w, content.height()),
             Layout::left_to_right(Align::Center),
@@ -964,7 +994,7 @@ fn header_toggle(ui: &mut egui::Ui, on: bool, label: &str, name: &str) -> bool {
     response.on_hover_text(name).clicked()
 }
 
-fn dsp_label(ui: &mut egui::Ui, colours: &Palette, snap: &PathSnap) {
+fn dsp_label(ui: &mut egui::Ui, colours: &Palette, snap: &PathSnap, width: f32) {
     let load_text = match snap.dsp_load {
         Some(share) => format!("DSP {share:.0} %"),
         None => "DSP –".to_owned(),
@@ -976,18 +1006,22 @@ fn dsp_label(ui: &mut egui::Ui, colours: &Palette, snap: &PathSnap) {
         ),
         _ => "This path's share of the buffer time".to_owned(),
     };
-    let response = ui.label(
-        RichText::new(if snap.dsp_marker {
-            format!("▲ {load_text}")
-        } else {
-            load_text
-        })
-        .font(font(Face::Mono, TypeRole::Secondary))
-        .color(if snap.dsp_marker {
+    let text = if snap.dsp_marker {
+        format!("▲ {load_text}")
+    } else {
+        load_text
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 22.0), Sense::hover());
+    ui.painter().text(
+        rect.right_center(),
+        Align2::RIGHT_CENTER,
+        &text,
+        font(Face::Mono, TypeRole::Secondary),
+        if snap.dsp_marker {
             colours.warn
         } else {
             colours.text3
-        }),
+        },
     );
     if snap.dsp_marker {
         response.on_hover_text(format!(
@@ -1000,7 +1034,7 @@ fn dsp_label(ui: &mut egui::Ui, colours: &Palette, snap: &PathSnap) {
 
 fn chevron(ui: &mut egui::Ui, expanded: bool, name: &str) -> egui::Response {
     let colours = palette(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(CHEVRON_W), Sense::click());
     // Pressed is also hovered, so the line fill has to win.  Rest is the
     // glyph alone.
     if response.is_pointer_button_down_on() {

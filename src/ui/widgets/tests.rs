@@ -1,6 +1,6 @@
 use super::{
-    engine_state_label, fit_text, node_named, nudge_slider, run_frame, styled_slider, test_input,
-    text_width, SliderStyle, LAYOUTS,
+    clickable_surface, engine_state_label, fit_text, node_named, nudge_slider, run_frame,
+    styled_slider, test_input, text_width, SliderStyle, LAYOUTS,
 };
 use crate::ui::theme::DARK;
 use eframe::egui;
@@ -22,6 +22,72 @@ fn every_engine_state_reads_as_its_status_word() {
     ] {
         assert_eq!(engine_state_label(state), label, "{state:?}");
     }
+}
+
+#[test]
+fn a_focused_painted_surface_draws_the_shared_focus_ring() {
+    let ctx = egui::Context::default();
+    let rect = egui::Rect::from_min_size(egui::pos2(20.0, 20.0), egui::vec2(80.0, 28.0));
+    let fill = egui::Color32::from_rgb(7, 11, 13);
+    let draw = |ui: &mut egui::Ui, focus: bool| {
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(4), fill);
+        let response = clickable_surface(
+            ui,
+            rect,
+            egui::Role::Button,
+            true,
+            "Painted",
+            Some(true),
+            Some("On".to_owned()),
+        );
+        if focus {
+            response.request_focus();
+        }
+    };
+    let _ = run_frame(&ctx, test_input(None), |ui| draw(ui, true));
+    let output = run_frame(&ctx, test_input(None), |ui| draw(ui, false));
+    let accent = crate::ui::theme::palette(&ctx).accent;
+    let mut fill_at = None;
+    let mut ring_at = None;
+    let mut ring = None;
+    for (index, clipped) in output.shapes.iter().enumerate() {
+        if let egui::Shape::Rect(painted) = &clipped.shape {
+            if painted.fill == fill {
+                fill_at = Some(index);
+            }
+            if painted.stroke.color == accent && painted.stroke.width > 0.0 {
+                ring_at = Some(index);
+                ring = Some(painted.stroke);
+                assert_eq!(painted.stroke_kind, egui::StrokeKind::Inside);
+            }
+        }
+    }
+    let fill_at = fill_at.expect("the painted fill");
+    let ring_at = ring_at.expect("the focused surface drew no accent ring");
+    assert_eq!(ring.expect("ring stroke").width, 1.5);
+    assert!(
+        ring_at > fill_at,
+        "the focus ring must paint after the fill it marks"
+    );
+}
+
+#[test]
+fn a_painted_surface_exposes_its_name_role_and_value() {
+    let tree = super::accesskit_frame(|ui| {
+        clickable_surface(
+            ui,
+            egui::Rect::from_min_size(egui::pos2(20.0, 20.0), egui::vec2(80.0, 28.0)),
+            egui::Role::Button,
+            true,
+            "Painted",
+            Some(true),
+            Some("On".to_owned()),
+        );
+    });
+    let node = node_named(&tree, "Painted");
+    assert_eq!(node.role(), egui::Role::Button);
+    assert_eq!(node.value(), Some("On"));
 }
 
 #[test]
@@ -131,6 +197,27 @@ fn pointer_click_still_sets_the_slider() {
         value > 0.9,
         "click at the right of the track left the mix at {value}"
     );
+}
+
+#[test]
+fn a_disabled_slider_offers_no_change_actions() {
+    use egui::accesskit::Action;
+    let tree = super::accesskit_frame(|ui| {
+        let mut off = 0.5;
+        ui.add_enabled_ui(false, |ui| {
+            styled_slider(ui, &mut off, 0.0, 1.0, 0.1, (DARK.accent, "Off"));
+        });
+        let mut on = 0.5;
+        styled_slider(ui, &mut on, 0.0, 1.0, 0.1, (DARK.accent, "On"));
+    });
+    let off = node_named(&tree, "Off");
+    assert!(!off.supports_action(Action::SetValue));
+    assert!(!off.supports_action(Action::Increment));
+    assert!(!off.supports_action(Action::Decrement));
+    let on = node_named(&tree, "On");
+    assert!(on.supports_action(Action::SetValue));
+    assert!(on.supports_action(Action::Increment));
+    assert!(on.supports_action(Action::Decrement));
 }
 
 #[test]

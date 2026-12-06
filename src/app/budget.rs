@@ -5,11 +5,16 @@
 
 use crate::app::bridge::LatencyParts;
 use crate::app::latency::MeasuredLatency;
+use crate::app::screen::format_ms;
 use crate::app::settings::rate_label;
 use crate::app::RigWerkApp;
 
 /// One sentence, shared by the Diagnostics card, the panel and the copied text.
-pub(crate) const LEGS_NOTE: &str = "The measured loopback runs from the output callback through the converters, the cable or microphone and back to the input callback. The estimated path adds the input block, bridge buffer, selected chain, output step and any graph delay after RigWerk's node, and leaves out the converters and alignment trims. They cover different legs, so the measurement is not an error on the estimate.";
+pub(crate) const LEGS_NOTE: &str = "The measured loopback runs from the output callback through the converters, the cable or microphone and back to the input callback. The estimated path adds the input buffer, bridge buffer, selected chain, output buffer and any graph delay after RigWerk's node, and leaves out the converters and alignment trims. They cover different legs, so the measurement is not an error on the estimate.";
+
+/// What the derived estimate adds, shared by the Diagnostics card and the
+/// copied text.
+pub(crate) const ESTIMATE_GAP_NOTE: &str = "Input buffer, bridge buffer, plugin chain, output buffer and after-node delay, at the rates they run at; alignment trims are not included.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LatencySource {
@@ -18,7 +23,7 @@ pub(crate) enum LatencySource {
     /// RigWerk's own buffer choice, not a hardware reading.
     Setting,
     /// Asked for while the bridge is stopped, or before the driver or
-    /// graph has reported the block it opened.
+    /// graph has reported the buffer it opened.
     Planned,
     Derived,
 }
@@ -46,7 +51,7 @@ pub(crate) struct BudgetPart {
 impl BudgetPart {
     pub(crate) fn value_text(&self) -> String {
         match self.ms {
-            Some(ms) => format!("{ms:.1} ms"),
+            Some(ms) => format_ms(ms),
             None => "unknown".to_owned(),
         }
     }
@@ -67,7 +72,7 @@ pub(crate) struct LatencyBudget {
 impl LatencyBudget {
     /// "Estimate" and "measured" are not interchangeable here.
     pub(crate) fn text_lines(&self) -> Vec<String> {
-        let mut lines = vec!["Latency budget:".to_owned()];
+        let mut lines = vec!["Latency:".to_owned()];
         for part in &self.parts {
             lines.push(format!(
                 "- {}: {} ({}) — {}",
@@ -78,12 +83,10 @@ impl LatencyBudget {
             ));
         }
         lines.push(format!(
-            "= Estimated path: {:.1} ms ({}; {})",
-            self.estimate_ms,
+            "= Estimated latency: {} ({}).  {}",
+            format_ms(self.estimate_ms),
             LatencySource::Derived.label(),
-            self.estimate_gap.as_deref().unwrap_or(
-                "includes the chain and the after-node delay, so it differs from the Live US, which is the bridge alone"
-            )
+            self.estimate_gap.as_deref().unwrap_or(ESTIMATE_GAP_NOTE)
         ));
         match &self.measured {
             Some(measured) => lines.push(format!(
@@ -91,10 +94,8 @@ impl LatencyBudget {
                 measured.summary(self.stale.as_deref()),
                 LatencySource::Measured.label()
             )),
-            None => lines.push(
-                "- Measured loopback: not measured yet (run the loopback calibration on Live)"
-                    .to_owned(),
-            ),
+            None => lines
+                .push("- Measured loopback: not measured yet (open Measure loopback)".to_owned()),
         }
         lines.push(format!("  {LEGS_NOTE}"));
         lines
@@ -109,7 +110,7 @@ impl RigWerkApp {
         parts.push(bridge_buffer_part(&parts_of_bridge));
         let chain = self.path_infos().into_iter().find(|info| info.selected);
         parts.push(BudgetPart {
-            label: "PLUGIN CHAIN",
+            label: "Plugin chain",
             detail: match &chain {
                 Some(info) if info.latency_samples > 0 => format!(
                     "{}: {} samples at {}",
@@ -124,8 +125,8 @@ impl RigWerkApp {
             source: LatencySource::Reported,
         });
         parts.push(BudgetPart {
-            label: "OUTPUT STEP",
-            // Same rule as the input block: the step and the rate it is
+            label: "Output buffer",
+            // Same rule as the input buffer: the size and the rate it is
             // counted at are both in the label, so both must be readings.
             detail: format!(
                 "{} frames at {}{}",
@@ -144,10 +145,11 @@ impl RigWerkApp {
             },
         });
         parts.push(BudgetPart {
-            label: "AFTER PLAYBACK NODE",
+            label: "After playback node",
             detail: match (parts_of_bridge.running, self.snapshot.path_delay_ms) {
                 (true, Some(ms)) => format!(
-                    "{ms:.1} ms reported by the graph (filters and the device after RigWerk's node)"
+                    "{} reported by the graph (filters and the device after RigWerk's node)",
+                    format_ms(ms)
                 ),
                 _ => {
                     "unknown on this output (PipeWire reports it; other backends do not)".to_owned()
@@ -260,13 +262,17 @@ impl RigWerkApp {
                 continue;
             }
             let state = if info.audible { "" } else { " · silent" };
-            lines.push(format!("{}: {:.1} ms{state}", info.name, info.latency_ms));
+            lines.push(format!(
+                "{}: {}{state}",
+                info.name,
+                format_ms(info.latency_ms)
+            ));
         }
         if lines.is_empty() {
             lines.push("No path plays on the clock output.".to_owned());
         }
         if let Some(measured) = &self.measured_latency {
-            lines.push(format!("Measured {:.1} ms", measured.latency_ms));
+            lines.push(format!("Measured {}", format_ms(measured.latency_ms)));
         }
         lines.join("\n")
     }
@@ -295,12 +301,12 @@ fn planned_suffix(reported: bool) -> &'static str {
 }
 
 fn input_block_part(parts: &LatencyParts) -> BudgetPart {
-    // The label names the block and the rate it is counted at in one phrase,
+    // The label names the buffer and the rate it is counted at in one phrase,
     // so it is `reported` only when both are readings (`input_read`): a
-    // measured block over a rate the native path only asked for would
+    // measured buffer over a rate the native path only asked for would
     // otherwise carry an unread rate as if the driver had read it.
     BudgetPart {
-        label: "INPUT BLOCK",
+        label: "Input buffer",
         detail: format!(
             "{} frames at {}{}",
             parts.input_block,
@@ -318,7 +324,7 @@ fn input_block_part(parts: &LatencyParts) -> BudgetPart {
 
 fn bridge_buffer_part(parts: &LatencyParts) -> BudgetPart {
     BudgetPart {
-        label: "BRIDGE BUFFER",
+        label: "Bridge buffer",
         detail: if parts.direct {
             "none: the duplex node runs both sides in one graph cycle".to_owned()
         } else {

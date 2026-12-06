@@ -30,6 +30,7 @@ pub(crate) mod settings;
 pub(crate) mod startup;
 pub(crate) mod tuner;
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicI32;
 use std::sync::{mpsc, Arc};
@@ -58,10 +59,6 @@ pub(crate) enum Page {
     Setup,
 }
 
-pub(crate) fn initial_page() -> Page {
-    page_for_run(&std::env::var("RIGWERK_PAGE").unwrap_or_default())
-}
-
 /// An unknown key, and the old page names, open the console.
 pub(crate) fn page_for_run(key: &str) -> Page {
     match key.trim().to_lowercase().as_str() {
@@ -81,11 +78,23 @@ fn theme_override() -> Option<appearance::ThemeChoice> {
     }
 }
 
-fn restored_page(preferences: &Preferences, screenshot_mode: bool) -> Page {
-    if screenshot_mode || std::env::var_os("RIGWERK_PAGE").is_some() {
-        return initial_page();
+/// The page a launch opens.  A sheet or drawer request opens the console:
+/// both belong there, and one hidden under another screen would eat the
+/// first Escape.
+fn restored_page(
+    preferences: &Preferences,
+    screenshot_mode: bool,
+    page_key: Option<&str>,
+    overlay_requested: bool,
+) -> Page {
+    if overlay_requested {
+        return Page::Console;
     }
-    page_from_key(&preferences.page)
+    match page_key {
+        Some(key) => page_for_run(key),
+        None if screenshot_mode => Page::Console,
+        None => page_from_key(&preferences.page),
+    }
 }
 
 const ACTIVE_REPAINT: Duration = Duration::from_millis(16);
@@ -210,6 +219,13 @@ pub struct RigWerkApp {
     #[cfg(target_os = "linux")]
     pub(crate) quantum: Option<rigwerk_audio::QuantumInfo>,
     pub(crate) session_name: String,
+    /// Bumped by each change to a field a session stores.  [`Self::session_edited`]
+    /// caches on it unless a plugin editor is open.
+    pub(crate) session_revision: Cell<u64>,
+    /// The revision and the edited flag computed for it.
+    pub(crate) session_edited_cache: Cell<Option<(u64, bool)>>,
+    #[cfg(test)]
+    pub(crate) session_edited_runs: Cell<u32>,
     pub(crate) record_folder: String,
     pub(crate) nam_folder: String,
     /// Not refreshed every frame.
@@ -499,6 +515,10 @@ impl RigWerkApp {
             #[cfg(target_os = "linux")]
             quantum: None,
             session_name: "My guitar rig".to_owned(),
+            session_revision: Cell::new(0),
+            session_edited_cache: Cell::new(None),
+            #[cfg(test)]
+            session_edited_runs: Cell::new(0),
             record_folder: String::new(),
             nam_folder: String::new(),
             nam_catalog: nam::NamCatalog::default(),
@@ -632,10 +652,18 @@ impl RigWerkApp {
             last_click_mask: _,
         } = preferences;
         let screenshot = self.screenshot.is_some();
+        let page_key = std::env::var("RIGWERK_PAGE").ok();
+        let overlay_requested = std::env::var_os("RIGWERK_SHEET").is_some()
+            || std::env::var_os("RIGWERK_DRAWER").is_some();
         let restored = restore_saved_devices(&self.devices.inventory, preferences);
         let wasapi_output_mode = resolved_wasapi_output_mode(preferences);
         // Already checked in `load_preferences`.
-        self.page = restored_page(preferences, screenshot);
+        self.page = restored_page(
+            preferences,
+            screenshot,
+            page_key.as_deref(),
+            overlay_requested,
+        );
         self.last_page = self.page;
         self.tuner = tuner::TunerState::new(preferences, screenshot);
         self.devices.asio_idx = restored.asio_idx;
@@ -813,6 +841,7 @@ impl RigWerkApp {
         self.devices.asio_held = restored.asio_held;
         self.devices.input_held = restored.input_held;
         self.devices.output_held = restored.output_held;
+        self.touch_session();
 
         let low_label = self.devices.inventory.low_latency_label.clone();
         self.push_log(

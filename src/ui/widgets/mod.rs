@@ -16,7 +16,7 @@ mod slider;
 mod stage_controls;
 mod text_field;
 
-pub(crate) use button::{OutlineButton, CONTROL_H};
+pub(crate) use button::{disabled_reason, OutlineButton, CONTROL_H};
 pub(crate) use chain_row::{
     add_effect_row, arrows, bypass_all, chain_event, chain_row, dashed_rect, effects_header,
     row_menu, ChainEvent, ChainMark, ChainRow, EffectDrag, NamDrag, RowMenu, CHAIN_ROW_H,
@@ -41,10 +41,12 @@ pub(crate) use text_field::TextField;
 pub(crate) use slider::nudge_slider;
 
 use eframe::egui;
-use egui::{Align, Color32, CornerRadius, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2};
+use egui::{Align, Color32, CornerRadius, FontId, Layout, Rect, RichText, Sense, Vec2};
 
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, with_alpha, Palette, TypeRole};
+use crate::ui::theme::{
+    focus_ring, font, palette, with_alpha, Palette, TypeRole, FOCUS_RING_RADIUS,
+};
 use rigwerk_audio::EngineState;
 
 /// One setting row's height and its readout width: the path and output
@@ -63,11 +65,53 @@ pub(crate) fn palette_focus(ui: &egui::Ui, response: &egui::Response, rect: Rect
     if response.has_focus() {
         ui.painter().rect_stroke(
             rect,
-            CornerRadius::same(4),
-            Stroke::new(1.5, palette(ui.ctx()).accent),
+            CornerRadius::same(FOCUS_RING_RADIUS),
+            focus_ring(palette(ui.ctx())),
             egui::StrokeKind::Inside,
         );
     }
+}
+
+/// A hand-painted click target.  This is the one place that gives it the
+/// shared AccessKit label and the focus ring, so a painted control cannot
+/// drift from a built one.  Call it after the paint that fills the rect and
+/// before any child widget that overlaps it, so the ring stays on top and
+/// the child still takes its own clicks.
+pub(crate) fn clickable_surface(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    role: egui::Role,
+    enabled: bool,
+    name: impl Into<String>,
+    selected: Option<bool>,
+    value: Option<String>,
+) -> egui::Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let response = ui.allocate_rect(rect, sense);
+    finish_clickable_surface(ui, &response, rect, role, enabled, name, selected, value);
+    response
+}
+
+/// The second half of [`clickable_surface`], for a control that allocates
+/// first, then paints.  The response must cover the painted rect; this
+/// attaches the AccessKit node and the focus ring after the paint.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn finish_clickable_surface(
+    ui: &mut egui::Ui,
+    response: &egui::Response,
+    rect: Rect,
+    role: egui::Role,
+    enabled: bool,
+    name: impl Into<String>,
+    selected: Option<bool>,
+    value: Option<String>,
+) {
+    row_info(response, role, enabled, name, selected, value);
+    palette_focus(ui, response, rect);
 }
 
 /// The bottom fade and count over a scroll area that has more below.

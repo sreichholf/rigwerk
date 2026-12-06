@@ -8,7 +8,8 @@ use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, tune_button_visuals, Palette, TypeRole};
 use crate::ui::widgets::{
-    format_db, heading, row_info, segmented, styled_slider, OutlineButton, SliderStyle,
+    disabled_reason, format_db, heading, row_info, segmented, styled_slider, OutlineButton,
+    SliderStyle,
 };
 use rigwerk_audio::{LOUDNESS_TARGET_MAX_LUFS, LOUDNESS_TARGET_MIN_LUFS, SILENCE_LUFS};
 
@@ -333,10 +334,13 @@ impl RigWerkApp {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            if accent_button(ui, "Apply", can_apply)
-                .on_hover_text("Write the ticked trims; they ramp in")
-                .clicked()
-            {
+            let apply = accent_button(ui, "Apply", can_apply);
+            let apply = if can_apply {
+                apply.on_hover_text("Write the ticked trims; they ramp in")
+            } else {
+                disabled_reason(apply, "Tick a path with a measured change")
+            };
+            if apply.clicked() {
                 let ticks = self.match_paths_ticks.clone();
                 self.apply_match_paths(&ticks);
             }

@@ -55,11 +55,11 @@ fn the_budget_adds_the_reported_parts_and_labels_their_origin() {
     assert_eq!(
         labels,
         vec![
-            "INPUT BLOCK",
-            "BRIDGE BUFFER",
-            "PLUGIN CHAIN",
-            "OUTPUT STEP",
-            "AFTER PLAYBACK NODE"
+            "Input buffer",
+            "Bridge buffer",
+            "Plugin chain",
+            "Output buffer",
+            "After playback node"
         ]
     );
     assert_eq!(
@@ -78,7 +78,7 @@ fn the_budget_adds_the_reported_parts_and_labels_their_origin() {
     );
     assert_eq!(budget.measured, None);
     let text = budget.text_lines().join("\n");
-    assert!(text.contains("Estimated path: 30.7 ms (estimated;"));
+    assert!(text.contains("Estimated latency: 31 ms (estimated)."));
     assert!(text.contains("Measured loopback: not measured yet"));
     assert!(text.contains("cover different legs"), "{text}");
 }
@@ -95,16 +95,16 @@ fn a_stopped_budget_labels_planned_buffers_and_leaves_out_the_unknown_part() {
             .unwrap_or_else(|| panic!("missing {label}"))
             .source
     };
-    assert_eq!(source("INPUT BLOCK"), LatencySource::Planned);
-    assert_eq!(source("OUTPUT STEP"), LatencySource::Planned);
-    assert_eq!(source("BRIDGE BUFFER"), LatencySource::Setting);
+    assert_eq!(source("Input buffer"), LatencySource::Planned);
+    assert_eq!(source("Output buffer"), LatencySource::Planned);
+    assert_eq!(source("Bridge buffer"), LatencySource::Setting);
     assert!(budget
         .parts
         .iter()
-        .any(|part| part.label == "AFTER PLAYBACK NODE" && part.ms.is_none()));
+        .any(|part| part.label == "After playback node" && part.ms.is_none()));
     let text = budget.text_lines().join("\n");
     assert!(
-        text.contains("AFTER PLAYBACK NODE unknown, left out of the sum"),
+        text.contains("After playback node unknown, left out of the sum"),
         "{text}"
     );
     assert!(text.contains("(planned)"), "{text}");
@@ -135,14 +135,14 @@ fn a_measured_block_over_an_unread_rate_stays_planned() {
             .unwrap_or_else(|| panic!("missing {label}"))
             .source
     };
-    assert_eq!(source(&app, "INPUT BLOCK"), LatencySource::Planned);
-    assert_eq!(source(&app, "OUTPUT STEP"), LatencySource::Planned);
+    assert_eq!(source(&app, "Input buffer"), LatencySource::Planned);
+    assert_eq!(source(&app, "Output buffer"), LatencySource::Planned);
 
     // Both format handlers report their rate: the labels follow.
     app.snapshot.input_rate_reported = true;
     app.snapshot.output_rate_reported = true;
-    assert_eq!(source(&app, "INPUT BLOCK"), LatencySource::Reported);
-    assert_eq!(source(&app, "OUTPUT STEP"), LatencySource::Reported);
+    assert_eq!(source(&app, "Input buffer"), LatencySource::Reported);
+    assert_eq!(source(&app, "Output buffer"), LatencySource::Reported);
 }
 
 #[test]
@@ -174,8 +174,8 @@ fn the_budget_compares_a_fresh_measurement_with_the_estimate() {
     let budget = app.latency_budget();
     assert_eq!(budget.stale, None);
     let text = budget.text_lines().join("\n");
-    assert!(text.contains("Measured loopback: 40.0 ms"));
-    assert!(text.contains("OUT Speakers → cable → IN Focusrite USB"));
+    assert!(text.contains("Measured loopback: 40 ms"));
+    assert!(text.contains("Output Speakers → cable → Input Focusrite USB"));
     assert!(!text.contains("minus estimate"), "{text}");
 }
 
@@ -210,7 +210,7 @@ fn heard_estimate_uses_the_slowest_audible_path_on_the_clock_output() {
         .latency_budget()
         .parts
         .into_iter()
-        .find(|part| part.label == "PLUGIN CHAIN")
+        .find(|part| part.label == "Plugin chain")
         .and_then(|part| part.ms)
         .expect("selected chain");
     assert!((selected - 10.0).abs() < 0.05, "selected {selected}");

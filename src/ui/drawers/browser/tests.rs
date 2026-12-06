@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use eframe::egui::{self, accesskit::Toggled};
 
 use crate::app::blank_app;
-use crate::app::plugins::PluginCandidate;
+use crate::app::plugins::{EffectFilter, PluginCandidate};
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
 use rigwerk_audio::{PluginFormat, PluginPref};
 
@@ -33,6 +33,48 @@ fn pref(name: &str) -> PluginPref {
         params: Vec::new(),
         state: None,
     }
+}
+
+#[test]
+fn the_visible_rows_are_reused_until_a_filter_or_a_favourite_changes() {
+    let mut app = blank_app();
+    app.plugin_browser.library = vec![candidate("Amp", "Dynamics"), candidate("Rover", "Reverb")];
+
+    let first = app.plugin_browser.take_visible_rows();
+    app.plugin_browser.restore_visible_rows(first.clone());
+    assert_eq!(first, [0, 1]);
+    let built = app.plugin_browser.rows_rebuilt();
+
+    let again = app.plugin_browser.take_visible_rows();
+    app.plugin_browser.restore_visible_rows(again.clone());
+    assert_eq!(again, first);
+    assert_eq!(
+        app.plugin_browser.rows_rebuilt(),
+        built,
+        "the same inputs reused the cache"
+    );
+
+    app.plugin_browser.search = "rov".to_owned();
+    let searched = app.plugin_browser.take_visible_rows();
+    app.plugin_browser.restore_visible_rows(searched.clone());
+    assert_eq!(searched, [1]);
+    assert!(app.plugin_browser.rows_rebuilt() > built);
+
+    app.plugin_browser.search.clear();
+    app.plugin_browser.filter = EffectFilter::Favourites;
+    let empty = app.plugin_browser.take_visible_rows();
+    app.plugin_browser.restore_visible_rows(empty.clone());
+    assert!(empty.is_empty());
+
+    app.toggle_favourite(&app.plugin_browser.library[1].clone());
+    let favourites = app.plugin_browser.take_visible_rows();
+    app.plugin_browser.restore_visible_rows(favourites.clone());
+    assert_eq!(favourites, [1]);
+
+    app.plugin_browser.filter = EffectFilter::All;
+    let reordered = app.plugin_browser.take_visible_rows();
+    app.plugin_browser.restore_visible_rows(reordered.clone());
+    assert_eq!(reordered, [1, 0], "the favourite ranks above the alphabet");
 }
 
 #[test]

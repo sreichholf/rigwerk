@@ -1,6 +1,39 @@
 use crate::ui::widgets::format_db;
 
 #[test]
+fn the_path_view_leaves_the_cab_buffers_on_the_path() {
+    use super::PathView;
+    use crate::app::paths::SignalPath;
+    use rigwerk_audio::PathMix;
+
+    let left = vec![0.25_f32; 64];
+    let right = vec![-0.5_f32; 64];
+    let left_at = left.as_ptr();
+    let right_at = right.as_ptr();
+    let path = SignalPath {
+        name: "Amp".to_owned(),
+        colour: 2,
+        mix: PathMix {
+            level_db: -6.0,
+            ..PathMix::default()
+        },
+        cab_raw: Some((48_000, left, right)),
+        ..SignalPath::default()
+    };
+
+    let view = PathView::new(&path);
+
+    assert_eq!(view.name, "Amp");
+    assert_eq!(view.colour, 2);
+    assert_eq!(view.mix.level_db, -6.0);
+    let (rate, left, right) = path.cab_raw.as_ref().expect("the buffers stay on the path");
+    assert_eq!(*rate, 48_000);
+    assert_eq!(left.as_ptr(), left_at);
+    assert_eq!(right.as_ptr(), right_at);
+    assert_eq!(left.len(), 64);
+}
+
+#[test]
 fn a_level_reads_with_the_real_minus_and_one_decimal() {
     assert_eq!(format_db(0.0, 1), "0.0 dB");
     assert_eq!(format_db(-6.0, 1), "−6.0 dB");

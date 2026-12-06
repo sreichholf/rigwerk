@@ -190,6 +190,7 @@ impl RigWerkApp {
         self.match_paths_result = None;
         self.match_paths_ticks.clear();
         self.match_paths_status = None;
+        self.touch_session();
     }
 
     /// The saved settings: the reference slot becomes a position in the
@@ -211,6 +212,7 @@ impl RigWerkApp {
             .match_paths
             .reference_path
             .and_then(|position| self.path_slots().get(position).copied());
+        self.touch_session();
     }
 
     /// Collects the measurement and proposes the trims.  Runs once when the
@@ -352,6 +354,7 @@ impl RigWerkApp {
         }
         if changed > 0 {
             self.push_paths_to_engine();
+            self.touch_session();
             self.match_paths_status = Some(format!("Applied: {}.", applied.join(", ")));
             self.push_log(
                 format!(

@@ -150,7 +150,9 @@ Left to right:
     (*Load and lose changes*);
   - *Save* (Ctrl+S): update the saved session with the current name, or add
     it if there is none;
-  - *Save as new session* (Ctrl+Shift+S): an inline name field, then add;
+  - *Save as new session* (Ctrl+Shift+S): an inline name field prefilled
+    with the first unused name; an existing name is refused and the field
+    stays open;
   - *Rename*: an inline field; renames the saved entry and the
     current name;
   - *Start new session*: it names the current
@@ -221,8 +223,13 @@ Mono, left to right:
 
 - drivers and rates, input then clock output: `ASIO → WASAPI · 48 → 44.1
   kHz`, or `PipeWire · 48 kHz` when they are the same.  On the file input
- : `File → PipeWire · 48 kHz`, the clock output after the arrow;
-- buffer sizes: `64 / 128 smp`, or one value when equal;
+ : `File → PipeWire · 48 kHz`, the clock output after the arrow.  While the
+  bridge starts or runs, a rate the driver has not reported reads `…`
+  (`48 → … kHz`, or `… → … kHz` when neither is known), so a reading is
+  never replaced by the request;
+- buffer sizes: `64 / 128 smp`, or one value when equal; a size the driver
+  has not reported reads `…` (`64 / … smp`, or `… / … smp` when neither is
+  known), with the same rule in the output sheet;
 - `Estimated 7.6 ms`, `Measured 8.9 ms` (*not measured*, or *stale* with
   the reason on hover);
 - drift;
@@ -1001,7 +1008,7 @@ From *Log*.  Tabs:
 
 - *Log*: newest first; *Copy* and *Export* write it oldest first.
 - *Performance*: DSP load per path and in total (average and peak against
-  the buffer time); per path and per effect, how many buffers were skipped
+  the buffer time); per path and per effect, how many callbacks were skipped
   or paused out of how many were tried; *Reset*.
 - *Latency*: the estimate's parts and the measurement's conditions.
 - *Scan*: device and plugin scan notes, restore problems.

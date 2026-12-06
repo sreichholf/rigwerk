@@ -5,6 +5,7 @@ use eframe::egui;
 use egui::{Align, CornerRadius, Layout, RichText, Sense, Stroke, Vec2};
 
 use crate::app::layouts::{custom_label, PathLayout};
+use crate::app::paths::SignalPath;
 use crate::app::screen::{format_ms, ConfirmAction};
 use crate::app::{LogTone, RigWerkApp};
 use crate::ui::fonts::Face;
@@ -13,7 +14,7 @@ use crate::ui::widgets::{
     chip, format_db, format_pan, heading, level_row, pan_slider, row_info, segmented,
     styled_slider, SliderStyle, TextField, ROW_H, VALUE_W,
 };
-use rigwerk_audio::{PathFeed, PATH_LEVEL_MAX_DB, PATH_LEVEL_MIN_DB, SEND_OFF_DB};
+use rigwerk_audio::{PathFeed, PathMix, PATH_LEVEL_MAX_DB, PATH_LEVEL_MIN_DB, SEND_OFF_DB};
 
 use crate::ui::widgets::OutlineButton;
 
@@ -22,9 +23,34 @@ const COLUMN_GAP: f32 = 24.0;
 pub(crate) const DOUBLE_HINT: &str = "A copy of this chain with its Double on, playing at once: \
      the two are panned apart so they sound like two takes";
 
+/// What the console strip and this sheet read from a path.  Copying the name
+/// and the `PathMix` lets them call app methods; the NAM blocks and the
+/// decoded cabinet stay on the path.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PathView {
+    pub(crate) name: String,
+    pub(crate) colour: u8,
+    pub(crate) mix: PathMix,
+}
+
+impl PathView {
+    pub(crate) fn new(path: &SignalPath) -> Self {
+        Self {
+            name: path.name.clone(),
+            colour: path.colour,
+            mix: path.mix,
+        }
+    }
+}
+
 impl RigWerkApp {
     pub(crate) fn path_sheet(&mut self, ui: &mut egui::Ui, slot: usize) {
-        let Some(path) = self.paths.get(slot).and_then(Option::as_ref).cloned() else {
+        let Some(path) = self
+            .paths
+            .get(slot)
+            .and_then(Option::as_ref)
+            .map(PathView::new)
+        else {
             return;
         };
         let colours = palette(ui.ctx());
@@ -68,7 +94,6 @@ impl RigWerkApp {
                     let field = TextField::new(&mut draft, "Name")
                         .hint("Path name")
                         .width(column_w.min(320.0))
-                        .report_value()
                         .show(ui);
                     if (field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)))
                         || changed_and_enter(ui, &field)

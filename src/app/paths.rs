@@ -480,6 +480,7 @@ impl RigWerkApp {
             self.clear_sends_to(slot);
             self.push_log(format!("{name} now plays the input."), LogTone::Teal);
         }
+        self.touch_session();
     }
 
     /// Path `sender`'s send to return `ret`, dB ([`SEND_OFF_DB`] is off).
@@ -501,6 +502,7 @@ impl RigWerkApp {
                 path.mix.sends[ret] = sanitize_send(level_db);
             }
         }
+        self.touch_session();
     }
 
     /// Path `sender`'s send to `ret`, dB.
@@ -546,6 +548,7 @@ impl RigWerkApp {
     pub(crate) fn path_mut(&mut self) -> &mut SignalPath {
         let slot = self.selected_slot();
         self.selected_path = slot;
+        self.touch_session();
         self.paths[slot].get_or_insert_with(SignalPath::default)
     }
 
@@ -736,6 +739,7 @@ impl RigWerkApp {
             format!("Added path {}, muted.", self.path().name),
             LogTone::Teal,
         );
+        self.touch_session();
         Some(slot)
     }
 
@@ -878,6 +882,7 @@ impl RigWerkApp {
         }
         self.push_devices_to_engine();
         self.select_path(slot);
+        self.touch_session();
         Some(slot)
     }
 
@@ -918,6 +923,7 @@ impl RigWerkApp {
         if let Some(removed) = removed {
             self.push_log(format!("Removed path {}.", removed.name), LogTone::Amber);
         }
+        self.touch_session();
         true
     }
 
@@ -926,6 +932,7 @@ impl RigWerkApp {
         if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
             path.mix.match_db = rigwerk_audio::sanitize_path_match(match_db);
         }
+        self.touch_session();
     }
 
     /// Path `slot`'s pan; the mixer ramps it in.
@@ -933,12 +940,14 @@ impl RigWerkApp {
         if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
             path.mix.pan = rigwerk_audio::sanitize_path_pan(pan);
         }
+        self.touch_session();
     }
 
     pub(crate) fn set_path_level(&mut self, slot: usize, level_db: f32) {
         if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
             path.mix.level_db = sanitize_path_level(level_db);
         }
+        self.touch_session();
     }
 
     /// The edited path's EQ.  Goes through [`Self::path_mut`], so a stale
@@ -1138,6 +1147,7 @@ impl RigWerkApp {
         if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
             path.mix.mono = mono;
         }
+        self.touch_session();
     }
 
     /// The edited path's output-channel enables.
@@ -1157,6 +1167,7 @@ impl RigWerkApp {
         if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
             path.mix.mute = mute;
         }
+        self.touch_session();
     }
 
     /// A return has no solo: it is solo-safe.
@@ -1164,6 +1175,7 @@ impl RigWerkApp {
         if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
             path.mix.solo = solo && !path.mix.is_return();
         }
+        self.touch_session();
     }
 
     /// Shows or hides a built-in stage of path `slot`.  Hiding turns it
@@ -1187,6 +1199,7 @@ impl RigWerkApp {
             ("removed", LogTone::Amber)
         };
         self.push_log(format!("{label} {verb}."), tone);
+        self.touch_session();
     }
 
     /// Renames path `slot` to `name`, trimmed.  An empty name, or one
@@ -1200,19 +1213,24 @@ impl RigWerkApp {
                     .as_ref()
                     .is_some_and(|path| path.name.eq_ignore_ascii_case(name))
         });
-        match self.paths.get_mut(slot).and_then(Option::as_mut) {
+        let renamed = match self.paths.get_mut(slot).and_then(Option::as_mut) {
             Some(path) if !name.is_empty() && !taken => {
                 path.name = name.to_owned();
                 true
             }
             _ => false,
+        };
+        if renamed {
+            self.touch_session();
         }
+        renamed
     }
 
     pub(crate) fn set_path_colour(&mut self, slot: usize, colour: u8) {
         if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
             path.colour = colour % MAX_PATHS as u8;
         }
+        self.touch_session();
     }
 
     /// Path `slot`'s input routing (2 × 4; taps 1/2 are the path's L/R).
@@ -1220,6 +1238,7 @@ impl RigWerkApp {
         if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
             path.mix.routes = routes;
         }
+        self.touch_session();
     }
 
     /// What the *Source* button reads: the inputs feeding path `slot` and
@@ -1271,6 +1290,7 @@ impl RigWerkApp {
         if let Some(path) = self.paths.get_mut(slot).and_then(Option::as_mut) {
             path.mix.routes[input][side] = on;
         }
+        self.touch_session();
     }
 
     /// *Remove* in a path's name menu, a two-click confirm: the first click
@@ -1373,6 +1393,7 @@ impl RigWerkApp {
         // width are kept, so a smaller device does not forget a wider mask.
         let width = low_bits(channels);
         settings.click_mask = (settings.click_mask & !width) | (0b0000_1100 & width);
+        self.touch_session();
     }
 
     /// Puts the click on channel `channel` of output device `device` (0 =
@@ -1408,6 +1429,7 @@ impl RigWerkApp {
         if let Some(settings) = self.device_settings_mut().nth(device) {
             settings.path_map[slot] = entry.sanitized();
         }
+        self.touch_session();
     }
 
     /// The NAM stack is too large for the [`PathMix`] snapshot, so it
@@ -1527,6 +1549,7 @@ impl RigWerkApp {
         self.push_devices_to_engine();
         self.sync_nam_models();
         self.sync_cab_files();
+        self.touch_session();
         // A preset that was saved on a bigger buffer may not fit this one.
         // The budget is shared, so every path counts, selected or not.
         self.check_nam_load();

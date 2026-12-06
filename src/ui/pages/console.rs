@@ -587,14 +587,8 @@ fn menu_item(ui: &mut egui::Ui, label: &str) -> egui::Response {
     .inner
 }
 
-fn strip_parts(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    layout: StripLayout,
-    sense: Sense,
-) -> (egui::Response, egui::Ui, egui::Ui) {
+fn strip_parts(ui: &mut egui::Ui, rect: Rect, layout: StripLayout) -> (egui::Ui, egui::Ui) {
     let colours = palette(ui.ctx());
-    let response = ui.allocate_rect(rect, sense);
     ui.painter()
         .rect_filled(rect, CornerRadius::same(4), colours.strip);
     let bottom = Rect::from_min_max(
@@ -618,7 +612,7 @@ fn strip_parts(
             .max_rect(bottom)
             .layout(Layout::top_down(Align::Center)),
     );
-    (response, top_ui, bottom_ui)
+    (top_ui, bottom_ui)
 }
 
 fn strip_name(ui: &mut egui::Ui, name: &str, colour: egui::Color32) -> egui::Response {

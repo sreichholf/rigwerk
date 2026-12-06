@@ -566,11 +566,13 @@ impl RigWerkApp {
     /// not call this.
     pub(crate) fn accept_asio_device(&mut self) {
         self.devices.asio_held = None;
+        self.touch_session();
     }
 
     /// The person chose this system input, or a session found it.
     pub(crate) fn accept_input_device(&mut self) {
         self.devices.input_held = None;
+        self.touch_session();
     }
 
     /// The person chose this output, or a session found it.  No scan has
@@ -578,6 +580,7 @@ impl RigWerkApp {
     pub(crate) fn accept_output_device(&mut self) {
         self.devices.output_held = None;
         self.devices.output_misses = 0;
+        self.touch_session();
     }
 
     pub(crate) fn is_preview(&self) -> bool {
@@ -885,6 +888,7 @@ impl RigWerkApp {
 
         self.devices.inventory = fresh;
         self.devices.inventory_fingerprint = inventory_fingerprint(&self.devices.inventory);
+        self.touch_session();
         crate::app::settings::rematch_windows_virtual_output(
             &mut self.extra_outputs,
             &self.devices.inventory.outputs,

@@ -8,7 +8,7 @@ use crate::ui::fonts::Face;
 use crate::ui::theme::{
     dash_colour, font, led_colour, palette, row_fill, tune_ghost_visuals, with_alpha, TypeRole,
 };
-use crate::ui::widgets::{palette_focus, row_info};
+use crate::ui::widgets::{clickable_surface, disabled_reason, palette_focus, row_info};
 use rigwerk_audio::EqSettings;
 
 /// Row height, fixed so a chain can scroll by rows.
@@ -123,7 +123,38 @@ pub(crate) fn chain_row(ui: &mut egui::Ui, row: &ChainRow<'_>) -> egui::Response
         egui::pos2(rect.left() + 14.0, rect.center().y),
         Vec2::splat(14.0),
     );
-    let led_response = ui.interact(led, response.id.with("led"), Sense::click());
+    let (led_name, led_toggled) = if row.switched() {
+        (format!("{} on", row.name), row.on)
+    } else {
+        (format!("Bypass {}", row.name), !row.on)
+    };
+    paint(
+        ui,
+        row,
+        rect,
+        led,
+        ui.rect_contains_pointer(rect),
+        ui.rect_contains_pointer(led),
+    );
+    if row.effect() {
+        let grip = Rect::from_min_size(rect.left_top(), Vec2::new(6.0, rect.height()));
+        let _ = ui
+            .interact(grip, response.id.with("grip"), Sense::hover())
+            .on_hover_text("Moving an effect closes its open editor");
+    }
+    let enabled = ui.is_enabled();
+    // A child UI keeps the LED's allocation from pulling the row's cursor
+    // back up to the LED.
+    let mut led_ui = ui.new_child(egui::UiBuilder::new().max_rect(led));
+    let led_response = clickable_surface(
+        &mut led_ui,
+        led,
+        egui::Role::Button,
+        enabled,
+        led_name,
+        Some(led_toggled),
+        None,
+    );
 
     let mut event = None;
     let pointer = response
@@ -150,21 +181,6 @@ pub(crate) fn chain_row(ui: &mut egui::Ui, row: &ChainRow<'_>) -> egui::Response
 
     row_menu(&response, row.menu, row.on, &mut event);
 
-    paint(
-        ui,
-        row,
-        rect,
-        led,
-        response.hovered(),
-        led_response.hovered(),
-    );
-    if row.effect() {
-        let grip = Rect::from_min_size(rect.left_top(), Vec2::new(6.0, rect.height()));
-        let _ = ui
-            .interact(grip, response.id.with("grip"), Sense::hover())
-            .on_hover_text("Moving an effect closes its open editor");
-    }
-
     let value = if row.failed {
         "Didn't load"
     } else if row.paused {
@@ -185,19 +201,6 @@ pub(crate) fn chain_row(ui: &mut egui::Ui, row: &ChainRow<'_>) -> egui::Response
         row.name,
         Some(row.selected),
         Some(value.to_owned()),
-    );
-    let (led_name, led_toggled) = if row.switched() {
-        (format!("{} on", row.name), row.on)
-    } else {
-        (format!("Bypass {}", row.name), !row.on)
-    };
-    row_info(
-        &led_response,
-        egui::Role::Button,
-        ui.is_enabled(),
-        led_name,
-        Some(led_toggled),
-        None,
     );
     if let (Some(shown), false) = (row.shown, row.failed) {
         // The text may be shortened; the whole of it is on hover.
@@ -612,45 +615,43 @@ pub(crate) fn add_effect_row(ui: &mut egui::Ui, enabled: bool) -> egui::Response
             180.0
         }
     };
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, CHAIN_ROW_H), sense);
+    let rect = Rect::from_min_size(ui.next_widget_position(), Vec2::new(width, CHAIN_ROW_H));
     let colours = palette(ui.ctx());
-    if enabled && response.hovered() {
+    let hovered = ui.rect_contains_pointer(rect);
+    if enabled && hovered {
         ui.painter()
             .rect_filled(rect.shrink(1.0), CornerRadius::same(3), colours.line);
     }
     dashed_rect(
         ui.painter(),
         rect.shrink(1.0),
-        dash_colour(colours, enabled, response.hovered()),
+        dash_colour(colours, enabled, hovered),
     );
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         "+ Add effect",
         font(Face::Sans, TypeRole::Body),
-        match (enabled, response.hovered()) {
+        match (enabled, hovered) {
             (false, _) => colours.text3,
             (true, false) => colours.text2,
             (true, true) => colours.text,
         },
     );
-    if !enabled {
-        response = response.on_hover_text("32 effects is the most");
-    }
-    row_info(
-        &response,
+    let response = clickable_surface(
+        ui,
+        rect,
         egui::Role::Button,
         enabled,
         "+ Add effect",
         None,
         None,
     );
-    response
+    if enabled {
+        response
+    } else {
+        disabled_reason(response, "32 effects is the most")
+    }
 }
 
 pub(crate) fn dashed_rect(painter: &egui::Painter, rect: Rect, colour: egui::Color32) {

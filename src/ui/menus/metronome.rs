@@ -2,7 +2,7 @@ use eframe::egui;
 use egui::{CornerRadius, RichText};
 
 use crate::app::RigWerkApp;
-use crate::ui::theme::{font, palette, tune_button_visuals, tune_ghost_visuals, Face, TypeRole};
+use crate::ui::theme::{font, palette, tune_ghost_toggle, tune_ghost_visuals, Face, TypeRole};
 use crate::ui::widgets::{format_db, styled_slider, SliderStyle};
 use rigwerk_audio::{
     CLICK_LEVEL_MAX_DB, CLICK_LEVEL_MIN_DB, CLICK_RHYTHMS, METRONOME_BPM_MAX, METRONOME_BPM_MIN,
@@ -41,7 +41,7 @@ impl RigWerkApp {
         };
         let button = ui
             .scope(|ui| {
-                tune_button_visuals(ui, running, egui::Color32::TRANSPARENT, beat_colour);
+                tune_ghost_toggle(ui, running, colours.accent_bg, colours.accent);
                 ui.add(
                     egui::Button::new(
                         RichText::new(label)
@@ -49,7 +49,8 @@ impl RigWerkApp {
                             .color(beat_colour),
                     )
                     .corner_radius(CornerRadius::same(4))
-                    .min_size(egui::vec2(32.0, 32.0)),
+                    .min_size(egui::vec2(32.0, 32.0))
+                    .frame_when_inactive(running),
                 )
             })
             .inner

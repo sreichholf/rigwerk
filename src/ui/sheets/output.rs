@@ -8,15 +8,13 @@ use egui::{Align, CornerRadius, Layout, RichText, Sense, Stroke, Vec2};
 use crate::app::output_devices::MapEdit;
 use crate::app::output_devices::{OutputBadge, OutputDeviceRow};
 use crate::app::screen::format_ms;
-use crate::app::settings::{
-    bridge_buffer_from_pref, bridge_buffer_to_pref, BRIDGE_BUFFER_MS_MAX, BRIDGE_BUFFER_MS_MIN,
-};
+use crate::app::settings::{bridge_buffer_from_pref, BRIDGE_BUFFER_MS_MAX, BRIDGE_BUFFER_MS_MIN};
 use crate::app::{LogTone, RigWerkApp};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{control_face, font, palette, Palette, TypeRole};
 use crate::ui::widgets::{
-    asio_panel_chip, chip, format_db, heading, horizontal_meter, level_row, row_info, segmented,
-    styled_slider, SliderStyle, ROW_H, VALUE_W,
+    asio_panel_chip, chip, finish_clickable_surface, format_db, heading, horizontal_meter,
+    level_row, row_info, segmented, styled_slider, SliderStyle, ROW_H, VALUE_W,
 };
 use rigwerk_audio::{
     BufferMode, MapPreset, MixSide, OutputDeviceSettings, UnusedChannels, DEVICE_LEVEL_MAX_DB,
@@ -94,7 +92,7 @@ impl RigWerkApp {
                             "Driver panel",
                             false,
                             "The driver panel is available once the bridge is running on that ASIO driver.",
-                            "Open this ASIO driver's control panel.",
+                            "Open the ASIO driver panel.",
                         ) {
                             self.request_asio_panel(side);
                         }
@@ -206,9 +204,7 @@ impl RigWerkApp {
         }
         if let Some(on) = enable_virtual {
             if let Some(index) = row.extra_output_index {
-                if let Some(pref) = self.extra_outputs.get_mut(index) {
-                    pref.virtual_output_on = on;
-                }
+                self.set_extra_output_virtual(index, on);
             }
         }
         if remove {
@@ -567,16 +563,8 @@ impl RigWerkApp {
                         );
                         for channel in 0..channels {
                             let on = entry.map.routes(side, channel);
-                            let response = map_cell(ui, on, colours);
                             let cell_name = format!("{name} {letter} to out {}", channel + 1);
-                            row_info(
-                                &response,
-                                egui::Role::CheckBox,
-                                true,
-                                cell_name.clone(),
-                                Some(on),
-                                None,
-                            );
+                            let response = map_cell(ui, on, &cell_name, colours);
                             if response.on_hover_text(cell_name).clicked() {
                                 edits.push(MapEdit::Cell {
                                     slot: *slot,
@@ -596,16 +584,8 @@ impl RigWerkApp {
                 );
                 for channel in 0..channels {
                     let on = settings.click_mask & (1 << channel) != 0;
-                    let response = map_cell(ui, on, colours);
                     let cell_name = format!("Metronome on out {}", channel + 1);
-                    row_info(
-                        &response,
-                        egui::Role::CheckBox,
-                        true,
-                        cell_name.clone(),
-                        Some(on),
-                        None,
-                    );
+                    let response = map_cell(ui, on, &cell_name, colours);
                     if response.on_hover_text(cell_name).clicked() {
                         click_edit = Some((channel, !on));
                     }
@@ -730,25 +710,27 @@ impl RigWerkApp {
             );
             return;
         }
-        let Some(pref) = self.extra_outputs.get_mut(index) else {
+        let Some(pref) = self.extra_outputs.get(index) else {
             return;
         };
         let mut mode = bridge_buffer_from_pref(pref.bridge_buffer_mode);
+        let mut ms = pref.bridge_buffer_ms;
         let mut choice = match mode {
             BufferMode::Auto => 0,
             BufferMode::Minimum => 1,
             BufferMode::Fixed => 2,
         };
+        let mut chosen_mode = None;
         if segmented(ui, &mut choice, &["Auto", "Minimum", "Fixed"]).changed() {
             mode = match choice {
                 0 => BufferMode::Auto,
                 1 => BufferMode::Minimum,
                 _ => BufferMode::Fixed,
             };
-            pref.bridge_buffer_mode = bridge_buffer_to_pref(mode);
+            chosen_mode = Some(mode);
         }
+        let mut chosen_ms = None;
         if mode == BufferMode::Fixed {
-            let mut ms = pref.bridge_buffer_ms;
             let response = styled_slider(
                 ui,
                 &mut ms,
@@ -761,12 +743,18 @@ impl RigWerkApp {
                     .editable(),
             );
             if response.changed() {
-                pref.bridge_buffer_ms = ms;
+                chosen_ms = Some(ms);
             }
+        }
+        if let Some(mode) = chosen_mode {
+            self.set_extra_output_bridge_buffer_mode(index, mode);
+        }
+        if let Some(ms) = chosen_ms {
+            self.set_extra_output_bridge_buffer_ms(index, ms);
         }
         ui.label(
             RichText::new(
-                "Own ring between the mix and this output; clock drift is absorbed here.",
+                "Own bridge buffer between the mix and this output; clock drift is absorbed here.",
             )
             .font(font(Face::Sans, TypeRole::Secondary))
             .color(colours.text3),
@@ -849,7 +837,7 @@ fn limiter(ui: &mut egui::Ui, reduction_db: f32, colours: &Palette) {
     let _ = response.on_hover_text(format!("Limiter reduction: {reduction:.1} dB"));
 }
 
-fn map_cell(ui: &mut egui::Ui, on: bool, colours: &Palette) -> egui::Response {
+fn map_cell(ui: &mut egui::Ui, on: bool, name: &str, colours: &Palette) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(CELL), Sense::click());
     let (fill, stroke, _) = control_face(
         colours,
@@ -870,6 +858,16 @@ fn map_cell(ui: &mut egui::Ui, on: bool, colours: &Palette) -> egui::Response {
         ui.painter()
             .circle_filled(rect.center(), 3.5, colours.accent);
     }
+    finish_clickable_surface(
+        ui,
+        &response,
+        rect,
+        egui::Role::CheckBox,
+        true,
+        name,
+        Some(on),
+        None,
+    );
     response
 }
 

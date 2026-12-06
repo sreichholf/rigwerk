@@ -369,12 +369,14 @@ pub(crate) fn slider_access(
         builder.set_min_numeric_value(min);
         builder.set_max_numeric_value(max);
         builder.set_numeric_value_step(step);
-        builder.add_action(Action::SetValue);
-        if value < max {
-            builder.add_action(Action::Increment);
-        }
-        if value > min {
-            builder.add_action(Action::Decrement);
+        if enabled {
+            builder.add_action(Action::SetValue);
+            if value < max {
+                builder.add_action(Action::Increment);
+            }
+            if value > min {
+                builder.add_action(Action::Decrement);
+            }
         }
     });
 }

@@ -11,7 +11,7 @@ pub(crate) use silence::{SilenceInput, SilenceWatch};
 use crate::app::alignment::RoutingWarningKind;
 use crate::app::output_devices::OutputDeviceRow;
 use crate::app::paths::PathInfo;
-use crate::app::settings::{bridge_buffer_from_pref, bridge_buffer_to_pref, BUFFERS};
+use crate::app::settings::{bridge_buffer_from_pref, BUFFERS};
 use crate::app::RigWerkApp;
 #[cfg(target_os = "linux")]
 use rigwerk_audio::QuantumInfo;
@@ -658,6 +658,7 @@ impl RigWerkApp {
 
     pub(crate) fn show_issue(&mut self, anchor: Anchor) {
         self.close_drawer();
+        self.set_page(crate::app::Page::Console);
         match anchor {
             Anchor::Setup(section) => {
                 self.open_setup(section);
@@ -671,7 +672,6 @@ impl RigWerkApp {
                 self.open_sheet(crate::app::screen::Sheet::Output { output: index });
             }
         }
-        self.page = crate::app::Page::Console;
         self.chrome.setup_section = None;
     }
 
@@ -1423,16 +1423,16 @@ impl RigWerkApp {
                 self.open_sheet(crate::app::screen::Sheet::Output { output: device });
             }
             IssueAction::ExtraOutputAutoBridgeBuffer(extra_output) => {
-                let Some(pref) = self.extra_outputs.get_mut(extra_output) else {
+                let Some(name) = self.extra_outputs.get(extra_output).map(|pref| {
+                    if pref.name.is_empty() {
+                        pref.id.clone()
+                    } else {
+                        pref.name.clone()
+                    }
+                }) else {
                     return;
                 };
-                pref.bridge_buffer_mode = bridge_buffer_to_pref(BufferMode::Auto);
-                let name = if pref.name.is_empty() {
-                    pref.id.clone()
-                } else {
-                    pref.name.clone()
-                };
-                self.push_extra_outputs_to_engine();
+                self.set_extra_output_bridge_buffer_mode(extra_output, BufferMode::Auto);
                 self.push_log(format!("{name}: Bridge buffer: Auto."), LogTone::Amber);
             }
         }

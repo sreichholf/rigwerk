@@ -9,8 +9,8 @@ use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{control_face, font, palette, TypeRole};
 use crate::ui::widgets::{
-    asio_panel_chip, chip, fit_text, horizontal_meter, popover, row_info, segmented_hinted,
-    text_width, FaderRange,
+    asio_panel_chip, chip, disabled_reason, fit_text, horizontal_meter, popover, row_info,
+    segmented_hinted, text_width, FaderRange,
 };
 use rigwerk_audio::{AsioPanelSide, EngineState};
 
@@ -30,7 +30,7 @@ impl RigWerkApp {
     }
 
     pub(super) fn input_strip(&mut self, ui: &mut egui::Ui, rect: Rect, layout: StripLayout) {
-        let (_, mut top, mut bottom) = strip_parts(ui, rect, layout, Sense::hover());
+        let (mut top, mut bottom) = strip_parts(ui, rect, layout);
         self.input_source_switch(&mut top);
         if self.file_input.is_file() {
             self.input_file_name(&mut top);
@@ -258,13 +258,14 @@ impl RigWerkApp {
             }
         }
         ui.separator();
-        if ui
-            .add_enabled(
-                self.input_file_folder().is_some(),
-                egui::Button::new(item("Show in folder")),
-            )
-            .clicked()
-        {
+        let has_folder = self.input_file_folder().is_some();
+        let button = ui.add_enabled(has_folder, egui::Button::new(item("Show in folder")));
+        let button = if has_folder {
+            button
+        } else {
+            disabled_reason(button, "No file or recordings folder to show")
+        };
+        if button.clicked() {
             ui.close();
             self.show_input_file_in_folder();
         }
@@ -279,8 +280,10 @@ impl RigWerkApp {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let play = play_button(ui, self.file_input.status.playing, loaded && running);
-            let play = if loaded && !running {
-                play.on_hover_text("Start the bridge to play the file")
+            let play = if !loaded {
+                disabled_reason(play, "Open a file to play it")
+            } else if !running {
+                disabled_reason(play, "Start the bridge to play the file")
             } else {
                 play
             };
@@ -429,11 +432,17 @@ fn play_button(ui: &mut egui::Ui, playing: bool, enabled: bool) -> egui::Respons
     }
     let name = if playing { "Pause" } else { "Play" };
     row_info(&response, egui::Role::Button, enabled, name, None, None);
-    response.on_hover_text(if playing {
-        "Pause the file"
+    // A hover sense keeps this response enabled to egui even when the button
+    // is logically disabled; the caller's reason takes the normal hover path.
+    if enabled {
+        response.on_hover_text(if playing {
+            "Pause the file"
+        } else {
+            "Play the file from here"
+        })
     } else {
-        "Play the file from here"
-    })
+        response
+    }
 }
 
 /// A click or a drag seeks.  The result is the fraction of the file.
@@ -471,6 +480,13 @@ fn position_bar(ui: &mut egui::Ui, progress: f32, enabled: bool, time: &str) -> 
         None,
         Some(time.to_owned()),
     );
+    // Same double duty as the play button: a hover sense still reports
+    // enabled to egui while AccessKit carries the disabled flag.
+    let response = if enabled {
+        response
+    } else {
+        disabled_reason(response, "Open a file to seek")
+    };
     if !(response.clicked() || response.dragged()) {
         return None;
     }

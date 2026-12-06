@@ -1,7 +1,7 @@
 use eframe::egui;
 use egui::{CornerRadius, Rect, RichText, Sense, Vec2};
 
-use crate::app::latency::output_mode_phrase;
+use crate::app::latency::output_mode_phrase_from_key;
 use crate::app::screen::{format_ms, SetupSection};
 use crate::app::settings::rate_label;
 use crate::app::RigWerkApp;
@@ -37,9 +37,7 @@ impl RigWerkApp {
             ui.add_space(8.0);
             match &measured {
                 Some(measured) => {
-                    let phrase = crate::app::latency::output_mode_from_key(&measured.output_mode)
-                        .map(output_mode_phrase)
-                        .unwrap_or("saved mode");
+                    let phrase = output_mode_phrase_from_key(&measured.output_mode);
                     let line = format!(
                         "Measured {} · {} / {} · {} / {} samples · {phrase} · {}",
                         format_ms(measured.latency_ms),

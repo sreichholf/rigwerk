@@ -277,30 +277,52 @@ pub(crate) const SHEET_MAX: f32 = 4096.0;
 
 impl RigWerkApp {
     pub(crate) fn open_diagnostics(&mut self) {
+        self.set_page(crate::app::Page::Console);
         self.open_sheet(Sheet::Diagnostics);
     }
 
     pub(crate) fn open_issues(&mut self) {
+        self.set_page(crate::app::Page::Console);
         self.close_drawer();
         self.chrome.drawer = Some(Drawer::Issues);
         self.chrome.sheet = None;
     }
 
+    /// Switches screens.  Switching within the console keeps the sheet, the
+    /// drawer and About; every other switch closes them, and leaving Setup
+    /// forgets its section and filters.
+    pub(crate) fn set_page(&mut self, page: crate::app::Page) {
+        if self.page == crate::app::Page::Setup && page != crate::app::Page::Setup {
+            self.forget_setup();
+        }
+        if self.page != crate::app::Page::Console || page != crate::app::Page::Console {
+            self.chrome.sheet = None;
+            self.chrome.drawer = None;
+            self.show_about = false;
+        }
+        self.page = page;
+    }
+
+    /// Clears the section and filters Setup leaves behind.
+    fn forget_setup(&mut self) {
+        self.chrome.setup_section = None;
+        self.chrome.input_device_filter.clear();
+        self.chrome.output_device_filter.clear();
+    }
+
     /// Setup, scrolled to `section`.  Done returns to the console.
     pub(crate) fn open_setup(&mut self, section: SetupSection) {
         self.chrome.setup_section = Some(section);
-        self.page = crate::app::Page::Setup;
-        self.chrome.drawer = None;
+        self.set_page(crate::app::Page::Setup);
     }
 
     /// Leaves Setup for the home page.
     pub(crate) fn close_setup(&mut self) {
         if self.page == crate::app::Page::Setup {
-            self.page = crate::app::Page::Console;
+            self.set_page(crate::app::Page::Console);
+        } else {
+            self.forget_setup();
         }
-        self.chrome.setup_section = None;
-        self.chrome.input_device_filter.clear();
-        self.chrome.output_device_filter.clear();
     }
 
     /// Closes the drawer.  That is also how the effect browser closes: the
@@ -490,7 +512,7 @@ impl RigWerkApp {
             return true;
         }
         if self.page == crate::app::Page::Tuner {
-            self.page = crate::app::Page::Console;
+            self.set_page(crate::app::Page::Console);
             return true;
         }
         false

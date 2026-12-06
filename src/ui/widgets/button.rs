@@ -17,6 +17,7 @@ pub(crate) struct OutlineButton<'a> {
     name: Option<&'a str>,
     enabled: bool,
     full_width: bool,
+    disabled_hint: Option<String>,
 }
 
 impl<'a> OutlineButton<'a> {
@@ -26,6 +27,7 @@ impl<'a> OutlineButton<'a> {
             name: None,
             enabled: true,
             full_width: false,
+            disabled_hint: None,
         }
     }
 
@@ -38,6 +40,12 @@ impl<'a> OutlineButton<'a> {
 
     pub(crate) fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// Why it is disabled, on hover and as its accessible description.
+    pub(crate) fn disabled_hint(mut self, hint: impl Into<String>) -> Self {
+        self.disabled_hint = Some(hint.into());
         self
     }
 
@@ -69,7 +77,7 @@ impl<'a> OutlineButton<'a> {
         // the outline is set here. Hover still comes from that face; a
         // locked stroke would hide it.
         let text_h = ui.fonts_mut(|fonts| fonts.row_height(&text_font));
-        let response = ui
+        let mut response = ui
             .scope(|ui| {
                 tune_button_visuals(ui, false, colours.slot, colour);
                 ui.spacing_mut().button_padding.y = ((CONTROL_H - text_h) / 2.0).max(0.0);
@@ -87,8 +95,22 @@ impl<'a> OutlineButton<'a> {
             None,
             value,
         );
+        if !self.enabled {
+            if let Some(hint) = self.disabled_hint.as_deref() {
+                response = disabled_reason(response, hint);
+            }
+        }
         response
     }
+}
+
+/// A reason that stays visible on a disabled control: `on_hover_text` alone
+/// is hidden there.  A hand-painted control may keep `Sense::hover` and still
+/// report `enabled()` to egui, so the normal hover text covers that case
+/// while `on_disabled_hover_text` covers the ones egui itself disables.  It is
+/// also the control's AccessKit description.
+pub(crate) fn disabled_reason(response: egui::Response, hint: &str) -> egui::Response {
+    response.on_hover_text(hint).on_disabled_hover_text(hint)
 }
 
 #[cfg(test)]

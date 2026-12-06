@@ -91,6 +91,7 @@ impl RigWerkApp {
         if let Some(settings) = self.device_settings_mut().nth(device) {
             settings.align = align;
         }
+        self.touch_session();
     }
 }
 

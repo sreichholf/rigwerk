@@ -1,10 +1,11 @@
-//! Per hardware pair, not per session.  A change of device, rate, block
+//! Per hardware pair, not per session.  A change of device, rate, buffer
 //! or output mode marks the result stale instead of reusing it.
 //! [`MeasuredLatency::sanitized`] drops a stored value that cannot
 //! describe a real path.
 
 use serde::Deserialize;
 
+use crate::app::screen::format_ms;
 use crate::app::settings::rate_label;
 use crate::app::RigWerkApp;
 use rigwerk_audio::{OutputMode, MAX_ROUND_TRIP_MS};
@@ -119,20 +120,21 @@ impl MeasuredLatency {
         }
         if self.input_buffer != now.input_buffer {
             return Some(format!(
-                "the input block changed from {} to {} frames",
+                "the input buffer changed from {} to {} frames",
                 self.input_buffer, now.input_buffer
             ));
         }
         if self.output_step != now.output_step {
             return Some(format!(
-                "the output step changed from {} to {} frames",
+                "the output buffer changed from {} to {} frames",
                 self.output_step, now.output_step
             ));
         }
         if self.output_mode != now.output_mode {
             return Some(format!(
                 "the output mode changed from {} to {}",
-                self.output_mode, now.output_mode
+                output_mode_phrase_from_key(&self.output_mode),
+                output_mode_phrase_from_key(&now.output_mode)
             ));
         }
         None
@@ -140,8 +142,8 @@ impl MeasuredLatency {
 
     pub(crate) fn summary(&self, stale: Option<&str>) -> String {
         let mut text = format!(
-            "{:.1} ms · {} smp · OUT {} → {} → IN {} · {} / {} · {} in, {} out · {}",
-            self.latency_ms,
+            "{} · {} smp · Output {} → {} → Input {} · {} / {} · {} in, {} out · {}",
+            format_ms(self.latency_ms),
             self.samples,
             display_name(&self.output_name, &self.output_id),
             self.loopback.label(),
@@ -150,7 +152,7 @@ impl MeasuredLatency {
             rate_label(self.output_rate),
             self.input_buffer,
             self.output_step,
-            self.output_mode
+            output_mode_phrase_from_key(&self.output_mode)
         );
         text.push_str(&format!(" · {}", utc_stamp(self.measured_at)));
         if let Some(reason) = stale {
@@ -296,6 +298,14 @@ pub(crate) fn output_mode_from_key(key: &str) -> Option<OutputMode> {
         "asio" => OutputMode::Asio,
         _ => return None,
     })
+}
+
+/// The display text for a stored key.  A saved key this build does not know
+/// reads `unknown`, never the raw token.
+pub(crate) fn output_mode_phrase_from_key(key: &str) -> &'static str {
+    output_mode_from_key(key)
+        .map(output_mode_phrase)
+        .unwrap_or("unknown")
 }
 
 /// Display text.  The stored key stays [`output_mode_key`].

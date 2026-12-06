@@ -1,8 +1,21 @@
 use super::*;
 use eframe::App as _;
+use rigwerk_audio::tuner::StringReading;
 use rigwerk_audio::TunerReading;
 
 use crate::ui::widgets::{node_named, run_frame, test_input};
+
+/// A label node carries its text as the AccessKit value, not its name.
+fn node_valued<'a>(
+    tree: &'a egui::accesskit::TreeUpdate,
+    value: &str,
+) -> &'a egui::accesskit::Node {
+    tree.nodes
+        .iter()
+        .find(|(_, node)| node.value() == Some(value))
+        .map(|(_, node)| node)
+        .unwrap_or_else(|| panic!("no AccessKit node valued {value}"))
+}
 
 #[test]
 fn the_pinned_bar_keeps_every_group_at_the_minimum_window() {
@@ -262,4 +275,148 @@ fn count_keeps_the_preset_length_before_the_first_frame() {
         strings: Vec::new(),
     };
     assert_eq!(tuning_count(&frame, 6), (0, 6));
+}
+
+fn e_standard() -> &'static Tuning {
+    rigwerk_audio::tuning_by_id("e-standard").expect("E standard")
+}
+
+/// Two sounding strings, one harmonic and the rest listening, on E standard.
+fn strings_frame() -> TunerFrame {
+    let tuning = e_standard();
+    TunerFrame {
+        mono: TunerReading::silent(),
+        strings: tuning
+            .strings
+            .iter()
+            .enumerate()
+            .map(|(index, (name, midi))| StringReading {
+                string: index,
+                name,
+                midi: *midi,
+                target_hz: 82.41,
+                cents: if index == 1 { 3.2 } else { 0.0 },
+                level_db: -20.0,
+                confidence: 0.9,
+                sounding: index < 2 || index == 5,
+                harmonic_of: (index == 5).then_some(0),
+                state: match index {
+                    0 => TuneState::InTune,
+                    1 => TuneState::Sharp,
+                    5 => TuneState::InTune,
+                    _ => TuneState::Silent,
+                },
+            })
+            .collect(),
+    }
+}
+
+fn all_strings_view() -> View {
+    View {
+        preset: rigwerk_audio::tuning_index("e-standard"),
+        reference_hz: 440.0,
+        channel: TunerChannel::Sum,
+        display: TunerDisplay::Needle,
+        listen: TunerListen::All,
+        auto_mute: false,
+        tolerance: TunerTolerance::Standard,
+    }
+}
+
+#[test]
+fn the_string_cells_and_the_readout_reach_accesskit() {
+    use eframe::egui::accesskit::{Action, Toggled};
+
+    let frame = strings_frame();
+    let view = all_strings_view();
+    let mut lead = lead(Some(0), 40);
+    lead.target_hz = 82.41;
+    lead.detected_hz = 82.41;
+    let mut actions = Actions::default();
+    let colours = &crate::ui::theme::DARK;
+    let tree = crate::ui::widgets::accesskit_frame(|ui| {
+        readout(ui, &lead, view.tuning(), true, colours);
+        strings_section(ui, &frame, &view, &lead, true, &mut actions, colours);
+    });
+
+    let readout = node_valued(&tree, &readout_text(&lead, view.tuning()));
+    assert_eq!(readout.role(), egui::Role::Label);
+
+    for name in ["Pin E2", "Pin A2", "Pin D3"] {
+        let cell = node_named(&tree, name);
+        assert_eq!(cell.role(), egui::Role::CheckBox, "{name}");
+        assert_eq!(cell.toggled(), Some(Toggled::False), "{name}");
+    }
+
+    // A harmonic is a reading, not a control.
+    let harmonic = node_valued(&tree, "E4, harmonic");
+    assert_eq!(harmonic.role(), egui::Role::Label);
+    assert!(!harmonic.supports_action(Action::Click));
+    assert!(!harmonic.supports_action(Action::Focus));
+}
+
+#[test]
+fn a_pinned_cell_says_so_and_is_checked() {
+    use eframe::egui::accesskit::Toggled;
+
+    let frame = strings_frame();
+    let view = all_strings_view();
+    let mut lead = lead(Some(1), 45);
+    lead.pinned = true;
+    let mut actions = Actions::default();
+    let tree = crate::ui::widgets::accesskit_frame(|ui| {
+        strings_section(
+            ui,
+            &frame,
+            &view,
+            &lead,
+            true,
+            &mut actions,
+            &crate::ui::theme::DARK,
+        );
+    });
+    let pinned = node_named(&tree, "Unpin A2");
+    assert_eq!(pinned.role(), egui::Role::CheckBox);
+    assert_eq!(pinned.toggled(), Some(Toggled::True));
+}
+
+#[test]
+fn a_focused_string_cell_pins_with_space_or_enter() {
+    use eframe::egui::accesskit::Toggled;
+
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let frame = strings_frame();
+    let view = all_strings_view();
+    let lead = lead(Some(0), 40);
+    let colours = &crate::ui::theme::DARK;
+    let mut actions = Actions::default();
+    let show = |ui: &mut egui::Ui, actions: &mut Actions| {
+        strings_section(ui, &frame, &view, &lead, true, actions, colours);
+    };
+    let _ = run_frame(&ctx, test_input(None), |ui| show(ui, &mut actions));
+    let tabbed = run_frame(&ctx, test_input(Some(egui::Key::Tab)), |ui| {
+        show(ui, &mut actions)
+    });
+    let tree = tabbed.platform_output.accesskit_update.expect("tree");
+    let cell = node_named(&tree, "Pin E2");
+    assert_eq!(cell.role(), egui::Role::CheckBox);
+    assert_eq!(cell.toggled(), Some(Toggled::False));
+
+    let _ = run_frame(&ctx, test_input(Some(egui::Key::Space)), |ui| {
+        show(ui, &mut actions)
+    });
+    assert_eq!(actions.pin, Some(0), "space does not pin the focused cell");
+
+    actions.pin = None;
+    let _ = run_frame(&ctx, test_input(Some(egui::Key::Enter)), |ui| {
+        show(ui, &mut actions)
+    });
+    assert_eq!(actions.pin, Some(0), "enter does not pin the focused cell");
+}
+
+#[test]
+fn a_cell_name_holds_the_string_and_the_pin_action() {
+    assert_eq!(string_cell_name("B6", false), "Pin B6");
+    assert_eq!(string_cell_name("A2", true), "Unpin A2");
 }

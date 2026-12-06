@@ -15,7 +15,6 @@ pub(crate) struct TextField<'a> {
     hint: &'a str,
     width: f32,
     id: Option<egui::Id>,
-    value: bool,
 }
 
 impl<'a> TextField<'a> {
@@ -28,7 +27,6 @@ impl<'a> TextField<'a> {
             hint: "",
             width: f32::INFINITY,
             id: None,
-            value: false,
         }
     }
 
@@ -48,19 +46,12 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// Reports the text as the field's value to screen readers.
-    pub(crate) fn report_value(mut self) -> Self {
-        self.value = true;
-        self
-    }
-
     pub(crate) fn show(self, ui: &mut egui::Ui) -> egui::Response {
         let width = if self.width.is_finite() {
             self.width
         } else {
             ui.available_width()
         };
-        let report = self.value;
         let text_font = font(Face::Sans, TypeRole::Body);
         let text_h = ui.fonts_mut(|fonts| fonts.row_height(&text_font));
         // Whole points of margin around the text; `min_size` makes up the rest.
@@ -76,14 +67,13 @@ impl<'a> TextField<'a> {
             edit = edit.id(id);
         }
         let response = ui.add(edit);
-        let value = report.then(|| self.text.clone());
         row_info(
             &response,
             egui::Role::TextInput,
             ui.is_enabled(),
             self.name,
             None,
-            value,
+            None,
         );
         response
     }

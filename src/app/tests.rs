@@ -932,6 +932,39 @@ fn a_run_opens_the_console_unless_it_names_another_page() {
 }
 
 #[test]
+fn a_launch_that_asks_for_an_overlay_opens_the_console() {
+    use super::{restored_page, Page};
+    let preferences = Preferences {
+        page: "tuner".to_owned(),
+        ..Preferences::default()
+    };
+    assert_eq!(
+        restored_page(&preferences, false, Some("tuner"), false),
+        Page::Tuner,
+        "the page key alone holds"
+    );
+    assert_eq!(
+        restored_page(&preferences, false, Some("tuner"), true),
+        Page::Console,
+        "the sheet belongs to the console, whatever the page key says"
+    );
+    assert_eq!(
+        restored_page(&preferences, false, None, false),
+        Page::Tuner,
+        "the saved page holds when no key and no overlay asks"
+    );
+    assert_eq!(
+        restored_page(&preferences, false, None, true),
+        Page::Console
+    );
+    assert_eq!(
+        restored_page(&preferences, true, None, false),
+        Page::Console,
+        "a screenshot run without a page key opens the console"
+    );
+}
+
+#[test]
 fn setup_and_the_tuner_return_to_the_console() {
     use super::Page;
     use crate::app::screen::SetupSection;

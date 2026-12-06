@@ -7,7 +7,7 @@ use rigwerk_audio::StagePlacement;
 
 use crate::app::chain::{ChainStage, PlacementSpot};
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, TypeRole};
+use crate::ui::theme::{control_face, font, palette, TypeRole};
 use crate::ui::widgets::{palette_focus, popover, row_info};
 
 /// The segmented control's height: the gate sheet stacks the two.
@@ -72,16 +72,19 @@ pub(crate) fn position_picker(
         .map_or("Position", |option| option.label.as_str());
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), BUTTON_H), Sense::click());
-    let fill = if response.hovered() {
-        colours.line
-    } else {
-        colours.slot
-    };
+    let (fill, stroke, ink) = control_face(
+        colours,
+        false,
+        response.hovered(),
+        response.is_pointer_button_down_on(),
+        colours.slot,
+        colours.text,
+    );
     ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
     ui.painter().rect_stroke(
         rect,
         CornerRadius::same(4),
-        Stroke::new(1.0, colours.line2),
+        Stroke::new(1.0, stroke),
         StrokeKind::Inside,
     );
     ui.painter().text(
@@ -89,7 +92,7 @@ pub(crate) fn position_picker(
         Align2::LEFT_CENTER,
         label,
         font(Face::Sans, TypeRole::Control),
-        colours.text,
+        ink,
     );
     let caret = egui::Rect::from_center_size(
         pos2(rect.right() - 16.0, rect.center().y),

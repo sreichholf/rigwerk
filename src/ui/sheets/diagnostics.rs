@@ -6,6 +6,7 @@ use crate::app::LogTone;
 use eframe::egui;
 use egui::{Color32, CornerRadius, RichText, Stroke};
 
+use crate::app::screen::format_ms;
 use crate::app::{RigWerkApp, ACTIVITY_LOG_CAP};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
@@ -32,13 +33,13 @@ fn allocation_text(count: u64) -> String {
     format!("Audio-thread allocations and frees (debug build): {count}")
 }
 
-/// "0 chunks", "1 chunk", "N chunks": the count with its unit, so a single
-/// chunk never reads as a plural.
-fn chunk_text(count: u64) -> String {
+/// "0 callbacks", "1 callback", "N callbacks": the count with its unit, so a
+/// single callback never reads as a plural.
+fn callback_text(count: u64) -> String {
     if count == 1 {
-        "1 chunk".to_owned()
+        "1 callback".to_owned()
     } else {
-        format!("{count} chunks")
+        format!("{count} callbacks")
     }
 }
 
@@ -58,12 +59,12 @@ fn percent_text(stats: &rigwerk_audio::LockStats) -> String {
 }
 
 /// The card and the export share this wording.
-const COUNTS_CAPTION: &str = "Chain counts are chunks the path tried to process. Effect counts cover only chunks the chain ran. An effect pauses while it restarts, and stays paused after a failed start.";
+const COUNTS_CAPTION: &str = "Chain counts are callbacks the path tried to process. Effect counts cover only callbacks in which the chain ran. An effect pauses while it restarts, and stays paused after a failed start.";
 
 /// Normal, not a fault.
 const NO_EFFECT_TRIED: &str = "(no effect ran — bypassed, at mix 0, or the chain never ran)";
 
-/// A poisoned chain never processed its chunks, so it does not read as
+/// A poisoned chain never processed its callbacks, so it does not read as
 /// "no effect ran".  A bypassed effect, or one at mix 0, never runs its
 /// plugin either, which is normal, so the line names those causes.
 fn no_effect_ran(report: &rigwerk_audio::PluginLockReport) -> bool {
@@ -81,7 +82,7 @@ fn chain_lock_text(report: &rigwerk_audio::PluginLockReport) -> String {
         format!(
             "chain: {} skipped of {} ({})",
             report.chain.skipped(),
-            chunk_text(report.chain.attempts),
+            callback_text(report.chain.attempts),
             percent_text(&report.chain)
         )
     }
@@ -225,12 +226,12 @@ impl RigWerkApp {
             None => lines.push("Graph buffer: none".to_owned()),
         }
         lines.extend(self.latency_budget().text_lines());
-        lines.push("Signal paths (chain latency · DSP time per block):".to_owned());
+        lines.push("Paths (chain latency · DSP load):".to_owned());
         for (info, dsp) in self.path_dsp_lines() {
             lines.push(format!(
-                "- {}: {:.1} ms · {dsp}{}",
+                "- {}: {} · {dsp}{}",
                 info.name,
-                info.latency_ms,
+                format_ms(info.latency_ms),
                 if info.mute { " · muted" } else { "" }
             ));
         }
@@ -245,7 +246,7 @@ impl RigWerkApp {
             .collect();
         #[cfg(debug_assertions)]
         lines.push(allocation_text(self.audio_thread_allocations()));
-        lines.push("Plugin blocks (chain skipped, effect paused / attempted):".to_owned());
+        lines.push("Plugin callbacks (chain skipped, effect paused / attempted):".to_owned());
         let any_attempts = lock_reports.iter().any(|(_, report, _)| {
             // A poisoned chain has no attempts to show; it is still the only
             // thing the section has to say about that path.
@@ -254,7 +255,7 @@ impl RigWerkApp {
                 || report.effects.iter().any(|effect| effect.attempts > 0)
         });
         if !any_attempts {
-            lines.push("No plugin blocks yet.".to_owned());
+            lines.push("No plugin callbacks yet.".to_owned());
         } else {
             for (info, report, views) in &lock_reports {
                 let path_attempts = report.chain.attempts
@@ -283,7 +284,7 @@ impl RigWerkApp {
                     lines.push(format!(
                         "  - {name}: {} paused of {} ({})",
                         effect.skipped(),
-                        chunk_text(effect.attempts),
+                        callback_text(effect.attempts),
                         percent_text(effect)
                     ));
                 }
@@ -330,10 +331,10 @@ impl RigWerkApp {
         let tab = self.chrome.diagnostics_tab;
         if tab == crate::app::screen::DiagnosticsTab::Status {
             group(ui, width, |ui| {
-                ui.label(kicker("BRIDGE", &colours));
+                ui.label(kicker("Bridge", &colours));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label(mono_line("ENGINE", colours.text3, TypeRole::GridHeader));
+                    ui.label(mono_line("Engine", colours.text3, TypeRole::GridHeader));
                     ui.label(sans(
                         engine_state_label(self.engine_state()),
                         colours.text,
@@ -341,7 +342,7 @@ impl RigWerkApp {
                     ));
                 });
                 ui.horizontal(|ui| {
-                    ui.label(mono_line("STATUS", colours.text3, TypeRole::GridHeader));
+                    ui.label(mono_line("Status", colours.text3, TypeRole::GridHeader));
                     ui.add(
                         egui::Label::new(sans(
                             self.bridge_status_line(),
@@ -353,7 +354,7 @@ impl RigWerkApp {
                 });
                 if let Some(error) = self.visible_error() {
                     ui.horizontal(|ui| {
-                        ui.label(mono_line("ERROR", colours.text3, TypeRole::GridHeader));
+                        ui.label(mono_line("Error", colours.text3, TypeRole::GridHeader));
                         ui.add(
                             egui::Label::new(sans(
                                 format!("Bridge error: {error}"),
@@ -370,7 +371,7 @@ impl RigWerkApp {
                     None => ("No restore problem.", colours.text2),
                 };
                 ui.horizontal(|ui| {
-                    ui.label(mono_line("GRAPH", colours.text3, TypeRole::GridHeader));
+                    ui.label(mono_line("Graph", colours.text3, TypeRole::GridHeader));
                     ui.add(
                         egui::Label::new(sans(quantum_text, quantum_color, TypeRole::Control))
                             .wrap(),
@@ -382,10 +383,7 @@ impl RigWerkApp {
             ui.add_space(10.0);
             group(ui, width, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(kicker(
-                        "LATENCY BUDGET · ESTIMATE AND MEASUREMENT",
-                        &colours,
-                    ));
+                    ui.label(kicker("Latency · estimate and measurement", &colours));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let measuring = self.calibration.is_measuring();
                         let blocker = self.calibration_blocker();
@@ -393,20 +391,18 @@ impl RigWerkApp {
                             self.calibration.open = true;
                         }
                         if measuring {
-                            ui.label(mono_line("measuring", colours.warn, TypeRole::GridHeader))
-                                .on_hover_text(
-                                    "The clock output is muted while the click is captured.",
-                                );
+                            ui.label(mono_line("Measuring", colours.warn, TypeRole::GridHeader))
+                                .on_hover_text("The clock output stays muted while it measures.");
                         } else if let Some(reason) = blocker {
                             ui.label(mono_line(
-                                "bridge needed",
+                                "Bridge needed",
                                 colours.text3,
                                 TypeRole::GridHeader,
                             ))
                             .on_hover_text(reason);
                         } else {
                             ui.label(mono_line(
-                                "loopback ready",
+                                "Loopback ready",
                                 colours.path[2],
                                 TypeRole::GridHeader,
                             ));
@@ -431,20 +427,21 @@ impl RigWerkApp {
                 ui.add_space(3.0);
                 budget_row(
                     ui,
-                    "= ESTIMATED PATH",
-                    &format!("{:.1} ms", budget.estimate_ms),
+                    "= Estimated latency",
+                    &format_ms(budget.estimate_ms),
                     colours.warn,
                     "estimated",
-                    budget.estimate_gap.as_deref().unwrap_or(
-                        "Input block + bridge buffer + plugin chain + output step + after-node delay, at the rates they run at. The Live US readout is the bridge alone, so it differs from this by the chain and the after-node delay; alignment trims are not included.",
-                    ),
+                    budget
+                        .estimate_gap
+                        .as_deref()
+                        .unwrap_or(crate::app::budget::ESTIMATE_GAP_NOTE),
                 );
                 ui.add_space(3.0);
                 match &budget.measured {
                     Some(measured) => budget_row(
                         ui,
-                        "MEASURED LOOPBACK",
-                        &format!("{:.1} ms", measured.latency_ms),
+                        "Measured loopback",
+                        &format_ms(measured.latency_ms),
                         if budget.stale.is_some() {
                             colours.warn
                         } else {
@@ -455,11 +452,11 @@ impl RigWerkApp {
                     ),
                     None => budget_row(
                         ui,
-                        "MEASURED LOOPBACK",
+                        "Measured loopback",
                         "not measured",
                         colours.text2,
                         "—",
-                        "Measure on Live with a cable or microphone loopback. The estimate above is not a measurement.",
+                        "Measure with a cable or microphone loopback. The estimate above is not a measurement.",
                     ),
                 }
                 ui.add_space(4.0);
@@ -473,7 +470,7 @@ impl RigWerkApp {
                 );
                 ui.add_space(2.0);
                 ui.label(sans(
-                    "Reported means the driver, graph or a plugin said so; planned is the block and rate asked for before the driver or graph has reported the ones it runs at; setting is RigWerk's own bridge buffer; estimated is added here from those readings; measured is a click that went out through the loopback and came back.",
+                    "Reported means the driver, graph or a plugin said so; planned is the buffer and rate asked for before the driver or graph has reported the ones it runs at; setting is RigWerk's own bridge buffer; estimated is added here from those readings; measured is a click that went out through the loopback and came back.",
                     colours.text3,
                     TypeRole::Secondary,
                 ));
@@ -482,13 +479,13 @@ impl RigWerkApp {
         if tab == crate::app::screen::DiagnosticsTab::Performance {
             ui.add_space(10.0);
             group(ui, width, |ui| {
-                ui.label(kicker("SIGNAL PATHS · DSP TIME", &colours));
+                ui.label(kicker("Paths · DSP load", &colours));
                 ui.add_space(6.0);
                 egui::Grid::new("diagnostics_paths")
                     .num_columns(3)
                     .spacing([18.0, 4.0])
                     .show(ui, |ui| {
-                        for header in ["PATH", "CHAIN LATENCY", "DSP PER BLOCK · AVG / PEAK"] {
+                        for header in ["Path", "Chain latency", "DSP per buffer · avg / peak"] {
                             ui.label(mono_line(header, colours.text3, TypeRole::GridHeader));
                         }
                         ui.end_row();
@@ -498,7 +495,7 @@ impl RigWerkApp {
                                 ui.label(sans(&info.name, colours.text, TypeRole::Body));
                             });
                             ui.label(mono_line(
-                                format!("{:.1} ms", info.latency_ms),
+                                format_ms(info.latency_ms),
                                 colours.text2,
                                 TypeRole::GridHeader,
                             ));
@@ -517,7 +514,7 @@ impl RigWerkApp {
                     });
                 ui.add_space(4.0);
                 ui.label(sans(
-                    "Time the mixer spends on each path's chain per block (routing, EQs, gate, effects), smoothed and as a peak that decays over about two seconds, against the block's length: the graph buffer on the PipeWire duplex path, the output block otherwise.",
+                    "Time the mixer spends on each path's chain per buffer (channel maps, EQs, gate, effects), smoothed and as a peak that decays over about two seconds, against the buffer's time: the graph buffer on the PipeWire duplex path, the output buffer otherwise.",
                     colours.text3,
                     TypeRole::Secondary,
                 ));
@@ -540,7 +537,7 @@ impl RigWerkApp {
             ui.add_space(10.0);
             group(ui, width, |ui| {
                 ui.label(kicker(
-                    "PLUGIN BLOCKS · SKIPPED OR PAUSED / ATTEMPTED",
+                    "Plugin callbacks · skipped or paused / attempted",
                     &colours,
                 ));
                 ui.add_space(6.0);
@@ -559,7 +556,11 @@ impl RigWerkApp {
                         || report.effects.iter().any(|effect| effect.attempts > 0)
                 });
                 if !any_attempts {
-                    ui.label(sans("No plugin blocks yet.", colours.text2, TypeRole::Body));
+                    ui.label(sans(
+                        "No plugin callbacks yet.",
+                        colours.text2,
+                        TypeRole::Body,
+                    ));
                 } else {
                     for (info, report) in &reports {
                         let path_attempts = report.chain.attempts
@@ -612,7 +613,7 @@ impl RigWerkApp {
                                     format!(
                                         "{name}: {} paused of {} ({})",
                                         effect.skipped(),
-                                        chunk_text(effect.attempts),
+                                        callback_text(effect.attempts),
                                         percent_text(effect)
                                     ),
                                     if effect.skipped() > 0 {
@@ -631,14 +632,14 @@ impl RigWerkApp {
                 ui.add_space(6.0);
                 if OutlineButton::new("Reset all").show(ui).clicked() {
                     self.reset_plugin_lock_counters();
-                    self.push_log("Plugin block counters reset.", LogTone::Teal);
+                    self.push_log("Plugin callback counters reset.", LogTone::Teal);
                 }
             });
         }
         if tab == crate::app::screen::DiagnosticsTab::Scan {
             ui.add_space(10.0);
             group(ui, width, |ui| {
-                ui.label(kicker("SCAN NOTES", &colours));
+                ui.label(kicker("Scan notes", &colours));
                 ui.add_space(6.0);
                 if self.devices.inventory.notes.is_empty() {
                     ui.label(sans("No scan notes.", colours.text2, TypeRole::Body));
@@ -683,7 +684,7 @@ impl RigWerkApp {
 
             ui.add_space(10.0);
             group(ui, width, |ui| {
-                ui.label(kicker("ACTIVITY", &colours));
+                ui.label(kicker("Activity", &colours));
                 ui.add_space(6.0);
                 if self.log.is_empty() {
                     ui.label(sans("No activity yet.", colours.text2, TypeRole::Body));

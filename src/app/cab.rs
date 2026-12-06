@@ -110,6 +110,7 @@ impl RigWerkApp {
         path.cab_install = CabInstall::default();
         path.cab_raw = None;
         self.sync_cab_slot(slot);
+        self.touch_session();
     }
 
     /// Installs or clears each live path's impulse.  Same path, rate, cuts,

@@ -1,9 +1,9 @@
 use eframe::egui;
 
 use crate::app::blank_app;
-use crate::app::screen::Sheet;
+use crate::app::screen::{format_ms, Sheet};
 use crate::ui::sheets::sheet_top_stroke;
-use crate::ui::widgets::{accesskit_frame, node_named};
+use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
 
 #[test]
 fn sheet_top_stroke_takes_the_path_colour() {
@@ -14,6 +14,33 @@ fn sheet_top_stroke_takes_the_path_colour() {
         egui::Stroke::new(2.0, colour)
     );
     assert_eq!(sheet_top_stroke(None, line), egui::Stroke::new(1.0, line));
+}
+
+#[test]
+fn the_scope_estimated_stat_is_the_heard_estimate() {
+    let mut app = blank_app();
+    app.sample_rate = 48_000;
+    app.engine.screenshot_path_latency(0, 480);
+    let heard = format_ms(app.heard_estimate().total_ms);
+    let bridge = format_ms(app.latency_ms());
+    assert_ne!(
+        heard, bridge,
+        "the chain latency is not in the bridge-only estimate"
+    );
+    let ctx = egui::Context::default();
+    crate::ui::theme::configure_style(&ctx);
+    let output = run_frame(&ctx, test_input(None), |ui| app.scope_sheet(ui));
+    let texts: Vec<String> = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect();
+    assert!(texts.iter().any(|text| text == "Estimated"));
+    assert!(texts.contains(&heard));
+    assert!(!texts.contains(&bridge));
 }
 
 #[test]
@@ -34,6 +61,31 @@ fn a_stage_sheet_header_names_its_stage_and_its_controls() {
     ] {
         let _ = node_named(&tree, name);
     }
+}
+
+#[test]
+fn the_sheet_ends_explain_why_step_is_disabled() {
+    let mut app = blank_app();
+    app.open_sheet(Sheet::Double { path: 0 });
+    let tree = accesskit_frame(|ui| app.sheet_header(ui));
+    let previous = node_named(&tree, "Previous stage");
+    assert!(previous.is_disabled());
+    assert_eq!(
+        previous.description(),
+        Some("This is the first stage in the chain")
+    );
+
+    app.open_sheet(Sheet::Eq {
+        path: 0,
+        post: true,
+    });
+    let tree = accesskit_frame(|ui| app.sheet_header(ui));
+    let next = node_named(&tree, "Next stage");
+    assert!(next.is_disabled());
+    assert_eq!(
+        next.description(),
+        Some("This is the last stage in the chain")
+    );
 }
 
 #[test]

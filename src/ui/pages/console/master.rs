@@ -1,5 +1,5 @@
 use eframe::egui;
-use egui::{Rect, RichText, Sense};
+use egui::{Rect, RichText};
 
 use super::{level_block, strip_name, strip_parts, LevelBlock, StripLayout};
 use crate::app::settings::{OUTPUT_GAIN_MAX_DB, OUTPUT_GAIN_MIN_DB};
@@ -11,7 +11,7 @@ use crate::ui::widgets::{horizontal_meter, FaderRange};
 impl RigWerkApp {
     pub(super) fn master_strip(&mut self, ui: &mut egui::Ui, rect: Rect, layout: StripLayout) {
         let colours = palette(ui.ctx());
-        let (_, mut top, mut bottom) = strip_parts(ui, rect, layout, Sense::hover());
+        let (mut top, mut bottom) = strip_parts(ui, rect, layout);
         let marked = self.anchor_severity(crate::app::issues::Anchor::Master);
         top.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;

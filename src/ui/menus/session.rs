@@ -8,7 +8,7 @@ use crate::app::screen::{format_ms, ConfirmAction};
 use crate::app::settings::rate_label;
 use crate::app::RigWerkApp;
 use crate::ui::theme::{
-    control_face, font, palette, tune_button_visuals, with_alpha, Face, TypeRole,
+    control_face, font, palette, tune_ghost_visuals, with_alpha, Face, TypeRole,
 };
 use crate::ui::widgets::{fit_text, palette_focus, row_info, OutlineButton, TextField};
 
@@ -372,11 +372,12 @@ impl RigWerkApp {
         let shown = fit_text(ui, &label, &label_font, (max_width - pad).max(0.0));
         let button = ui
             .scope(|ui| {
-                tune_button_visuals(ui, false, egui::Color32::TRANSPARENT, colours.text);
+                tune_ghost_visuals(ui);
                 ui.add(
                     egui::Button::new(RichText::new(shown).font(label_font).color(colours.text))
                         .corner_radius(CornerRadius::same(4))
-                        .min_size(Vec2::new(32.0, 32.0)),
+                        .min_size(Vec2::new(32.0, 32.0))
+                        .frame_when_inactive(false),
                 )
             })
             .inner;
@@ -411,7 +412,7 @@ impl RigWerkApp {
                 .clicked()
             {
                 self.chrome.session_draft = Some(crate::app::screen::SessionDraft::SaveAs(
-                    self.session_name.clone(),
+                    self.unused_session_name(&self.session_name),
                 ));
             }
             if OutlineButton::new("Rename")
@@ -436,6 +437,14 @@ impl RigWerkApp {
                 crate::app::screen::SessionDraft::SaveAs(text)
                 | crate::app::screen::SessionDraft::Rename(text) => text.clone(),
             };
+            if matches!(&draft, crate::app::screen::SessionDraft::SaveAs(_)) {
+                let current = self.session_name.trim();
+                if text.trim().eq_ignore_ascii_case(current)
+                    && self.session_named(current).is_some()
+                {
+                    text = self.unused_session_name(current);
+                }
+            }
             let response = TextField::new(&mut text, "Session name")
                 .hint("Session name")
                 .width(280.0)
@@ -455,17 +464,21 @@ impl RigWerkApp {
                 }
             });
             if enter {
-                match self.chrome.session_draft.clone() {
+                let saved = match self.chrome.session_draft.clone() {
                     Some(crate::app::screen::SessionDraft::SaveAs(name)) => {
-                        self.session_name = name;
-                        self.save_session();
+                        self.save_session_as(&name)
                     }
                     Some(crate::app::screen::SessionDraft::Rename(name)) => {
                         self.rename_session(&name)
                     }
-                    None => {}
+                    None => true,
+                };
+                if saved {
+                    self.chrome.session_draft = None;
+                } else {
+                    // A refused name stays in the field for another try.
+                    response.request_focus();
                 }
-                self.chrome.session_draft = None;
             }
         }
         if self.sessions.is_empty() {
@@ -601,10 +614,7 @@ fn session_filter(ui: &mut egui::Ui) -> String {
         .ctx()
         .data(|data| data.get_temp::<String>(id))
         .unwrap_or_default();
-    TextField::new(&mut text, "Filter")
-        .hint("Filter")
-        .report_value()
-        .show(ui);
+    TextField::new(&mut text, "Filter").hint("Filter").show(ui);
     ui.ctx().data_mut(|data| data.insert_temp(id, text.clone()));
     text
 }

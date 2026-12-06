@@ -1028,19 +1028,25 @@ fn internal_strokes(
             path,
         );
         if row.back_in_well {
-            let well: Vec<usize> = {
-                let mut indexes: Vec<usize> = (0..row.pedals.len())
-                    .filter(|&index| matches!(row.pedals[index].band, Band::Middle | Band::Back))
-                    .collect();
-                indexes.sort_by(|&left, &right| {
-                    row.pedals[left]
-                        .rect
-                        .left()
-                        .total_cmp(&row.pedals[right].rect.left())
-                });
-                indexes
-            };
-            wire_jacks(strokes, row_index, row, &well, path);
+            if index_of(&row.pedals, Band::Back, false).is_some() {
+                let well: Vec<usize> = {
+                    let mut indexes: Vec<usize> = (0..row.pedals.len())
+                        .filter(|&index| {
+                            matches!(row.pedals[index].band, Band::Middle | Band::Back)
+                        })
+                        .collect();
+                    indexes.sort_by(|&left, &right| {
+                        row.pedals[left]
+                            .rect
+                            .left()
+                            .total_cmp(&row.pedals[right].rect.left())
+                    });
+                    indexes
+                };
+                wire_jacks(strokes, row_index, row, &well, path);
+            } else {
+                reach_middle_out(strokes, row_index, row, ports, path);
+            }
         } else {
             wire_jacks(
                 strokes,
@@ -1056,14 +1062,13 @@ fn internal_strokes(
     let outlet = Port::Outlet(row_index);
     let first = if row.tier == Tier::Two {
         index_of(&row.pedals, Band::Front, false)
-            .or_else(|| index_of(&row.pedals, Band::Back, false))
     } else {
         index_of(&row.pedals, Band::Front, false)
             .or_else(|| index_of(&row.pedals, Band::Middle, false))
             .or_else(|| index_of(&row.pedals, Band::Back, false))
     };
     let last = if row.tier == Tier::Two {
-        index_of(&row.pedals, Band::Back, true).or_else(|| index_of(&row.pedals, Band::Front, true))
+        index_of(&row.pedals, Band::Back, true)
     } else {
         index_of(&row.pedals, Band::Back, true)
             .or_else(|| index_of(&row.pedals, Band::Middle, true))
@@ -1098,24 +1103,22 @@ fn internal_strokes(
         return;
     };
     let y = channel_y(row.rect);
-    if let Some(index) = index_of(&row.pedals, Band::Front, true) {
-        let from = jack_pair(&row.pedals[index]).1;
-        let clear = pos2(from.x + CLEARANCE, from.y);
-        let full = round_corners(dedup(vec![
-            from,
-            clear,
-            pos2(clear.x, y),
-            pos2(middle_in.x, y),
-            middle_in,
-        ]));
-        push_run(
-            strokes,
-            full,
+    let (start, from) = match index_of(&row.pedals, Band::Front, true) {
+        Some(index) => (
             Port::Jack(row_index, index, Side::Right),
-            Port::MiddleIn(row_index),
-            path,
-        );
-    }
+            jack_pair(&row.pedals[index]).1,
+        ),
+        None => (inlet, ports.inlets[row_index]),
+    };
+    let clear = pos2(from.x + CLEARANCE, from.y);
+    let full = round_corners(dedup(vec![
+        from,
+        clear,
+        pos2(clear.x, y),
+        pos2(middle_in.x, y),
+        middle_in,
+    ]));
+    push_run(strokes, full, start, Port::MiddleIn(row_index), path);
     if let Some(index) = index_of(&row.pedals, Band::Middle, false) {
         let jack = jack_pair(&row.pedals[index]).0;
         if jack.x > middle_in.x + 0.5 {
@@ -1128,23 +1131,43 @@ fn internal_strokes(
             );
         }
     }
-    if let Some(index) = index_of(&row.pedals, Band::Back, false).filter(|_| !row.back_in_well) {
-        let to = jack_pair(&row.pedals[index]).0;
-        let inner = pos2(to.x - CLEARANCE, y);
-        let full = round_corners(dedup(vec![
-            middle_out,
-            pos2(middle_out.x, y),
-            inner,
-            pos2(inner.x, to.y),
-            to,
-        ]));
-        push_run(
-            strokes,
-            full,
-            Port::MiddleOut(row_index),
-            Port::Jack(row_index, index, Side::Left),
-            path,
-        );
+    let outlet_at = ports.outlets[row_index];
+    match index_of(&row.pedals, Band::Back, false) {
+        Some(index) if !row.back_in_well => {
+            let to = jack_pair(&row.pedals[index]).0;
+            let inner = pos2(to.x - CLEARANCE, y);
+            let full = round_corners(dedup(vec![
+                middle_out,
+                pos2(middle_out.x, y),
+                inner,
+                pos2(inner.x, to.y),
+                to,
+            ]));
+            push_run(
+                strokes,
+                full,
+                Port::MiddleOut(row_index),
+                Port::Jack(row_index, index, Side::Left),
+                path,
+            );
+        }
+        // A folded outlet already sits at the well's jack height.
+        None => {
+            let full = if (outlet_at.y - middle_out.y).abs() < 0.5 {
+                vec![middle_out, outlet_at]
+            } else {
+                let inner = pos2(outlet_at.x - CLEARANCE, y);
+                round_corners(dedup(vec![
+                    middle_out,
+                    pos2(middle_out.x, y),
+                    inner,
+                    pos2(inner.x, outlet_at.y),
+                    outlet_at,
+                ]))
+            };
+            push_run(strokes, full, Port::MiddleOut(row_index), outlet, path);
+        }
+        Some(_) => {}
     }
 }
 
