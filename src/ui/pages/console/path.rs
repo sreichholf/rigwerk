@@ -8,7 +8,7 @@ use crate::app::screen::{format_ms, ConfirmAction, Sheet};
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::sheets::path::DOUBLE_HINT;
+use crate::ui::sheets::path::{PathView, DOUBLE_HINT};
 use crate::ui::theme::{font, palette, with_alpha, TypeRole, PATH_COLOUR_NAMES};
 use crate::ui::widgets::{
     chip, fit_text, horizontal_meter, popover, row_info, segmented, text_width, FaderRange,
@@ -25,7 +25,7 @@ impl RigWerkApp {
         layout: StripLayout,
     ) {
         let colours = palette(ui.ctx());
-        let Some(path) = self.paths[slot].clone() else {
+        let Some(path) = self.paths[slot].as_ref().map(PathView::new) else {
             return;
         };
         let colour = colours.path[path.colour as usize % colours.path.len()];
