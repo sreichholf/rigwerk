@@ -437,7 +437,7 @@ impl RigWerkApp {
                     ui.add(
                         egui::Label::new(
                             RichText::new(line)
-                                .font(font(Face::Sans, TypeRole::Secondary))
+                                .font(font(Face::Mono, TypeRole::Secondary))
                                 .color(colours.text2),
                         )
                         .truncate(),
@@ -462,18 +462,20 @@ impl RigWerkApp {
         } else {
             self.sample_rate
         };
-        let mut rates = if in_rate == out_rate {
-            rate_label(in_rate)
+        // While the bridge starts or runs, a request is not a reading
+        // (AGENTS.md, Audio thread).  The reported half stays visible and the
+        // other reads `…`, so the item does not vanish and come back.
+        let live = matches!(
+            self.engine_state(),
+            EngineState::Starting | EngineState::Running
+        );
+        let rates = if live {
+            let input = (self.snapshot.input_rate_reported && in_rate > 0).then_some(in_rate);
+            let output = (self.snapshot.output_rate_reported && out_rate > 0).then_some(out_rate);
+            rates_label(input, output)
         } else {
-            format!("{} → {}", rate_label(in_rate), rate_label(out_rate))
+            rates_label(Some(in_rate), Some(out_rate))
         };
-        // A rate the native path only asked for is marked: the graph has not
-        // read its own yet.
-        if self.engine_state() == EngineState::Running
-            && (!self.snapshot.input_rate_reported || !self.snapshot.output_rate_reported)
-        {
-            rates.push_str(" (asked)");
-        }
         if self.file_input.is_file() {
             format!("File → {} · {rates}", output.backend)
         } else if input.backend == output.backend {
@@ -484,31 +486,21 @@ impl RigWerkApp {
     }
 
     fn buffers_line(&self) -> String {
-        let input_read = self.snapshot.input_block_frames > 0;
-        let output_read = self.snapshot.output_step_reported;
-        let input = if input_read {
-            self.snapshot.input_block_frames as usize
+        let live = matches!(
+            self.engine_state(),
+            EngineState::Starting | EngineState::Running
+        );
+        let (input, output) = if live {
+            let input = (self.snapshot.input_block_frames > 0)
+                .then_some(self.snapshot.input_block_frames as usize);
+            let output = (self.snapshot.output_step_reported
+                && self.snapshot.output_step_frames > 0)
+                .then_some(self.snapshot.output_step_frames as usize);
+            (input, output)
         } else {
-            self.buffer_size
+            (Some(self.buffer_size), Some(self.output_buffer))
         };
-        // The published quantum is the number even before it is a reading,
-        // so the line does not print the setting and then flip.  Only the
-        // `(asked)` mark tells the two apart.
-        let output = if self.snapshot.output_step_frames > 0 {
-            self.snapshot.output_step_frames as usize
-        } else {
-            self.output_buffer
-        };
-        let mut line = if input == output {
-            format!("{input} smp")
-        } else {
-            format!("{input} / {output} smp")
-        };
-        // A size that is only the request is marked while the bridge runs.
-        if self.engine_state() == EngineState::Running && !(input_read && output_read) {
-            line.push_str(" (asked)");
-        }
-        line
+        buffers_label(input, output)
     }
 
     fn status_latency(&self, heard: &HeardEstimate) -> String {
@@ -751,6 +743,36 @@ fn status_text(ctx: &egui::Context, text: &str) -> RichText {
 
 fn status_label(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ghost_button(ui, status_text(ui.ctx(), text))
+}
+
+/// The status bar's rate pair: one unit at the end, so a drifting pair reads
+/// `48 → 44.1 kHz` (docs/ui-spec.md §3.2).  A rate the driver has not
+/// reported is `…`.
+fn rates_label(input: Option<u32>, output: Option<u32>) -> String {
+    match (input, output) {
+        (Some(input), Some(output)) if input == output => rate_label(input),
+        _ => format!("{} → {} kHz", rate_half(input), rate_half(output)),
+    }
+}
+
+fn rate_half(rate: Option<u32>) -> String {
+    rate.map_or_else(
+        || "…".to_owned(),
+        |rate| rate_label(rate).trim_end_matches(" kHz").to_owned(),
+    )
+}
+
+/// [`rates_label`] for buffer sizes: `64 / 128 smp`, or `…` for a half the
+/// driver has not reported.
+fn buffers_label(input: Option<usize>, output: Option<usize>) -> String {
+    match (input, output) {
+        (Some(input), Some(output)) if input == output => format!("{input} smp"),
+        _ => format!("{} / {} smp", size_half(input), size_half(output)),
+    }
+}
+
+fn size_half(size: Option<usize>) -> String {
+    size.map_or_else(|| "…".to_owned(), |size| size.to_string())
 }
 
 fn dropout_line(count: u64) -> String {

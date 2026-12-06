@@ -339,13 +339,18 @@ fn the_buffer_line_reads_what_the_device_opened() {
         "Standard"
     };
     assert_eq!(app.output_buffer_line(0), chosen);
+    app.engine.state = EngineState::Starting;
+    // Starting uses the same rule as the status bar: the time is unknown.
+    assert_eq!(app.output_buffer_line(0), format!("{chosen} · …"));
     app.engine.state = EngineState::Running;
     app.snapshot.opened_output_mode = Some(rigwerk_audio::OutputMode::LowLatency);
+    // Nothing published yet: the time is unknown, not a configured value.
+    assert_eq!(app.output_buffer_line(0), "Low latency · …");
     app.snapshot.output_rate = 48_000;
     app.snapshot.output_step_frames = 128;
     // A native PipeWire stream publishes the quantum it asked for before its
-    // first block: the number stays, but it is marked as the request.
-    assert_eq!(app.output_buffer_line(0), "Low latency · 2.7 ms (asked)");
+    // first block: the time reads as unknown until the graph reports it.
+    assert_eq!(app.output_buffer_line(0), "Low latency · …");
     app.snapshot.output_rate_reported = true;
     app.snapshot.output_step_reported = true;
     assert_eq!(app.output_buffer_line(0), "Low latency · 2.7 ms");

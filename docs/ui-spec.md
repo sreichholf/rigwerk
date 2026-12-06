@@ -223,8 +223,13 @@ Mono, left to right:
 
 - drivers and rates, input then clock output: `ASIO → WASAPI · 48 → 44.1
   kHz`, or `PipeWire · 48 kHz` when they are the same.  On the file input
- : `File → PipeWire · 48 kHz`, the clock output after the arrow;
-- buffer sizes: `64 / 128 smp`, or one value when equal;
+ : `File → PipeWire · 48 kHz`, the clock output after the arrow.  While the
+  bridge starts or runs, a rate the driver has not reported reads `…`
+  (`48 → … kHz`, or `… → … kHz` when neither is known), so a reading is
+  never replaced by the request;
+- buffer sizes: `64 / 128 smp`, or one value when equal; a size the driver
+  has not reported reads `…` (`64 / … smp`, or `… / … smp` when neither is
+  known), with the same rule in the output sheet;
 - `Estimated 7.6 ms`, `Measured 8.9 ms` (*not measured*, or *stale* with
   the reason on hover);
 - drift;

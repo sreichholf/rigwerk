@@ -8,7 +8,7 @@ use crate::app::Page;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
 use rigwerk_audio::CallbackFailure;
 
-use super::{title_bar_fit, TitleBarFit, TitleBarWidths};
+use super::{rates_label, title_bar_fit, TitleBarFit, TitleBarWidths};
 
 #[test]
 fn the_title_bar_names_mute_setup_and_the_tuner_but_no_classic_menu() {
@@ -423,33 +423,63 @@ fn a_callback_alert_offers_diagnostics_not_a_rescan() {
 }
 
 #[test]
-fn the_buffer_line_shows_the_published_quantum_before_it_is_a_reading() {
+fn the_buffer_line_marks_a_size_the_driver_has_not_reported() {
     let mut app = blank_app();
     app.buffer_size = 64;
     app.output_buffer = 128;
     app.engine.state = rigwerk_audio::EngineState::Running;
     app.snapshot.input_block_frames = 64;
-    // The native node published the 64 it asked for while the setting still
-    // says 128: the line shows the published number and marks it, then keeps
-    // the same number once the graph reports it.
+    // The native node published the 64 it asked for, but the graph has not
+    // reported its own size yet: that half reads as unknown.
     app.snapshot.output_step_frames = 64;
-    assert_eq!(app.buffers_line(), "64 smp (asked)");
+    assert_eq!(app.buffers_line(), "64 / … smp");
     app.snapshot.output_step_reported = true;
     assert_eq!(app.buffers_line(), "64 smp");
 }
 
 #[test]
+fn the_buffer_line_marks_both_sizes_while_the_bridge_starts() {
+    let mut app = blank_app();
+    app.buffer_size = 64;
+    app.output_buffer = 64;
+    app.engine.state = rigwerk_audio::EngineState::Starting;
+    assert_eq!(app.buffers_line(), "… / … smp");
+}
+
+#[test]
 fn the_driver_line_marks_a_rate_the_graph_has_not_reported() {
     let mut app = blank_app();
-    app.engine.state = rigwerk_audio::EngineState::Running;
+    app.engine.state = rigwerk_audio::EngineState::Starting;
     // The native path asked for the rate it will run at; until the graph
-    // reports its own, the line marks the number, and one reported half is
-    // not enough.
-    assert!(app.drivers_line().ends_with(" (asked)"));
+    // reports its own, that half reads as unknown, in both states.
+    assert!(
+        app.drivers_line().ends_with(" · … → … kHz"),
+        "{}",
+        app.drivers_line()
+    );
+    app.engine.state = rigwerk_audio::EngineState::Running;
     app.snapshot.input_rate_reported = true;
-    assert!(app.drivers_line().ends_with(" (asked)"));
+    assert!(
+        app.drivers_line().ends_with(" · 48 → … kHz"),
+        "{}",
+        app.drivers_line()
+    );
     app.snapshot.output_rate_reported = true;
-    assert!(!app.drivers_line().ends_with(" (asked)"));
+    assert!(
+        app.drivers_line().ends_with(" · 48 kHz"),
+        "{}",
+        app.drivers_line()
+    );
+}
+
+#[test]
+fn a_rate_pair_prints_one_kilohertz_and_marks_an_unknown_half() {
+    assert_eq!(rates_label(Some(48_000), Some(48_000)), "48 kHz");
+    assert_eq!(rates_label(Some(48_000), Some(44_100)), "48 → 44.1 kHz");
+    assert_eq!(rates_label(Some(44_100), Some(48_000)), "44.1 → 48 kHz");
+    assert_eq!(rates_label(Some(48_000), None), "48 → … kHz");
+    assert_eq!(rates_label(None, Some(44_100)), "… → 44.1 kHz");
+    assert_eq!(rates_label(None, None), "… → … kHz");
 }
 
 #[test]
