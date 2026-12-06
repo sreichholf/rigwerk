@@ -2,7 +2,7 @@
 //! as the fallback, and Hack is last on the sans side: of those, only Hack
 //! draws ⇧, ▴ and ▾, which Plex lacks.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use eframe::egui;
 use egui::{FontData, FontDefinitions, FontFamily};
@@ -36,7 +36,21 @@ impl Face {
     }
 
     pub(crate) fn family(self) -> FontFamily {
-        FontFamily::Name(self.name().into())
+        let index = self.index();
+        debug_assert_eq!(Face::ALL[index], self);
+        families()[index].clone()
+    }
+
+    /// The position in [`Face::ALL`].  Exhaustive, so a new face cannot be
+    /// added without giving it a slot.
+    fn index(self) -> usize {
+        match self {
+            Self::Sans => 0,
+            Self::SansMedium => 1,
+            Self::SansSemibold => 2,
+            Self::Mono => 3,
+            Self::MonoMedium => 4,
+        }
     }
 
     fn is_mono(self) -> bool {
@@ -66,6 +80,13 @@ impl Face {
 
 /// The key egui's default fonts use for Hack.
 const HACK: &str = "Hack";
+
+/// One named family per face, built once.  A `FontId` takes the family by
+/// value, so building it per label would allocate its name every call.
+fn families() -> &'static [FontFamily; Face::ALL.len()] {
+    static FAMILIES: OnceLock<[FontFamily; Face::ALL.len()]> = OnceLock::new();
+    FAMILIES.get_or_init(|| Face::ALL.map(|face| FontFamily::Name(face.name().into())))
+}
 
 pub(crate) fn definitions() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();

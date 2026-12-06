@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use eframe::egui;
 use egui::epaint::text::{FontDefinitions, Fonts, TextOptions};
 use egui::{FontFamily, FontId};
@@ -11,6 +13,19 @@ const FROM_FALLBACK: &str = "⇧▴▾";
 
 fn fonts(definitions: FontDefinitions) -> Fonts {
     Fonts::new(TextOptions::default(), definitions)
+}
+
+#[test]
+fn a_family_is_built_once_and_keeps_its_name() {
+    for face in Face::ALL {
+        let first = face.family();
+        let second = face.family();
+        let (FontFamily::Name(first), FontFamily::Name(second)) = (first, second) else {
+            panic!("{} is not a named family", face.name());
+        };
+        assert_eq!(&*first, face.name());
+        assert!(Arc::ptr_eq(&first, &second), "{} was rebuilt", face.name());
+    }
 }
 
 #[test]
