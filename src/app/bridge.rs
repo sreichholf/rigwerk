@@ -628,6 +628,7 @@ impl RigWerkApp {
             },
             if on { LogTone::Amber } else { LogTone::Muted },
         );
+        self.touch_session();
     }
 
     /// `low_latency_output` stays true only for REAL-style, so an old
@@ -635,34 +636,41 @@ impl RigWerkApp {
     pub(crate) fn set_wasapi_output_mode(&mut self, mode: rigwerk_audio::WasapiOutputMode) {
         self.wasapi_output_mode = mode;
         self.low_latency_output = matches!(mode, rigwerk_audio::WasapiOutputMode::RealStyle);
+        self.touch_session();
     }
 
     pub(crate) fn set_sample_rate(&mut self, rate: u32) {
         self.sample_rate = crate::app::settings::sanitize_sample_rate(rate);
+        self.touch_session();
     }
 
     pub(crate) fn set_buffer_size(&mut self, buffer: usize) {
         self.buffer_size = crate::app::settings::sanitize_buffer_size(buffer);
+        self.touch_session();
     }
 
     /// 0 follows the input.
     pub(crate) fn set_output_rate(&mut self, rate: u32) {
         self.output_rate = crate::app::settings::sanitize_output_rate(rate);
+        self.touch_session();
     }
 
     /// 0 is the default buffer here.  Only an old saved session reads
     /// 0 as "follow the input".
     pub(crate) fn set_output_buffer(&mut self, buffer: usize) {
         self.output_buffer = crate::app::settings::sanitize_buffer_size(buffer);
+        self.touch_session();
     }
 
     pub(crate) fn set_drift(&mut self, on: bool) {
         self.drift = on;
+        self.touch_session();
     }
 
     /// The tuner's auto-mute stays a layer on top.
     pub(crate) fn toggle_mute(&mut self) {
         self.mute = !self.mute;
+        self.touch_session();
     }
 
     pub(crate) fn apply_gains(&self) {
@@ -676,6 +684,7 @@ impl RigWerkApp {
             crate::app::settings::INPUT_GAIN_MAX_DB,
         );
         self.apply_gains();
+        self.touch_session();
     }
 
     pub(crate) fn set_master_level(&mut self, level_db: f32) {
@@ -685,12 +694,14 @@ impl RigWerkApp {
             crate::app::settings::OUTPUT_GAIN_MAX_DB,
         );
         self.apply_gains();
+        self.touch_session();
     }
 
     pub(crate) fn set_input_channel(&mut self, index: usize, on: bool) {
         if let Some(channel) = self.input_channels.get_mut(index) {
             *channel = on;
         }
+        self.touch_session();
     }
 
     /// The master mute leaves it ticking.  The tuner's auto-mute
@@ -748,11 +759,13 @@ impl RigWerkApp {
     pub(crate) fn set_bridge_buffer_mode(&mut self, mode: rigwerk_audio::BufferMode) {
         self.bridge_buffer_mode = mode;
         self.apply_bridge_buffer();
+        self.touch_session();
     }
 
     pub(crate) fn set_bridge_buffer_ms(&mut self, ms: f32) {
         self.bridge_buffer_ms = crate::app::settings::sanitize_bridge_buffer_ms(ms);
         self.apply_bridge_buffer();
+        self.touch_session();
     }
 
     /// An ASIO clock ignores both.  On Windows the mode enum decides.

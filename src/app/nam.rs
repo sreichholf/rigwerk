@@ -392,6 +392,7 @@ impl RigWerkApp {
         let index = stack.index_of(id)?;
         path.order_nam_like(&stack);
         self.push_paths_to_engine();
+        self.touch_session();
         Some(index)
     }
 
@@ -453,6 +454,7 @@ impl RigWerkApp {
         self.push_log(format!("Removed NAM block {name}."), LogTone::Muted);
         self.follow_nam_blocks(slot, &before);
         self.push_paths_to_engine();
+        self.touch_session();
         true
     }
 
@@ -477,6 +479,7 @@ impl RigWerkApp {
         path.order_nam_like(&stack);
         self.follow_nam_blocks(slot, &before);
         self.push_paths_to_engine();
+        self.touch_session();
         Some(at)
     }
 
@@ -520,6 +523,7 @@ impl RigWerkApp {
             );
         }
         self.sync_nam_slot(slot);
+        self.touch_session();
         Some(moved)
     }
 
@@ -566,6 +570,7 @@ impl RigWerkApp {
         block.install = NamInstall::default();
         block.oversample = false;
         self.sync_nam_slot(slot);
+        self.touch_session();
     }
 
     /// Installs or clears each live path's captures.  Same path, rate, run,
@@ -634,6 +639,7 @@ impl RigWerkApp {
                 // The cleared levels are part of the published stack.
                 if changed {
                     self.push_paths_to_engine();
+                    self.touch_session();
                 }
                 continue;
             }
@@ -766,6 +772,7 @@ impl RigWerkApp {
         if let Some(prepared) = queue {
             self.engine.queue_nam(slot, id, prepared);
         }
+        self.touch_session();
         // A heavy preset's banner refreshes as its captures come in: the
         // estimates it opened with are replaced by what each one measured.
         if self.nam_warning.is_some() {
@@ -870,6 +877,7 @@ impl RigWerkApp {
         }
         if bypassed > 0 {
             self.push_paths_to_engine();
+            self.touch_session();
             self.push_log(format!("Bypassed {bypassed} NAM block(s)."), LogTone::Amber);
         }
     }
@@ -918,6 +926,7 @@ impl RigWerkApp {
         }
         if bypassed > 0 {
             self.push_paths_to_engine();
+            self.touch_session();
             self.push_log(format!("Bypassed {bypassed} NAM block(s)."), LogTone::Amber);
         }
         self.check_nam_load();

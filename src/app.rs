@@ -30,6 +30,7 @@ pub(crate) mod settings;
 pub(crate) mod startup;
 pub(crate) mod tuner;
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicI32;
 use std::sync::{mpsc, Arc};
@@ -210,6 +211,13 @@ pub struct RigWerkApp {
     #[cfg(target_os = "linux")]
     pub(crate) quantum: Option<rigwerk_audio::QuantumInfo>,
     pub(crate) session_name: String,
+    /// Bumped by each change to a field a session stores.  [`Self::session_edited`]
+    /// caches on it unless a plugin editor is open.
+    pub(crate) session_revision: Cell<u64>,
+    /// The revision and the edited flag computed for it.
+    pub(crate) session_edited_cache: Cell<Option<(u64, bool)>>,
+    #[cfg(test)]
+    pub(crate) session_edited_runs: Cell<u32>,
     pub(crate) record_folder: String,
     pub(crate) nam_folder: String,
     /// Not refreshed every frame.
@@ -499,6 +507,10 @@ impl RigWerkApp {
             #[cfg(target_os = "linux")]
             quantum: None,
             session_name: "My guitar rig".to_owned(),
+            session_revision: Cell::new(0),
+            session_edited_cache: Cell::new(None),
+            #[cfg(test)]
+            session_edited_runs: Cell::new(0),
             record_folder: String::new(),
             nam_folder: String::new(),
             nam_catalog: nam::NamCatalog::default(),
@@ -813,6 +825,7 @@ impl RigWerkApp {
         self.devices.asio_held = restored.asio_held;
         self.devices.input_held = restored.input_held;
         self.devices.output_held = restored.output_held;
+        self.touch_session();
 
         let low_label = self.devices.inventory.low_latency_label.clone();
         self.push_log(

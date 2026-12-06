@@ -143,6 +143,7 @@ impl RigWerkApp {
     pub(crate) fn finish_plugin_gui(&mut self) {
         if let Some(key) = self.plugin_gui.as_ref().map(|gui| gui.key) {
             self.engine.finish_plugin_editor(key.path, key.effect);
+            self.touch_session();
         }
         self.plugin_gui = None;
     }
@@ -197,6 +198,7 @@ impl RigWerkApp {
             // the connection open.  The old view is still detached before
             // the old instance deactivates (`kind` drops before `handle`).
             let old = self.plugin_gui.take();
+            self.touch_session();
             if rebuilt && !dismissed {
                 self.open_plugin_gui(key);
             }

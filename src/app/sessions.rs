@@ -57,7 +57,34 @@ impl RigWerkApp {
         }
     }
 
+    /// Marks the cached edited flag stale after a stored field changes.
+    pub(crate) fn touch_session(&mut self) {
+        self.session_revision
+            .set(self.session_revision.get().wrapping_add(1));
+    }
+
     pub(crate) fn session_edited(&self) -> bool {
+        let revision = self.session_revision.get();
+        // An open editor can change a value without reporting it, so its
+        // frame always compares again.
+        if self.plugin_gui.is_none() {
+            if let Some((cached, edited)) = self.session_edited_cache.get() {
+                if cached == revision {
+                    return edited;
+                }
+            }
+        }
+        let edited = self.compare_session();
+        self.session_edited_cache.set(Some((revision, edited)));
+        edited
+    }
+
+    /// Captures the setup and serialises both sides: on a cache miss, or while
+    /// a plugin editor is open.
+    fn compare_session(&self) -> bool {
+        #[cfg(test)]
+        self.session_edited_runs
+            .set(self.session_edited_runs.get() + 1);
         let Some(index) = self.session_named(&self.session_name) else {
             return true;
         };
@@ -68,6 +95,7 @@ impl RigWerkApp {
         self.session_name = "Untitled session".to_owned();
         self.selected_session = None;
         self.cancel_confirm();
+        self.touch_session();
         self.push_log("Started a new session.", LogTone::Muted);
     }
 
@@ -93,6 +121,7 @@ impl RigWerkApp {
             self.sessions[index].name = name.to_owned();
         }
         self.session_name = name.to_owned();
+        self.touch_session();
         true
     }
 
@@ -107,12 +136,14 @@ impl RigWerkApp {
             let name = session.name.clone();
             self.sessions[index] = session;
             self.selected_session = Some(index);
+            self.touch_session();
             self.push_log(format!("Updated session “{name}”."), LogTone::Teal);
             return;
         }
         let name = session.name.clone();
         self.sessions.insert(0, session);
         self.selected_session = Some(0);
+        self.touch_session();
         self.push_log(format!("Saved session “{name}”."), LogTone::Teal);
     }
 
@@ -137,6 +168,7 @@ impl RigWerkApp {
         self.sessions.insert(0, session);
         self.selected_session = Some(0);
         self.session_name = name.to_owned();
+        self.touch_session();
         self.push_log(format!("Saved session “{name}”."), LogTone::Teal);
         true
     }
@@ -196,6 +228,7 @@ impl RigWerkApp {
             Some(current) if current > index => Some(current - 1),
             other => other,
         };
+        self.touch_session();
         self.push_log(
             format!("Deleted session “{}”.", removed.name),
             LogTone::Muted,
@@ -370,6 +403,7 @@ impl RigWerkApp {
         if !device_missing {
             self.push_log(format!("Loaded session “{}”.", session.name), LogTone::Blue);
         }
+        self.touch_session();
     }
 
     /// An empty label is nothing stored, not a miss.

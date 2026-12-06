@@ -7,16 +7,16 @@ use crate::app::chain::ChainSelection;
 use crate::app::devices::extra_output_index;
 use crate::app::latency::output_mode_phrase;
 use crate::app::screen::{format_ms, Sheet};
-use crate::app::settings::ExtraOutputPref;
+use crate::app::settings::{bridge_buffer_to_pref, sanitize_bridge_buffer_ms, ExtraOutputPref};
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
 #[cfg(target_os = "windows")]
 use rigwerk_audio::VIRTUAL_OUTPUT_NAME;
 use rigwerk_audio::{
-    low_bits, ChannelMap, EngineState, LoudnessReading, MapPreset, MixSide, OutputDeviceSettings,
-    PathMapSettings, UnusedChannels, DEVICE_LEVEL_MAX_DB, DEVICE_LEVEL_MIN_DB,
-    LOUDNESS_TARGET_MAX_LUFS, LOUDNESS_TARGET_MIN_LUFS, LOUDNESS_TRIM_MAX_DB, MAX_EXTRA_OUTPUTS,
-    MAX_OUTPUT_CHANNELS, MAX_PATHS, VIRTUAL_OUTPUT_ID,
+    low_bits, BufferMode, ChannelMap, EngineState, LoudnessReading, MapPreset, MixSide,
+    OutputDeviceSettings, PathMapSettings, UnusedChannels, DEVICE_LEVEL_MAX_DB,
+    DEVICE_LEVEL_MIN_DB, LOUDNESS_TARGET_MAX_LUFS, LOUDNESS_TARGET_MIN_LUFS, LOUDNESS_TRIM_MAX_DB,
+    MAX_EXTRA_OUTPUTS, MAX_OUTPUT_CHANNELS, MAX_PATHS, VIRTUAL_OUTPUT_ID,
 };
 
 /// At the extra output cap.
@@ -456,12 +456,14 @@ impl RigWerkApp {
             let level_db = if level_db.is_nan() { 0.0 } else { level_db };
             settings.level_db = level_db.clamp(DEVICE_LEVEL_MIN_DB, DEVICE_LEVEL_MAX_DB);
         }
+        self.touch_session();
     }
 
     pub(crate) fn set_output_mute(&mut self, device: usize, mute: bool) {
         if let Some(settings) = self.device_settings_mut().nth(device) {
             settings.mute = mute;
         }
+        self.touch_session();
     }
 
     /// Sets output `device`'s loudness target, clamped to the sheet's range.
@@ -474,6 +476,7 @@ impl RigWerkApp {
             };
             settings.loudness.target_lufs = target_lufs;
         }
+        self.touch_session();
     }
 
     /// Clears output `device`'s loudness windows and integrated history.
@@ -491,6 +494,7 @@ impl RigWerkApp {
             settings.loudness.trim_db = trim_db.clamp(-LOUDNESS_TRIM_MAX_DB, LOUDNESS_TRIM_MAX_DB);
         }
         self.note_output_trim_origin(device, OutputTrimOrigin::Hand);
+        self.touch_session();
     }
 
     /// Clears output `device`'s trim.  The mapper ramps it to unity.
@@ -499,6 +503,7 @@ impl RigWerkApp {
             settings.loudness.trim_db = 0.0;
         }
         self.note_output_trim_origin(device, OutputTrimOrigin::None);
+        self.touch_session();
     }
 
     /// Where output `device`'s current trim came from.
@@ -640,6 +645,7 @@ impl RigWerkApp {
         }
         self.note_output_trim_origin(device, OutputTrimOrigin::Learned { lufs: integrated });
         self.push_devices_to_engine();
+        self.touch_session();
         let device_name = self
             .output_device_rows()
             .get(device)
@@ -682,7 +688,7 @@ impl RigWerkApp {
             left: 0b01 & shown,
             right: 0b10 & shown,
         };
-        if !visible.reaches_any(channels) {
+        let action = if !visible.reaches_any(channels) {
             settings.path_map[slot].map = map.with_preset(MapPreset::Stereo12, channels);
             PlaysClick::Applied
         } else if visible == plain {
@@ -690,7 +696,11 @@ impl RigWerkApp {
             PlaysClick::Cleared
         } else {
             PlaysClick::OpenSheet
+        };
+        if action != PlaysClick::OpenSheet {
+            self.touch_session();
         }
+        action
     }
 
     /// [`Self::click_plays`], opening the output sheet when the map is a
@@ -875,6 +885,7 @@ impl RigWerkApp {
         let Some(row) = self.output_device_rows().into_iter().nth(device) else {
             return;
         };
+        self.touch_session();
         let multi = self.path_count() > 1;
         let path_name = |app: &Self, slot: usize| {
             app.paths
@@ -1088,7 +1099,43 @@ impl RigWerkApp {
             self.chain_selected = self
                 .chain_selected
                 .clamp_output(self.output_device_rows().len());
+            self.touch_session();
         }
+    }
+
+    /// Extra output `index`'s virtual output switch.  A hardware output
+    /// ignores it.
+    pub(crate) fn set_extra_output_virtual(&mut self, index: usize, on: bool) {
+        let Some(extra_output) = self.extra_outputs.get_mut(index) else {
+            return;
+        };
+        if !extra_output.virtual_output {
+            return;
+        }
+        extra_output.virtual_output_on = on;
+        self.push_extra_outputs_to_engine();
+        self.touch_session();
+    }
+
+    /// Extra output `index`'s bridge buffer mode.
+    pub(crate) fn set_extra_output_bridge_buffer_mode(&mut self, index: usize, mode: BufferMode) {
+        let Some(extra_output) = self.extra_outputs.get_mut(index) else {
+            return;
+        };
+        extra_output.bridge_buffer_mode = bridge_buffer_to_pref(mode);
+        self.push_extra_outputs_to_engine();
+        self.touch_session();
+    }
+
+    /// Extra output `index`'s fixed bridge buffer, clamped like the clock
+    /// output's.
+    pub(crate) fn set_extra_output_bridge_buffer_ms(&mut self, index: usize, ms: f32) {
+        let Some(extra_output) = self.extra_outputs.get_mut(index) else {
+            return;
+        };
+        extra_output.bridge_buffer_ms = sanitize_bridge_buffer_ms(ms);
+        self.push_extra_outputs_to_engine();
+        self.touch_session();
     }
 
     /// Adds a hardware extra output by inventory index, or RigWerk Out.
@@ -1096,6 +1143,7 @@ impl RigWerkApp {
         if self.add_output_disabled_reason().is_some() {
             return;
         }
+        self.touch_session();
         if device_id == VIRTUAL_OUTPUT_ID || device_id.starts_with("vbcable:") {
             if self.extra_outputs.iter().any(|extra| extra.virtual_output) {
                 return;

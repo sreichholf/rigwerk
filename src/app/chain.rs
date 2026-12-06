@@ -385,6 +385,7 @@ impl crate::app::RigWerkApp {
             ChainStage::Effect(_) => {}
         }
         self.push_paths_to_engine();
+        self.touch_session();
     }
 }
 

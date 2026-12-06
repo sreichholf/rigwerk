@@ -1125,6 +1125,7 @@ impl RigWerkApp {
                     format!("Plugin added to {target}."),
                     std::time::Instant::now(),
                 ));
+                self.touch_session();
                 Some(index)
             }
             Err(error) => {
@@ -1264,6 +1265,7 @@ impl RigWerkApp {
         if self.plugin_editor.is_none() {
             self.plugin_param_filter.clear();
         }
+        self.touch_session();
         self.push_log("Effect removed.", LogTone::Amber);
     }
 
@@ -1283,14 +1285,17 @@ impl RigWerkApp {
             self.plugin_editor = None;
             self.plugin_param_filter.clear();
         }
+        self.touch_session();
     }
 
     pub(crate) fn set_plugin_bypass(&mut self, path: usize, index: usize, bypass: bool) {
         self.engine.set_plugin_bypass(path, index, bypass);
+        self.touch_session();
     }
 
     pub(crate) fn set_plugin_mix(&mut self, index: usize, mix: f32) {
         self.engine.set_plugin_mix(self.selected_path, index, mix);
+        self.touch_session();
     }
 
     /// Opens the plugin's own editor for one effect of the selected path,
@@ -1326,6 +1331,8 @@ impl RigWerkApp {
             .set_plugin_parameter(key.path, key.effect, id, value)
         {
             self.plugin_browser.notice = Some((error, std::time::Instant::now()));
+        } else {
+            self.touch_session();
         }
     }
 
@@ -1333,6 +1340,7 @@ impl RigWerkApp {
         if let Err(error) = self.engine.reset_plugin_parameters(key.path, key.effect) {
             self.plugin_browser.notice = Some((error, std::time::Instant::now()));
         } else {
+            self.touch_session();
             self.push_log(
                 "Plugin controls reset to the plugin defaults.",
                 LogTone::Teal,
