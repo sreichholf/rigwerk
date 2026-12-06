@@ -241,7 +241,6 @@ impl RigWerkApp {
         let field = TextField::new(&mut draft, "Rename")
             .hint("Path name")
             .width(180.0)
-            .report_value()
             .show(ui);
         // Enter renames and closes; leaving the field renames in place, so
         // clicking a stage or colour does not throw the typed name away.

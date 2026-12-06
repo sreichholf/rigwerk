@@ -94,7 +94,6 @@ impl RigWerkApp {
                     let field = TextField::new(&mut draft, "Name")
                         .hint("Path name")
                         .width(column_w.min(320.0))
-                        .report_value()
                         .show(ui);
                     if (field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)))
                         || changed_and_enter(ui, &field)

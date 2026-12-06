@@ -613,10 +613,7 @@ fn session_filter(ui: &mut egui::Ui) -> String {
         .ctx()
         .data(|data| data.get_temp::<String>(id))
         .unwrap_or_default();
-    TextField::new(&mut text, "Filter")
-        .hint("Filter")
-        .report_value()
-        .show(ui);
+    TextField::new(&mut text, "Filter").hint("Filter").show(ui);
     ui.ctx().data_mut(|data| data.insert_temp(id, text.clone()));
     text
 }
