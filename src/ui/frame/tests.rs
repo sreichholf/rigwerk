@@ -126,3 +126,58 @@ fn escape_closes_the_calibration_panel_before_the_overlay_below() {
     assert!(app.show_about, "About is below the panel and stays");
     assert_eq!(app.chrome.sheet, Some(Sheet::Scope), "the sheet stays");
 }
+
+/// egui closes an open popup on Escape without consuming the key.  One Esc
+/// must not also close the sheet the popup was opened over.
+#[test]
+fn escape_closes_a_popup_before_the_sheet() {
+    let ctx = egui::Context::default();
+    crate::ui::theme::configure_style(&ctx);
+    let mut app = blank_app();
+    app.open_sheet(Sheet::Diagnostics);
+
+    let frame = |app: &mut crate::app::RigWerkApp, escape: bool, open: bool| {
+        let mut input = test_input(escape.then_some(Key::Escape));
+        if escape {
+            // Release it so the next frame's press is a new one.
+            input.events.push(egui::Event::Key {
+                key: Key::Escape,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+        let mut id = None;
+        let _ = run_frame(&ctx, input, |ui| {
+            let button = ui.button("Menu");
+            let popup = egui::Popup::default_response_id(&button);
+            id = Some(popup);
+            if open {
+                egui::Popup::open_id(ui.ctx(), popup);
+            }
+            let _ = egui::Popup::menu(&button).show(|ui| {
+                ui.label("Item");
+            });
+            app.handle_shell_keys(ui.ctx());
+        });
+        id.expect("popup id")
+    };
+
+    let id = frame(&mut app, false, true);
+    assert!(egui::Popup::is_id_open(&ctx, id), "the popup opened");
+
+    frame(&mut app, true, false);
+    assert!(
+        !egui::Popup::is_id_open(&ctx, id),
+        "Escape closed the popup"
+    );
+    assert_eq!(
+        app.chrome.sheet,
+        Some(Sheet::Diagnostics),
+        "the popup took the first Escape; the sheet stays"
+    );
+
+    frame(&mut app, true, false);
+    assert_eq!(app.chrome.sheet, None, "a second Escape closes the sheet");
+}

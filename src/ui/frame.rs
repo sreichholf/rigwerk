@@ -354,7 +354,9 @@ impl RigWerkApp {
         if setup {
             self.open_setup(crate::app::screen::SetupSection::Devices);
         }
-        if escape && !self.cancel_confirm() {
+        // A popup closes on the same Escape without consuming it, so the key
+        // must not also close the overlay below.
+        if escape && !ctx.any_popup_open() && !self.cancel_confirm() {
             self.close_innermost();
         }
     }
