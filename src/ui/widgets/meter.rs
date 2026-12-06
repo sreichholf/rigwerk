@@ -6,7 +6,7 @@ use egui::{CornerRadius, Rect, Sense, Stroke, Vec2};
 
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
-use crate::ui::widgets::row_info;
+use crate::ui::widgets::{palette_focus, row_info};
 
 const FLOOR_DB: f32 = -48.0;
 const PEAK_HOLD_S: f64 = 1.5;
@@ -100,14 +100,34 @@ pub(crate) fn vertical_meter(
     }
 
     let width = meter_width(count, show_scale);
-    let (rect, mut response) =
-        ui.allocate_exact_size(Vec2::new(width, height.max(48.0)), Sense::click());
+    // Only a latched clip makes the meter a control; otherwise it stays out
+    // of the tab order and shows no hand.
+    let clickable = state.iter().any(|channel| channel.clipped);
+    let sense = if clickable {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width, height.max(48.0)), sense);
     let bars = bar_rects(rect, count, show_scale);
     if response.clicked() {
-        if let Some(pos) = response.interact_pointer_pos() {
-            if let Some(index) = bars.iter().position(|bar| bar.contains(pos)) {
-                if state.get(index).is_some_and(|channel| channel.clipped) {
-                    state[index].clipped = false;
+        match response.interact_pointer_pos() {
+            Some(pos) => {
+                if let Some(index) = bars.iter().position(|bar| bar.contains(pos)) {
+                    if state.get(index).is_some_and(|channel| channel.clipped) {
+                        state[index].clipped = false;
+                        response.mark_changed();
+                    }
+                }
+            }
+            // Space, Enter and an AccessKit click carry no pointer, so they
+            // clear every latch.
+            None => {
+                let clipped = state.iter().any(|channel| channel.clipped);
+                for channel in &mut *state {
+                    channel.clipped = false;
+                }
+                if clipped {
                     response.mark_changed();
                 }
             }
@@ -120,8 +140,16 @@ pub(crate) fn vertical_meter(
         .map(linear_to_db)
         .collect();
     paint_vertical(ui, rect, &bars, &live, state, show_scale);
+    if clickable {
+        palette_focus(ui, &response, rect);
+    }
     let value = super::format_db(loudest, 1);
-    row_info(&response, egui::Role::Meter, true, label, None, Some(value));
+    let name = if clickable {
+        format!("{label}, clipped")
+    } else {
+        label.to_owned()
+    };
+    row_info(&response, egui::Role::Meter, true, name, None, Some(value));
     response
 }
 
