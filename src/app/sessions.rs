@@ -71,23 +71,29 @@ impl RigWerkApp {
         self.push_log("Started a new session.", LogTone::Muted);
     }
 
-    pub(crate) fn rename_session(&mut self, name: &str) {
+    /// Renames the saved entry and the current name.  `false` refuses a
+    /// name another saved session already has, saved or not.
+    pub(crate) fn rename_session(&mut self, name: &str) -> bool {
         let name = name.trim();
         if name.is_empty() {
             self.push_log("Give the session a name before renaming.", LogTone::Amber);
-            return;
+            return false;
         }
-        if let Some(index) = self.session_named(&self.session_name) {
-            if self.session_named(name).is_some_and(|other| other != index) {
+        let current = self.session_named(&self.session_name);
+        if let Some(other) = self.session_named(name) {
+            if current != Some(other) {
                 self.push_log(
-                    format!("A session named “{name}” is already saved."),
+                    format!("A session named “{name}” is already saved. Pick another name."),
                     LogTone::Amber,
                 );
-                return;
+                return false;
             }
+        }
+        if let Some(index) = current {
             self.sessions[index].name = name.to_owned();
         }
         self.session_name = name.to_owned();
+        true
     }
 
     pub(crate) fn save_session(&mut self) {
@@ -110,11 +116,73 @@ impl RigWerkApp {
         self.push_log(format!("Saved session “{name}”."), LogTone::Teal);
     }
 
+    /// Adds the setup under `name`.  `false` leaves the inline field open:
+    /// a saved session of that name is never replaced here.
+    pub(crate) fn save_session_as(&mut self, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() {
+            self.push_log("Give the session a name before saving.", LogTone::Amber);
+            return false;
+        }
+        if self.session_named(name).is_some() {
+            self.push_log(
+                format!("A session named “{name}” is already saved. Pick another name."),
+                LogTone::Amber,
+            );
+            return false;
+        }
+        let mut session = self.capture_session();
+        session.name = name.to_owned();
+        self.cancel_confirm();
+        self.sessions.insert(0, session);
+        self.selected_session = Some(0);
+        self.session_name = name.to_owned();
+        self.push_log(format!("Saved session “{name}”."), LogTone::Teal);
+        true
+    }
+
     pub(crate) fn session_named(&self, name: &str) -> Option<usize> {
         let name = name.trim();
         self.sessions
             .iter()
             .position(|session| session.name.trim().eq_ignore_ascii_case(name))
+    }
+
+    /// The first free name: `base` itself, then `"<base> N"`.  A base that
+    /// already ends in `" N"` continues from `N + 1`, so repeated Save as
+    /// does not stack suffixes.
+    pub(crate) fn unused_session_name(&self, base: &str) -> String {
+        let base = base.trim();
+        let base = if base.is_empty() {
+            "Untitled session"
+        } else {
+            base
+        };
+        let (root, mut number, continue_suffix) = match base.rsplit_once(' ') {
+            Some((root, digits))
+                if !root.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) =>
+            {
+                match digits
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|number| number.checked_add(1))
+                {
+                    Some(next) => (root, next, true),
+                    None => (base, 2, false),
+                }
+            }
+            _ => (base, 2, false),
+        };
+        if !continue_suffix && self.session_named(base).is_none() {
+            return base.to_owned();
+        }
+        loop {
+            let name = format!("{root} {number}");
+            if self.session_named(&name).is_none() {
+                return name;
+            }
+            number = number.saturating_add(1);
+        }
     }
 
     pub(crate) fn delete_session(&mut self, index: usize) {

@@ -411,7 +411,7 @@ impl RigWerkApp {
                 .clicked()
             {
                 self.chrome.session_draft = Some(crate::app::screen::SessionDraft::SaveAs(
-                    self.session_name.clone(),
+                    self.unused_session_name(&self.session_name),
                 ));
             }
             if OutlineButton::new("Rename")
@@ -436,6 +436,14 @@ impl RigWerkApp {
                 crate::app::screen::SessionDraft::SaveAs(text)
                 | crate::app::screen::SessionDraft::Rename(text) => text.clone(),
             };
+            if matches!(&draft, crate::app::screen::SessionDraft::SaveAs(_)) {
+                let current = self.session_name.trim();
+                if text.trim().eq_ignore_ascii_case(current)
+                    && self.session_named(current).is_some()
+                {
+                    text = self.unused_session_name(current);
+                }
+            }
             let response = TextField::new(&mut text, "Session name")
                 .hint("Session name")
                 .width(280.0)
@@ -455,17 +463,21 @@ impl RigWerkApp {
                 }
             });
             if enter {
-                match self.chrome.session_draft.clone() {
+                let saved = match self.chrome.session_draft.clone() {
                     Some(crate::app::screen::SessionDraft::SaveAs(name)) => {
-                        self.session_name = name;
-                        self.save_session();
+                        self.save_session_as(&name)
                     }
                     Some(crate::app::screen::SessionDraft::Rename(name)) => {
                         self.rename_session(&name)
                     }
-                    None => {}
+                    None => true,
+                };
+                if saved {
+                    self.chrome.session_draft = None;
+                } else {
+                    // A refused name stays in the field for another try.
+                    response.request_focus();
                 }
-                self.chrome.session_draft = None;
             }
         }
         if self.sessions.is_empty() {

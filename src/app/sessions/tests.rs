@@ -572,3 +572,79 @@ fn an_old_session_on_an_all_shown_path_is_not_edited() {
     let stored = &app.sessions[0].paths[0];
     assert!(stored.shown.all_shown() && stored.eq.enabled && stored.gate.enabled);
 }
+
+#[test]
+fn saving_as_an_existing_name_does_not_replace_that_session() {
+    let mut app = test_app();
+    app.session_name = "Clean".to_owned();
+    app.input_gain = 3.0;
+    app.save_session();
+    app.input_gain = 9.0;
+
+    assert!(!app.save_session_as("Clean"));
+
+    assert_eq!(app.sessions.len(), 1);
+    assert_eq!(app.sessions[0].input_gain, 3.0);
+    assert_eq!(app.session_name, "Clean");
+    assert!(log_lines(&app)
+        .iter()
+        .any(|line| line.contains("already saved")));
+}
+
+#[test]
+fn saving_as_a_new_name_adds_a_session() {
+    let mut app = test_app();
+    app.session_name = "Clean".to_owned();
+    app.input_gain = 3.0;
+    app.save_session();
+    app.input_gain = 9.0;
+
+    assert!(app.save_session_as("Lead"));
+
+    assert_eq!(app.sessions.len(), 2);
+    assert_eq!(app.sessions[0].name, "Lead");
+    assert_eq!(app.sessions[0].input_gain, 9.0);
+    assert_eq!(app.sessions[1].name, "Clean");
+    assert_eq!(app.sessions[1].input_gain, 3.0);
+    assert_eq!(app.session_name, "Lead");
+    assert_eq!(app.selected_session, Some(0));
+}
+
+#[test]
+fn save_as_skips_names_that_are_already_saved() {
+    let mut app = test_app();
+    for name in ["Clean", "Clean 2"] {
+        app.sessions.push(crate::app::settings::Session {
+            name: name.to_owned(),
+            ..crate::app::settings::Session::default()
+        });
+    }
+    assert_eq!(app.unused_session_name("Clean"), "Clean 3");
+    assert_eq!(app.unused_session_name("Clean 2"), "Clean 3");
+    app.sessions.push(crate::app::settings::Session {
+        name: "Clean 3".to_owned(),
+        ..crate::app::settings::Session::default()
+    });
+    assert_eq!(app.unused_session_name("Clean"), "Clean 4");
+    assert_eq!(app.unused_session_name("Clean 2"), "Clean 4");
+    assert_eq!(app.unused_session_name("Lead"), "Lead");
+    assert_eq!(app.unused_session_name(""), "Untitled session");
+}
+
+#[test]
+fn renaming_an_unsaved_name_refuses_one_that_is_saved() {
+    let mut app = test_app();
+    app.sessions.push(crate::app::settings::Session {
+        name: "Clean".to_owned(),
+        ..crate::app::settings::Session::default()
+    });
+    app.session_name = "Draft".to_owned();
+
+    assert!(!app.rename_session("Clean"));
+
+    assert_eq!(app.session_name, "Draft");
+    assert_eq!(app.sessions[0].name, "Clean");
+    assert!(log_lines(&app)
+        .iter()
+        .any(|line| line.contains("already saved")));
+}

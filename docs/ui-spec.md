@@ -150,7 +150,9 @@ Left to right:
     (*Load and lose changes*);
   - *Save* (Ctrl+S): update the saved session with the current name, or add
     it if there is none;
-  - *Save as new session* (Ctrl+Shift+S): an inline name field, then add;
+  - *Save as new session* (Ctrl+Shift+S): an inline name field prefilled
+    with the first unused name; an existing name is refused and the field
+    stays open;
   - *Rename*: an inline field; renames the saved entry and the
     current name;
   - *Start new session*: it names the current
