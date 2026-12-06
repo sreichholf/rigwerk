@@ -1,7 +1,10 @@
 use eframe::egui;
 use egui::{pos2, Event, Modifiers, Pos2};
 
-use crate::app::nam::set_ctrl_v_for_test;
+use crate::app::nam::{
+    nam_scan_count_for_test, reset_nam_scan_count_for_test, set_ctrl_v_for_test,
+};
+use crate::app::screen::Sheet;
 use crate::app::{blank_app, RigWerkApp};
 use crate::ui::theme;
 use crate::ui::widgets::{node_named, run_frame, test_input};
@@ -109,9 +112,7 @@ fn folder_row_lines_up() {
 
 #[test]
 fn pasting_a_quoted_path_uses_the_folder() {
-    let dir = std::env::temp_dir().join(format!("rigwerk-paste-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp folder");
-    let path = dir.to_string_lossy().into_owned();
+    let (dir, path) = models_folder_with_space("paste");
     let ctx = styled();
     let mut app = blank_app();
     let tree = frame(&ctx, &mut app, vec![]);
@@ -120,6 +121,144 @@ fn pasting_a_quoted_path_uses_the_folder() {
     frame(&ctx, &mut app, vec![Event::Paste(format!("\"{path}\""))]);
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(app.nam_folder, path);
+}
+
+fn type_chars(ctx: &egui::Context, app: &mut RigWerkApp, text: &str) {
+    for ch in text.chars() {
+        frame(ctx, app, vec![Event::Text(ch.to_string())]);
+    }
+}
+
+fn enter() -> Event {
+    Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::default(),
+    }
+}
+
+fn models_folder_with_space(tag: &str) -> (std::path::PathBuf, String) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir =
+        std::env::temp_dir().join(format!("rigwerk nam {tag} {}-{serial}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp folder");
+    let path = dir.to_string_lossy().into_owned();
+    (dir, path)
+}
+
+fn escape() -> Event {
+    Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::default(),
+    }
+}
+
+#[test]
+fn typing_a_models_path_keeps_its_space_and_scans_once_on_enter() {
+    let (dir, path) = models_folder_with_space("enter");
+    let ctx = styled();
+    let mut app = blank_app();
+    let tree = frame(&ctx, &mut app, Vec::new());
+    click(
+        &ctx,
+        &mut app,
+        centre(text_field(&tree).bounds().expect("field bounds")),
+    );
+    type_chars(&ctx, &mut app, &path);
+    assert!(app.nam_folder.is_empty(), "typed characters are a draft");
+    assert!(
+        app.nam_catalog.folder.is_empty(),
+        "a keystroke scanned the folder"
+    );
+    reset_nam_scan_count_for_test();
+    frame(&ctx, &mut app, vec![enter()]);
+    let scans = nam_scan_count_for_test();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(app.nam_folder, path);
+    assert!(app.nam_folder.contains(' '));
+    assert_eq!(app.nam_catalog.folder, path);
+    assert_eq!(scans, 1, "the commit scanned once");
+}
+
+#[test]
+fn leaving_the_models_folder_commits_the_draft() {
+    let (dir, path) = models_folder_with_space("focus");
+    let ctx = styled();
+    let mut app = blank_app();
+    let tree = frame(&ctx, &mut app, Vec::new());
+    click(
+        &ctx,
+        &mut app,
+        centre(text_field(&tree).bounds().expect("field bounds")),
+    );
+    type_chars(&ctx, &mut app, &path);
+    ctx.memory_mut(|memory| memory.request_focus(egui::Id::unique("elsewhere")));
+    frame(&ctx, &mut app, Vec::new());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(app.nam_folder, path);
+}
+
+#[test]
+fn escape_drops_the_models_draft() {
+    let (dir, path) = models_folder_with_space("escape");
+    let ctx = styled();
+    let mut app = blank_app();
+    app.open_sheet(Sheet::Nam { path: 0, index: 0 });
+    let tree = frame(&ctx, &mut app, Vec::new());
+    click(
+        &ctx,
+        &mut app,
+        centre(text_field(&tree).bounds().expect("field bounds")),
+    );
+    type_chars(&ctx, &mut app, &path);
+    frame(&ctx, &mut app, vec![escape()]);
+    let tree = frame(&ctx, &mut app, Vec::new());
+    let shown = text_field(&tree).value().map(str::to_owned);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(app.nam_folder.is_empty(), "Escape committed the draft");
+    assert_eq!(
+        shown.as_deref(),
+        Some(""),
+        "Escape kept the draft on screen"
+    );
+}
+
+#[test]
+fn a_new_models_folder_drops_the_draft_and_scans_once() {
+    let (draft_dir, draft) = models_folder_with_space("draft");
+    let (target_dir, target) = models_folder_with_space("target");
+    let ctx = styled();
+    let mut app = blank_app();
+    app.open_sheet(Sheet::Nam { path: 0, index: 0 });
+    let tree = frame(&ctx, &mut app, Vec::new());
+    click(
+        &ctx,
+        &mut app,
+        centre(text_field(&tree).bounds().expect("field bounds")),
+    );
+    type_chars(&ctx, &mut app, &draft);
+    assert!(app.nam_folder.is_empty(), "the draft is uncommitted");
+
+    app.set_models_folder(target.clone());
+    reset_nam_scan_count_for_test();
+    let tree = frame(&ctx, &mut app, Vec::new());
+    let scans = nam_scan_count_for_test();
+    let shown = text_field(&tree).value().map(str::to_owned);
+    let _ = std::fs::remove_dir_all(&draft_dir);
+    let _ = std::fs::remove_dir_all(&target_dir);
+    assert_eq!(scans, 1, "the new folder scanned once");
+    assert_eq!(
+        shown.as_deref(),
+        Some(target.as_str()),
+        "the sheet still showed the old draft"
+    );
 }
 
 #[test]

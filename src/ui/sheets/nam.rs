@@ -28,8 +28,12 @@ fn percent(share: f32) -> String {
 impl RigWerkApp {
     /// The add view when the stack has no block at `index`.
     pub(crate) fn nam_sheet(&mut self, ui: &mut egui::Ui, path: usize, index: usize) {
+        let draft_id = ui.make_persistent_id("nam-models-folder-draft");
         if self.nam_rescan || self.nam_catalog.folder != self.nam_folder {
             self.rescan_models_folder();
+            // A newly opened sheet starts at the stored folder, not at an
+            // uncommitted draft from last time.
+            ui.data_mut(|data| data.remove::<String>(draft_id));
         }
         let Some(signal) = self.paths.get(path).and_then(Option::as_ref) else {
             return;
@@ -72,15 +76,18 @@ impl RigWerkApp {
         );
         ui.add_space(8.0);
 
+        let mut external_change = false;
         if let Some(path) = dropped_folder(ui) {
             self.set_models_folder(path);
             self.rescan_models_folder();
+            external_change = true;
         }
         // egui drops Ctrl+V when the clipboard has no text.  A folder
         // copied in Explorer is only a file list, so the key never arrives
         // and the field would stay unchanged.  Read that chord here.
         let edit_id = ui.make_persistent_id("nam-models-folder");
         let was_focused = ui.memory(|memory| memory.has_focus(edit_id));
+        let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
         let nothing_focused = ui.memory(|memory| memory.focused().is_none());
         let window_focused = ui.input(|input| input.focused);
         let chord_down = folder_paste_down(ui);
@@ -92,13 +99,21 @@ impl RigWerkApp {
         self.nam_paste_down = paste_held;
         let text_inserts = was_focused && paste_text_queued(ui);
         if paste_now && !text_inserts {
-            self.paste_models_folder();
+            external_change |= self.paste_models_folder();
         }
-        let mut folder = self.nam_folder.clone();
-        let previous = folder.clone();
+        // A typed path is kept raw until focus leaves the field: trimming
+        // each keystroke deletes the space just typed, and scanning each
+        // one blocks the UI thread.
+        let mut folder = if external_change {
+            self.nam_folder.clone()
+        } else {
+            ui.data(|data| data.get_temp::<String>(draft_id))
+                .unwrap_or_else(|| self.nam_folder.clone())
+        };
         let mut paste_clicked = false;
         let mut browse_clicked = false;
         let mut changed = false;
+        let mut commit = false;
         // The buttons on the right, the field fills the rest of the row.
         ui.horizontal(|ui| {
             ui.set_min_height(CONTROL_H);
@@ -130,17 +145,29 @@ impl RigWerkApp {
                     }
                 });
                 changed = response.changed();
+                // A paste is a whole path, so it lands at once.  Typing
+                // waits for Enter or for focus to leave.
+                commit = response.lost_focus() || (text_inserts && changed);
             });
         });
-        if changed {
-            self.apply_typed_models_folder(&previous, folder);
+        if commit {
+            if escape {
+                // Escape leaves the stored folder alone; the next frame
+                // draws it in place of the dropped draft.
+                folder = self.nam_folder.clone();
+            } else {
+                self.apply_typed_models_folder(folder, text_inserts);
+                folder = self.nam_folder.clone();
+            }
         }
-        if paste_clicked {
-            self.paste_models_folder();
+        if paste_clicked && self.paste_models_folder() {
+            folder = self.nam_folder.clone();
         }
         if browse_clicked {
             self.browse_models_folder();
+            folder = self.nam_folder.clone();
         }
+        ui.data_mut(|data| data.insert_temp(draft_id, folder));
 
         let entries = self.nam_catalog.entries.clone();
         ui.add_space(8.0);
