@@ -88,6 +88,44 @@ fn the_button_opens_the_options_and_marks_the_current_one() {
 }
 
 #[test]
+fn hovering_lights_the_picker_border() {
+    let ctx = egui::Context::default();
+    let mut current = StagePlacement::Input;
+    let rest = run_frame(&ctx, test_input(None), |ui| {
+        position_picker(ui, &mut current, &positions());
+    });
+    let accent = crate::ui::theme::palette(&ctx).accent;
+    assert!(!rest
+        .shapes
+        .iter()
+        .any(|s| shape_has_stroke(&s.shape, accent)));
+
+    ctx.enable_accesskit();
+    let tree = frame(&ctx, test_input(None), &mut current);
+    let at = centre(&tree, "Stage position");
+    let mut input = test_input(None);
+    input.events.push(egui::Event::PointerMoved(at));
+    let hovered = run_frame(&ctx, input, |ui| {
+        position_picker(ui, &mut current, &positions());
+    });
+    assert!(
+        hovered
+            .shapes
+            .iter()
+            .any(|s| shape_has_stroke(&s.shape, accent)),
+        "the enabled picker kept its rest border on hover"
+    );
+}
+
+fn shape_has_stroke(shape: &egui::Shape, colour: egui::Color32) -> bool {
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter().any(|shape| shape_has_stroke(shape, colour)),
+        egui::Shape::Rect(rect) => rect.stroke.color == colour && rect.stroke.width > 0.0,
+        _ => false,
+    }
+}
+
+#[test]
 fn choosing_an_option_changes_the_placement() {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
