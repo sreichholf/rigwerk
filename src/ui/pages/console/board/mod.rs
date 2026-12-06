@@ -516,19 +516,6 @@ impl RigWerkApp {
         let selected = self.chrome.sheet.and_then(Sheet::path) == Some(snap.slot);
         let hovered = ui.rect_contains_pointer(row.rect);
         paint::card(ui, row.rect, fill, colours.line, 4);
-        if selected {
-            ui.painter()
-                .rect_filled(row.rect, CornerRadius::same(4), with_alpha(path_colour, 26));
-        }
-        if selected || hovered {
-            ui.painter().rect_stroke(
-                row.rect,
-                CornerRadius::same(4),
-                Stroke::new(if selected { 1.5 } else { 1.0 }, path_colour),
-                egui::StrokeKind::Inside,
-            );
-        }
-        paint_cap(ui, row, path_colour);
 
         if row.tier != Tier::Collapsed {
             let well = row.middle_well();
@@ -571,6 +558,21 @@ impl RigWerkApp {
                 self.middle_scroll(ui, well, row, snap);
             }
         }
+
+        // The floor covers the card, so the path mark goes on last.
+        if selected {
+            ui.painter()
+                .rect_filled(row.rect, CornerRadius::same(4), with_alpha(path_colour, 26));
+        }
+        if selected || hovered {
+            ui.painter().rect_stroke(
+                row.rect,
+                CornerRadius::same(4),
+                Stroke::new(if selected { 1.5 } else { 1.0 }, path_colour),
+                egui::StrokeKind::Inside,
+            );
+        }
+        paint_cap(ui, row, path_colour);
 
         self.path_header(ui, colours, row, snap);
 

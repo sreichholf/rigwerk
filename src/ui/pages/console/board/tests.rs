@@ -8,7 +8,7 @@ use crate::app::blank_app;
 use crate::app::chain::ChainStage;
 use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
-use crate::ui::theme::{configure_style, palette};
+use crate::ui::theme::{configure_style, palette, with_alpha};
 use crate::ui::widgets::{node_named, run_frame, RowMenu};
 use rigwerk_audio::{PluginPref, StagePlacement};
 
@@ -178,6 +178,69 @@ fn the_wide_board_keeps_the_header_items() {
     for name in ["Main", "Path 2", "Source", "Main meter", "Main level"] {
         let _ = node_named(&tree, name);
     }
+}
+
+#[test]
+fn the_path_edge_and_tint_paint_over_the_floor() {
+    let mut app = blank_app();
+    app.chrome.board = true;
+    app.chrome.sheet = Some(Sheet::Path { path: 0 });
+    let ctx = board_ctx();
+    let mut frame = eframe::Frame::_new_kittest();
+    let output = run_frame(&ctx, board_input(), |ui| app.ui(ui, &mut frame));
+    let colours = palette(&ctx);
+    let path = colours.path[0];
+    let tint = with_alpha(path, 26);
+    let shapes: Vec<&eframe::egui::Shape> =
+        output.shapes.iter().map(|shape| &shape.shape).collect();
+    let floor = shapes
+        .iter()
+        .position(|shape| {
+            matches!(
+                shape,
+                eframe::egui::Shape::Rect(rect)
+                    if rect.fill == colours.well && rect.rect.width() > 300.0
+            )
+        })
+        .expect("the row floor");
+    let tint = shapes
+        .iter()
+        .position(|shape| {
+            matches!(
+                shape,
+                eframe::egui::Shape::Rect(rect)
+                    if rect.fill == tint && rect.rect.width() > 300.0
+            )
+        })
+        .expect("the selected tint");
+    let edge = shapes
+        .iter()
+        .position(|shape| {
+            matches!(
+                shape,
+                eframe::egui::Shape::Rect(rect)
+                    if rect.stroke.color == path
+                        && rect.stroke.width > 0.5
+                        && rect.rect.width() > 300.0
+            )
+        })
+        .expect("the path-coloured edge");
+    assert!(
+        floor < tint,
+        "the tint is under the floor: {floor} / {tint}"
+    );
+    assert!(
+        floor < edge,
+        "the edge is under the floor: {floor} / {edge}"
+    );
+    let eframe::egui::Shape::Rect(edge_rect) = shapes[edge] else {
+        unreachable!()
+    };
+    assert!(
+        edge_rect.rect.height() > 40.0,
+        "the path stroke must reach below the header: {:?}",
+        edge_rect.rect
+    );
 }
 
 #[test]
