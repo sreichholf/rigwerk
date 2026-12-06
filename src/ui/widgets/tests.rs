@@ -200,6 +200,27 @@ fn pointer_click_still_sets_the_slider() {
 }
 
 #[test]
+fn a_disabled_slider_offers_no_change_actions() {
+    use egui::accesskit::Action;
+    let tree = super::accesskit_frame(|ui| {
+        let mut off = 0.5;
+        ui.add_enabled_ui(false, |ui| {
+            styled_slider(ui, &mut off, 0.0, 1.0, 0.1, (DARK.accent, "Off"));
+        });
+        let mut on = 0.5;
+        styled_slider(ui, &mut on, 0.0, 1.0, 0.1, (DARK.accent, "On"));
+    });
+    let off = node_named(&tree, "Off");
+    assert!(!off.supports_action(Action::SetValue));
+    assert!(!off.supports_action(Action::Increment));
+    assert!(!off.supports_action(Action::Decrement));
+    let on = node_named(&tree, "On");
+    assert!(on.supports_action(Action::SetValue));
+    assert!(on.supports_action(Action::Increment));
+    assert!(on.supports_action(Action::Decrement));
+}
+
+#[test]
 fn a_custom_readout_is_what_the_screen_reader_reads() {
     let mut value = 3.0f32;
     let tree = super::accesskit_frame(|ui| {
