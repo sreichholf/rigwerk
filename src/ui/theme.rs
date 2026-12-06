@@ -303,10 +303,12 @@ pub(crate) fn configure_style(ctx: &egui::Context) {
     install_hover_cursor(ctx);
 }
 
-/// Anything that can be clicked is a hand.  A fader, a slider, a curve
-/// handle and the sheet edge set their own cursor, and that choice wins.
+/// A control that can be clicked is a hand.  A click target that cannot take
+/// focus is not a control: the sheet blocker and the drawer scrim keep the
+/// default cursor.  A fader, a slider, a curve handle and the sheet edge set
+/// their own cursor, and that choice wins.
 pub(crate) fn hover_cursor(sense: egui::Sense, enabled: bool) -> Option<egui::CursorIcon> {
-    if enabled && sense.senses_click() {
+    if enabled && sense.senses_click() && sense.is_focusable() {
         Some(egui::CursorIcon::PointingHand)
     } else {
         None

@@ -372,6 +372,9 @@ fn a_click_is_a_hand_and_a_plain_drag_is_not() {
     assert_eq!(hover_cursor(egui::Sense::drag(), true), None);
     assert_eq!(hover_cursor(egui::Sense::hover(), true), None);
     assert_eq!(hover_cursor(egui::Sense::click(), false), None);
+    // A click target that takes no focus (the sheet blocker, the scrim) is
+    // not a control.
+    assert_eq!(hover_cursor(egui::Sense::CLICK, true), None);
 }
 
 #[test]

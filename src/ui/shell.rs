@@ -19,6 +19,9 @@ use rigwerk_audio::EngineState;
 const DRAWER_W: f32 = 460.0;
 /// How far the sheet's resize handle reaches, above the edge and inside.
 const GRAB: f32 = 10.0;
+/// The sheet's click blocker and the drawer's scrim take a click so the page
+/// below does not, but they are not controls: no Tab stop and no hand.
+const OVERLAY_BLOCKER: egui::Sense = egui::Sense::CLICK;
 
 /// The gap the title bar puts between its items.
 const BAR_GAP: f32 = 6.0;
@@ -579,7 +582,7 @@ impl RigWerkApp {
                     egui::Rect::from_min_max(egui::pos2(screen.left(), top), screen.right_bottom());
                 // A click on the empty part of the sheet must not land on a
                 // strip behind it.
-                let _ = ui.interact(fill, ui.scope_id().with("sheet_fill"), egui::Sense::click());
+                let _ = ui.interact(fill, ui.scope_id().with("sheet_fill"), OVERLAY_BLOCKER);
                 let (_grab_rect, grab) = ui.allocate_exact_size(
                     Vec2::new(screen.width(), overhang + GRAB),
                     egui::Sense::drag(),
@@ -650,7 +653,7 @@ impl RigWerkApp {
                     egui::Color32::BLACK.gamma_multiply(0.38),
                 );
                 if ui
-                    .interact(scrim, ui.scope_id().with("scrim"), egui::Sense::click())
+                    .interact(scrim, ui.scope_id().with("scrim"), OVERLAY_BLOCKER)
                     .clicked()
                 {
                     self.close_drawer();

@@ -529,6 +529,36 @@ fn a_painted_click_target_uses_the_same_hand() {
 }
 
 #[test]
+fn the_overlay_blocker_takes_a_click_but_is_not_a_control() {
+    assert!(!super::OVERLAY_BLOCKER.is_focusable());
+    assert_eq!(
+        crate::ui::theme::hover_cursor(super::OVERLAY_BLOCKER, true),
+        None
+    );
+}
+
+#[test]
+fn the_drawer_scrim_keeps_the_default_cursor() {
+    let mut app = blank_app();
+    app.open_issues();
+    let ctx = egui::Context::default();
+    crate::ui::theme::configure_style(&ctx);
+    let _ = run_frame(&ctx, test_input(None), |ui| {
+        app.drawer_host(ui.ctx(), ui.max_rect());
+    });
+    let mut input = test_input(None);
+    input.events.push(Event::PointerMoved(pos2(100.0, 300.0)));
+    let output = run_frame(&ctx, input, |ui| {
+        app.drawer_host(ui.ctx(), ui.max_rect());
+    });
+    assert_eq!(
+        output.platform_output.cursor_icon,
+        egui::CursorIcon::Default,
+        "the scrim is not a control"
+    );
+}
+
+#[test]
 fn the_sheet_edge_uses_a_resize_cursor_and_a_drag_grows_it() {
     let mut app = blank_app();
     app.open_sheet(Sheet::Diagnostics);
