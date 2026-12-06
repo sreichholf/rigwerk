@@ -1340,7 +1340,7 @@ fn the_last_pedals_lead_is_clipped_to_the_well() {
 }
 
 #[test]
-fn a_wells_inlet_lead_is_clipped_to_the_well() {
+fn an_empty_front_lead_crosses_out_of_the_well() {
     use crate::app::chain::ChainStage;
     let mut row = path(
         vec![
@@ -1367,9 +1367,119 @@ fn a_wells_inlet_lead_is_clipped_to_the_well() {
     let inlet = board
         .strokes
         .iter()
-        .find(|stroke| stroke.start == Port::Inlet(0))
-        .expect("the row inlet lead");
-    assert_eq!(super::super::middle_stroke_clip(&board, inlet, whole), well);
+        .find(|stroke| stroke.start == Port::Inlet(0) && stroke.end == Port::MiddleIn(0))
+        .expect("the inlet reaches the well socket");
+    assert_eq!(
+        super::super::middle_stroke_clip(&board, inlet, whole),
+        whole
+    );
+    let inside = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.start == Port::MiddleIn(0))
+        .expect("the well's own inlet lead");
+    assert_eq!(
+        super::super::middle_stroke_clip(&board, inside, whole),
+        well
+    );
+}
+
+#[test]
+fn an_empty_front_and_back_reach_the_well_sockets() {
+    use crate::app::chain::ChainStage;
+    let (_, board) = fixture(vec![path(
+        vec![ChainStage::Nam(0), ChainStage::Effect(0)],
+        320.0,
+        false,
+        [true, false],
+        vec![],
+        false,
+    )]);
+    let row = &board.rows[0];
+    assert_eq!(row.tier, Tier::Two);
+    assert!(sorted_band(row, Band::Front).is_empty());
+    assert!(sorted_band(row, Band::Back).is_empty());
+    let middle_in = board.ports.middle_in[0].expect("the well's inlet socket");
+    let middle_out = board.ports.middle_out[0].expect("the well's outlet socket");
+    let inlet = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.start == Port::Inlet(0) && stroke.end == Port::MiddleIn(0))
+        .expect("the inlet ends on the well socket");
+    assert!((board.points(inlet).last().copied().unwrap() - middle_in).length() < 0.5);
+    let outlet = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.start == Port::MiddleOut(0) && stroke.end == Port::Outlet(0))
+        .expect("the well socket reaches the outlet");
+    assert!((board.ports.resolve(outlet.start) - middle_out).length() < 0.5);
+    assert!(
+        (board.points(outlet).last().copied().unwrap() - board.ports.outlets[0]).length() < 0.5
+    );
+    let whole = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(2000.0, 2000.0));
+    assert_eq!(
+        super::super::middle_stroke_clip(&board, inlet, whole),
+        whole
+    );
+    assert_eq!(
+        super::super::middle_stroke_clip(&board, outlet, whole),
+        whole
+    );
+}
+
+#[test]
+fn a_front_only_row_stays_connected_to_its_outlet() {
+    use crate::app::chain::ChainStage;
+    fn assert_clear(board: &Board, row: &super::PathRow, stroke: &super::Stroke) {
+        for pair in board.points(stroke).windows(2) {
+            for step in 0..=32 {
+                let t = step as f32 / 32.0;
+                let point = pair[0] + (pair[1] - pair[0]) * t;
+                for pedal in &row.pedals {
+                    assert!(
+                        !pedal.rect.shrink(0.5).contains(point),
+                        "the outlet crosses {:?} at {point:?}",
+                        pedal.kind
+                    );
+                }
+            }
+        }
+    }
+    let (_, board) = fixture(vec![path(
+        vec![
+            ChainStage::Double,
+            ChainStage::Pitch,
+            ChainStage::PreEq,
+            ChainStage::Gate,
+        ],
+        424.0,
+        false,
+        [true, false],
+        vec![],
+        false,
+    )]);
+    let row = &board.rows[0];
+    assert_eq!(row.tier, Tier::Two);
+    assert!(sorted_band(row, Band::Back).is_empty());
+    assert!(
+        row.back_in_well(),
+        "the front alone does not fit, so it folds the middle into the well"
+    );
+    let middle = sorted_band(row, Band::Middle);
+    let last = *middle.last().expect("the well's last pedal");
+    let jack = Port::Jack(0, last, Side::Right);
+    let to_socket = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.start == jack && stroke.end == Port::MiddleOut(0))
+        .expect("the last well pedal reaches the out socket");
+    assert_clear(&board, row, to_socket);
+    let outlet = board
+        .strokes
+        .iter()
+        .find(|stroke| stroke.start == Port::MiddleOut(0) && stroke.end == Port::Outlet(0))
+        .expect("the out socket reaches the folded outlet");
+    assert_clear(&board, row, outlet);
 }
 
 #[test]
