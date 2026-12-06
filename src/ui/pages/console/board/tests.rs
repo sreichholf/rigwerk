@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use eframe::App as _;
 use egui::{pos2, Rect, Vec2};
 
@@ -10,7 +12,7 @@ use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
 use crate::ui::theme::{configure_style, palette, with_alpha};
 use crate::ui::widgets::{node_named, run_frame, RowMenu};
-use rigwerk_audio::{PluginPref, StagePlacement};
+use rigwerk_audio::{DspTime, PluginPref, StagePlacement};
 
 fn board_frame(app: &mut RigWerkApp) -> eframe::egui::accesskit::TreeUpdate {
     board_frame_at(app, 1500.0, 900.0)
@@ -44,6 +46,151 @@ fn board_ctx() -> eframe::egui::Context {
     configure_style(&ctx);
     ctx.enable_accesskit();
     ctx
+}
+
+fn painted_text(output: &eframe::egui::FullOutput) -> Vec<String> {
+    fn collect(shape: &eframe::egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            eframe::egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
+            eframe::egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect(shape, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &output.shapes {
+        collect(&clipped.shape, &mut out);
+    }
+    out
+}
+
+fn readout_texts(
+    output: &eframe::egui::FullOutput,
+    level: &eframe::egui::accesskit::Rect,
+) -> Vec<String> {
+    fn collect(
+        shape: &eframe::egui::Shape,
+        level: &eframe::egui::accesskit::Rect,
+        out: &mut Vec<String>,
+    ) {
+        match shape {
+            eframe::egui::Shape::Text(text) => {
+                let pos = text.pos;
+                if text.galley.text().contains("dB")
+                    && f64::from(pos.x) >= level.x1 - 1.0
+                    && f64::from(pos.x) <= level.x1 + 220.0
+                    && f64::from(pos.y) >= level.y0 - 12.0
+                    && f64::from(pos.y) <= level.y1 + 12.0
+                {
+                    out.push(text.galley.text().to_owned());
+                }
+            }
+            eframe::egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect(shape, level, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &output.shapes {
+        collect(&clipped.shape, level, &mut out);
+    }
+    out
+}
+
+fn text_containing(output: &eframe::egui::FullOutput, needle: &str) -> Option<String> {
+    painted_text(output)
+        .into_iter()
+        .find(|text| text.contains(needle))
+}
+
+fn text_rect(output: &eframe::egui::FullOutput, needle: &str) -> Option<eframe::egui::Rect> {
+    fn find(shape: &eframe::egui::Shape, needle: &str, out: &mut Option<eframe::egui::Rect>) {
+        if out.is_some() {
+            return;
+        }
+        match shape {
+            eframe::egui::Shape::Text(text) if text.galley.text().contains(needle) => {
+                *out = Some(eframe::egui::Rect::from_min_size(
+                    text.pos,
+                    text.galley.size(),
+                ));
+            }
+            eframe::egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    find(shape, needle, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = None;
+    for clipped in &output.shapes {
+        find(&clipped.shape, needle, &mut out);
+    }
+    out
+}
+
+fn card_rect(output: &eframe::egui::FullOutput) -> Option<eframe::egui::Rect> {
+    output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            eframe::egui::Shape::Rect(rect)
+                if rect.rect.width() > 300.0
+                    && rect.rect.height() > 200.0
+                    && rect.stroke.width > 1.0 =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+}
+
+fn stereo_source(app: &mut RigWerkApp) {
+    app.set_path_routes(
+        0,
+        [[true, false, false, false], [false, true, false, false]],
+    );
+    app.set_path_mono(0, false);
+}
+
+fn full_dsp_share(app: &mut RigWerkApp) {
+    let time = DspTime {
+        avg_ns: 10_700_000,
+        peak_ns: 10_700_000,
+        block_ns: 10_700_000,
+    };
+    app.engine.shared.running.store(true, Ordering::Relaxed);
+    app.engine.shared.path(0).store_dsp_time(time);
+    app.engine.shared.total_dsp.store(time);
+    app.refresh_issues();
+    app.issue_state.dsp.warning = true;
+    app.issue_state.dsp.error = false;
+}
+
+fn board_output_at(
+    app: &mut RigWerkApp,
+    width: f32,
+    height: f32,
+) -> (eframe::egui::Context, eframe::egui::FullOutput) {
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let input = eframe::egui::RawInput {
+        screen_rect: Some(eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::vec2(width, height),
+        )),
+        ..Default::default()
+    };
+    let mut frame = eframe::Frame::_new_kittest();
+    let output = run_frame(&ctx, input, |ui| app.ui(ui, &mut frame));
+    (ctx, output)
 }
 
 fn board_input() -> eframe::egui::RawInput {
@@ -164,17 +311,293 @@ fn the_path_name_stays_on_a_narrow_board() {
 #[test]
 fn the_meter_goes_before_bypass_all_and_source() {
     let mut app = three_effects();
-    let tree = board_frame_at(&mut app, 1440.0, 900.0);
+    let (_, output) = board_output_at(&mut app, 1366.0, 768.0);
+    let tree = output
+        .platform_output
+        .accesskit_update
+        .clone()
+        .expect("accesskit tree");
     let _ = node_named(&tree, "Bypass all");
     assert!(labels(&tree).iter().any(|label| label == "Source"));
     assert!(!labels(&tree).iter().any(|label| label == "Main meter"));
+    let level = node_named(&tree, "Main level").bounds().expect("level");
+    assert!(
+        readout_texts(&output, &level).is_empty(),
+        "the level value leaves with the meter"
+    );
+}
+
+#[test]
+fn the_dsp_goes_before_bypass_all() {
+    let mut app = three_effects();
+    let (_, output) = board_output_at(&mut app, 1366.0, 768.0);
+    let tree = output
+        .platform_output
+        .accesskit_update
+        .clone()
+        .expect("accesskit tree");
+    let _ = node_named(&tree, "Bypass all");
+    assert!(labels(&tree).iter().any(|label| label == "Source"));
+    assert!(!labels(&tree).iter().any(|label| label == "Main meter"));
+    let level = node_named(&tree, "Main level").bounds().expect("level");
+    assert!(readout_texts(&output, &level).is_empty());
+    assert!(
+        !painted_text(&output)
+            .iter()
+            .any(|text| text.contains("DSP")),
+        "the DSP load drops before Bypass all at 1366"
+    );
+}
+
+#[test]
+fn the_source_keeps_its_full_label() {
+    for (width, height, dsp) in [
+        (1440.0, 900.0, false),
+        (1440.0, 900.0, true),
+        (1600.0, 900.0, false),
+        (1600.0, 900.0, true),
+        (1366.0, 768.0, false),
+        (1366.0, 768.0, true),
+        (1280.0, 800.0, false),
+        (1280.0, 800.0, true),
+    ] {
+        let mut app = one_effect();
+        stereo_source(&mut app);
+        if dsp {
+            full_dsp_share(&mut app);
+        }
+        let (_, output) = board_output_at(&mut app, width, height);
+        let source = text_containing(&output, "In 1 + In 2").expect("the Source label");
+        assert_eq!(source, "In 1 + In 2 · stereo", "at {width}x{height}");
+        assert!(
+            !source.contains('…'),
+            "the Source ellipsized at {width}x{height}"
+        );
+        let tree = output
+            .platform_output
+            .accesskit_update
+            .clone()
+            .expect("accesskit tree");
+        if labels(&tree).iter().any(|label| label == "Main meter") {
+            assert!(
+                !source.contains('…'),
+                "the meter is visible while the Source is truncated at {width}x{height}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_source_stays_full_at_every_level() {
+    for level in [0.0, -4.0, -60.0, 6.0] {
+        for dsp in [false, true] {
+            let mut app = one_effect();
+            stereo_source(&mut app);
+            app.set_path_level(0, level);
+            if dsp {
+                full_dsp_share(&mut app);
+            }
+            let (_, output) = board_output_at(&mut app, 1440.0, 900.0);
+            let source = text_containing(&output, "In 1 + In 2").expect("the Source label");
+            assert_eq!(source, "In 1 + In 2 · stereo", "at {level} dB, DSP {dsp}");
+        }
+    }
+}
+
+#[test]
+fn the_header_keeps_names_readable() {
+    for (name, dsp) in [
+        ("Lead Crunch", false),
+        ("Lead Crunch Bright", false),
+        ("Lead Crunch", true),
+        ("Lead Crunch Bright", true),
+    ] {
+        let mut app = one_effect();
+        assert!(app.rename_path(0, name));
+        if dsp {
+            full_dsp_share(&mut app);
+        }
+        app.chrome.sheet = Some(Sheet::Path { path: 0 });
+        let (_, output) = board_output_at(&mut app, 1440.0, 900.0);
+        let painted = text_containing(&output, name)
+            .unwrap_or_else(|| panic!("no {name} with DSP {dsp}: {:?}", painted_text(&output)));
+        assert_eq!(
+            painted,
+            format!("{name} ▾"),
+            "{name} ellipsized under DSP {dsp}"
+        );
+        let card = card_rect(&output).expect("the path card");
+        let tree = output
+            .platform_output
+            .accesskit_update
+            .clone()
+            .expect("accesskit tree");
+        for label in [format!("{name} pan"), format!("{name} level")] {
+            let bounds = node_named(&tree, &label).bounds().expect(&label);
+            assert!(
+                bounds.x0 >= f64::from(card.left()) - 0.5
+                    && bounds.x1 <= f64::from(card.right()) + 0.5,
+                "{label} leaves the card: {bounds:?} in {card:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_dsp_text_does_not_move_the_name_or_source() {
+    fn set_share(app: &mut RigWerkApp, percent: f32) {
+        if percent <= 0.0 {
+            return;
+        }
+        let block_ns = 10_700_000u32;
+        let avg_ns = (block_ns as f32 * percent / 100.0) as u32;
+        let time = DspTime {
+            avg_ns,
+            peak_ns: avg_ns,
+            block_ns,
+        };
+        app.engine.shared.running.store(true, Ordering::Relaxed);
+        app.engine.shared.path(0).store_dsp_time(time);
+        if percent >= 100.0 {
+            app.engine.shared.total_dsp.store(time);
+            app.refresh_issues();
+            app.issue_state.dsp.warning = true;
+            app.issue_state.dsp.error = false;
+        }
+    }
+
+    let mut rects = Vec::new();
+    for percent in [0.0, 8.0, 100.0] {
+        let mut app = one_effect();
+        stereo_source(&mut app);
+        assert!(app.rename_path(0, "Lead Crunch Bright"));
+        set_share(&mut app, percent);
+        let (_, output) = board_output_at(&mut app, 1440.0, 900.0);
+        let dsp = text_containing(&output, "DSP").expect("the DSP label");
+        match percent {
+            0.0 => assert!(dsp.contains("DSP –"), "{dsp}"),
+            8.0 => assert!(dsp.contains("DSP 8 %"), "{dsp}"),
+            _ => assert!(dsp.contains("▲ DSP 100 %"), "{dsp}"),
+        }
+        let name = text_rect(&output, "Lead Crunch Bright").expect("the name");
+        let source = text_rect(&output, "In 1 + In 2").expect("the Source");
+        rects.push((name, source));
+    }
+    for pair in rects.windows(2) {
+        assert!(
+            (pair[0].0.min - pair[1].0.min).length() < 0.1
+                && (pair[0].0.size() - pair[1].0.size()).length() < 0.1,
+            "the name moved with the DSP text: {:?} vs {:?}",
+            pair[0].0,
+            pair[1].0
+        );
+        assert!(
+            (pair[0].1.min - pair[1].1.min).length() < 0.1
+                && (pair[0].1.size() - pair[1].1.size()).length() < 0.1,
+            "the Source moved with the DSP text: {:?} vs {:?}",
+            pair[0].1,
+            pair[1].1
+        );
+    }
+}
+
+#[test]
+fn the_wide_header_keeps_the_readout() {
+    for dsp in [false, true] {
+        let mut app = one_effect();
+        stereo_source(&mut app);
+        assert!(app.rename_path(0, "Lead Crunch Bright"));
+        if dsp {
+            full_dsp_share(&mut app);
+        }
+        let (_, output) = board_output_at(&mut app, 1600.0, 900.0);
+        let tree = output
+            .platform_output
+            .accesskit_update
+            .clone()
+            .expect("accesskit tree");
+        let _ = node_named(&tree, "Lead Crunch Bright meter");
+        let level = node_named(&tree, "Lead Crunch Bright level")
+            .bounds()
+            .expect("level");
+        assert!(readout_texts(&output, &level)
+            .iter()
+            .any(|text| text == "0.0 dB"));
+        let source = text_containing(&output, "In 1 + In 2").expect("the Source label");
+        assert_eq!(source, "In 1 + In 2 · stereo");
+        let name = text_containing(&output, "Lead Crunch Bright").expect("the name");
+        assert_eq!(name, "Lead Crunch Bright ▾");
+    }
+}
+
+#[test]
+fn the_readout_hides_before_dsp_at_1440() {
+    for dsp in [false, true] {
+        let mut app = one_effect();
+        stereo_source(&mut app);
+        if dsp {
+            full_dsp_share(&mut app);
+        }
+        let (_, output) = board_output_at(&mut app, 1440.0, 900.0);
+        let tree = output
+            .platform_output
+            .accesskit_update
+            .clone()
+            .expect("accesskit tree");
+        assert!(!labels(&tree).iter().any(|label| label == "Main meter"));
+        let level = node_named(&tree, "Main level").bounds().expect("level");
+        assert!(readout_texts(&output, &level).is_empty());
+        let _ = node_named(&tree, "Bypass all");
+        assert!(text_containing(&output, "In 1 + In 2").is_some());
+        assert!(painted_text(&output)
+            .iter()
+            .any(|text| text.contains("DSP")));
+    }
+}
+
+#[test]
+fn a_long_name_keeps_the_header_inside_the_card() {
+    for width in [1440.0, 1040.0] {
+        let mut app = one_effect();
+        let name = "N".repeat(224);
+        assert!(app.rename_path(0, &name));
+        app.chrome.sheet = Some(Sheet::Path { path: 0 });
+        let (_, output) = board_output_at(&mut app, width, 900.0);
+        let tree = output
+            .platform_output
+            .accesskit_update
+            .clone()
+            .expect("accesskit tree");
+        let card = card_rect(&output).expect("the path card");
+        let chevron = node_named(&tree, &format!("Collapse {name}")).bounds();
+        let chevron = chevron.expect("the collapse chevron");
+        assert!(
+            chevron.x0 >= f64::from(card.left()) - 0.5
+                && chevron.x1 <= f64::from(card.right()) + 0.5,
+            "the chevron leaves the card at {width}: {chevron:?} in {card:?}"
+        );
+        let painted = painted_text(&output)
+            .into_iter()
+            .find(|text| text.contains('…') && text.ends_with('▾'))
+            .expect("the painted name ellipsizes");
+        assert!(
+            painted.contains('…'),
+            "a 224-char name must ellipsize at {width}: {painted}"
+        );
+        if (width - 1440.0).abs() < 0.5 {
+            for label in ["Source", "Bypass all"] {
+                let _ = node_named(&tree, label);
+            }
+            let _ = node_named(&tree, &format!("{name} level"));
+        }
+    }
 }
 
 #[test]
 fn the_wide_board_keeps_the_header_items() {
     let mut app = blank_app();
     let _ = app.add_path().expect("a second path");
-    let tree = board_frame_at(&mut app, 1440.0, 900.0);
+    let tree = board_frame_at(&mut app, 1600.0, 900.0);
     for name in ["Main", "Path 2", "Source", "Main meter", "Main level"] {
         let _ = node_named(&tree, name);
     }
@@ -461,6 +884,19 @@ fn three_effects() -> RigWerkApp {
                 ..Default::default()
             })
             .collect(),
+    );
+    app
+}
+
+fn one_effect() -> RigWerkApp {
+    let app = blank_app();
+    app.engine.restore_plugins(
+        0,
+        vec![PluginPref {
+            name: "A".to_owned(),
+            path: "A.vst3".to_owned(),
+            ..Default::default()
+        }],
     );
     app
 }
