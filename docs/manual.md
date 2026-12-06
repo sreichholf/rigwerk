@@ -286,11 +286,15 @@ audio.
 The **issues drawer** opens from the status bar count. Each row says what
 is wrong, what to do and where: *Show* closes the drawer and selects the
 thing the issue points at, in the console or in Setup. Warnings that allow
-it can be dismissed. Errors also show a banner under the title bar until
-they clear or are dismissed; *Audio device disconnected* is one, with
-*Rescan* and *Open Setup*. A banner for a stopped real-time callback
-offers *Open diagnostics* instead, and it says whether a plugin panicked
-or the device handed over a malformed block.
+it can be dismissed. A bridge that does not start, or that an error stops,
+opens a window with the reason. A start that failed offers *Open Setup* and
+*Open diagnostics*; a stopped bridge offers *Rescan* and *Open Setup* after
+a lost device, *Open diagnostics* after a failed callback, or *Open Setup*
+and *Open diagnostics* after another engine error. *Dismiss* closes the
+window and leaves the row in the drawer.
+A DSP overload raises a banner under the title bar until it clears or is
+dismissed, and a device that went away while no bridge ran shows the same
+banner with *Rescan* and *Open Setup*.
 
 The **diagnostics sheet** opens from *Log*. Its tabs are the activity log
 (newest first; Copy and Export write it oldest first), performance (DSP

@@ -268,6 +268,8 @@ pub struct RigWerkApp {
     pub(crate) driver_checked: bool,
     /// `None` as the reason is a device that went away while no bridge ran.
     pub(crate) device_alert: Option<(String, Option<issues::StopReason>)>,
+    /// The reason the last start did not open the bridge, until dismissed.
+    pub(crate) start_alert: Option<String>,
     pub(crate) driver_probe: Option<driver_check::DriverCheck>,
     pub(crate) driver_probe_job: Option<mpsc::Receiver<driver_check::DriverCheck>>,
     /// So the DRIVER line still shows the true step after Stop.
@@ -547,6 +549,7 @@ impl RigWerkApp {
             bridge_restart_pending: false,
             driver_checked: false,
             device_alert: None,
+            start_alert: None,
             driver_probe: None,
             driver_probe_job: None,
             last_output_driver: None,

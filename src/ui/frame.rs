@@ -208,6 +208,7 @@ impl eframe::App for RigWerkApp {
 
         self.calibration_window(&ctx);
         self.dsp_restart_window(&ctx);
+        self.bridge_alert_window(&ctx);
 
         if self.startup.is_some() {
             egui::Window::new("Starting RigWerk")

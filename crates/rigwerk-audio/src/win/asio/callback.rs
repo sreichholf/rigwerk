@@ -51,9 +51,23 @@ impl AsioSignal {
 }
 
 pub const DRIVER_RESET_MESSAGE: &str =
-    "The ASIO driver changed its sample rate or buffer size and asked for a restart. Start the bridge again to use the new settings.";
+    "The ASIO driver asked for a restart. Its sample rate or buffer size may have changed, or the \
+     interface was disconnected. Start the bridge again, or reconnect the interface first.";
+pub const DRIVER_RESET_LOST_MESSAGE: &str =
+    "The ASIO driver asked for a restart and no longer reports the interface — it may have been \
+     unplugged. Reconnect it, rescan the devices, then start the bridge again.";
 pub const CALLBACK_PANIC_MESSAGE: &str =
     "The audio callback failed (most likely inside a plugin). The bridge was stopped; remove the plugin or start the bridge again.";
+
+/// A reset also arrives when the interface is unplugged.  A driver that
+/// still reports its channels, rate and buffer only changed settings.
+pub fn driver_still_answers(driver: &impl azo::driver::Driver) -> bool {
+    driver.get_sample_rate().is_ok()
+        && driver.buffer_size().is_ok()
+        && driver
+            .channel_counts()
+            .is_ok_and(|counts| counts.in_ + counts.out > 0)
+}
 
 struct InputBuffers {
     buffers: Vec<[*mut c_void; 2]>,

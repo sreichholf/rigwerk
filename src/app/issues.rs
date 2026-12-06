@@ -224,8 +224,11 @@ impl IssueFilter {
 /// a key for each, so dismissing one does not hide another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IssueKey {
-    /// A lost device or a caught callback failure.
+    /// A run the engine ended: a lost device, a caught callback failure, or
+    /// another engine error.
     BridgeStopped,
+    /// A bridge that never became live.
+    BridgeStartFailed,
     UnalignedSum(usize),
     PastAlignment(usize),
     RoutedNowhere(usize),
@@ -249,9 +252,10 @@ pub(crate) enum IssueKey {
 }
 
 impl IssueKey {
-    /// The banner is for what stops the bridge or needs a decision now.
+    /// The banner is for a DSP overload.  A bridge that did not start or
+    /// stopped has the alert window instead.
     pub(crate) fn raises_banner(self) -> bool {
-        matches!(self, IssueKey::BridgeStopped | IssueKey::Dsp)
+        matches!(self, IssueKey::Dsp)
     }
 
     pub(crate) fn extra_output_slot(self) -> Option<usize> {
@@ -304,6 +308,8 @@ impl IssueView {
 pub(crate) enum StopReason {
     DeviceLost,
     Callback(CallbackFailure),
+    /// The engine reported an error, not a lost device or a caught callback.
+    Error,
 }
 
 impl StopReason {
@@ -311,6 +317,7 @@ impl StopReason {
         match self {
             Self::DeviceLost => "The bridge stopped: a device was disconnected",
             Self::Callback(_) => "The bridge stopped: a real-time audio callback failed",
+            Self::Error => "The bridge stopped: an error ended the run",
         }
     }
 
@@ -318,7 +325,7 @@ impl StopReason {
     /// malformed block is not a plugin's fault, so it must not blame one.
     fn next_step(self) -> Option<&'static str> {
         match self {
-            Self::DeviceLost => None,
+            Self::DeviceLost | Self::Error => None,
             Self::Callback(CallbackFailure::Panic) => {
                 Some("Disable the plugin that failed, then start the bridge again.")
             }
@@ -346,6 +353,12 @@ pub(crate) struct IssueState {
     pub(crate) silence: SilenceWatch,
     /// Until the next bridge start.
     pub(crate) stopped: Option<(StopReason, String)>,
+    /// The engine error of a start that never became live, until the next
+    /// start.
+    pub(crate) start_failed: Option<String>,
+    /// The error the alert window was raised for, so dismissing it does not
+    /// bring it back while the engine stays in `Error`.
+    pub(crate) bridge_error: Option<String>,
     /// Titles from the last tick, so a new error is distinct from one
     /// already announced.
     seen_errors: Vec<String>,
@@ -365,6 +378,8 @@ impl IssueState {
         self.extra_output_dropouts = Default::default();
         self.extra_output_drift = Default::default();
         self.silence = SilenceWatch::default();
+        self.start_failed = None;
+        self.bridge_error = None;
         self.dismissed.clear();
     }
 
@@ -691,6 +706,7 @@ impl RigWerkApp {
         let rows = self.output_device_rows();
         let mut issues = Vec::new();
         self.stopped_bridge_issue(&mut issues);
+        self.start_failed_issue(&mut issues);
         self.unaligned_sum_issues(&rows, &mut issues);
         self.clamped_issues(&infos, &rows, &mut issues);
         self.unheard_path_issues(&infos, &mut issues);
@@ -711,7 +727,7 @@ impl RigWerkApp {
         let Some((reason, detail)) = &self.issue_state.stopped else {
             return;
         };
-        if self.device_alert.is_some() {
+        if self.device_alert.is_some() || self.start_alert.is_some() {
             return;
         }
         let detail = match reason.next_step() {
@@ -729,8 +745,28 @@ impl RigWerkApp {
             anchor: Anchor::Setup(crate::app::screen::SetupSection::Devices),
             action: match reason {
                 StopReason::DeviceLost => IssueAction::OpenDevices,
-                StopReason::Callback(_) => IssueAction::OpenDiagnostics,
+                StopReason::Callback(_) | StopReason::Error => IssueAction::OpenDiagnostics,
             },
+        });
+    }
+
+    /// The alert window is the hard stop; the row is what stays once it is
+    /// dismissed.
+    fn start_failed_issue(&self, issues: &mut Vec<LiveIssue>) {
+        let Some(detail) = &self.issue_state.start_failed else {
+            return;
+        };
+        if self.device_alert.is_some() || self.start_alert.is_some() {
+            return;
+        }
+        issues.push(LiveIssue {
+            key: IssueKey::BridgeStartFailed,
+            severity: IssueSeverity::Error,
+            title: "The bridge did not start".to_owned(),
+            detail: detail.clone(),
+            place: "Setup".to_owned(),
+            anchor: Anchor::Setup(crate::app::screen::SetupSection::Devices),
+            action: IssueAction::OpenDevices,
         });
     }
 

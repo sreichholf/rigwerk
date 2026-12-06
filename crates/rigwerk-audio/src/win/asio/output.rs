@@ -12,8 +12,9 @@ use crate::types::{OutputMode, StartConfig};
 use cpal::traits::StreamTrait;
 
 use super::callback::{
-    wait_for_callbacks, AsioCallbackContext, AsioCallbackSlot, AsioSignal, CallbackRegistration,
-    CallbackWait, ASIO_HOST, CALLBACK_PANIC_MESSAGE, DRIVER_RESET_MESSAGE,
+    driver_still_answers, wait_for_callbacks, AsioCallbackContext, AsioCallbackSlot, AsioSignal,
+    CallbackRegistration, CallbackWait, ASIO_HOST, CALLBACK_PANIC_MESSAGE,
+    DRIVER_RESET_LOST_MESSAGE, DRIVER_RESET_MESSAGE,
 };
 use super::duplex::run_asio_duplex_bridge;
 use super::input::prepare_asio_input;
@@ -347,16 +348,22 @@ pub fn run_asio_output_loop(
     );
     match wait {
         CallbackWait::Stopped => {}
-        CallbackWait::Reset | CallbackWait::Failed => {
+        CallbackWait::Reset => {
+            let lost = !driver_still_answers(&driver);
             let _ = driver.stop();
             let _ = driver.dispose_buffers();
             registration.clear();
-            return Err(if matches!(wait, CallbackWait::Reset) {
-                DRIVER_RESET_MESSAGE
-            } else {
-                CALLBACK_PANIC_MESSAGE
+            if lost {
+                shared.set_device_lost(DRIVER_RESET_LOST_MESSAGE.to_owned());
+                return Ok(());
             }
-            .to_owned());
+            return Err(DRIVER_RESET_MESSAGE.to_owned());
+        }
+        CallbackWait::Failed => {
+            let _ = driver.stop();
+            let _ = driver.dispose_buffers();
+            registration.clear();
+            return Err(CALLBACK_PANIC_MESSAGE.to_owned());
         }
         CallbackWait::Hung => {
             let _ = driver.stop();
