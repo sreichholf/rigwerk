@@ -1,9 +1,9 @@
 use eframe::egui;
-use egui::{pos2, vec2, Event, Modifiers, Pos2};
+use egui::{pos2, vec2, Event, Key, Modifiers, Pos2};
 
 use crate::app::blank_app;
 use crate::app::issues::StopReason;
-use crate::app::screen::Sheet;
+use crate::app::screen::{Drawer, SetupSection, Sheet};
 use crate::app::Page;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
 use rigwerk_audio::CallbackFailure;
@@ -193,6 +193,166 @@ fn clicking_a_view_leaves_the_tuner_for_the_console() {
     let _ = run_frame(&ctx, input, |ui| app.title_bar(ui));
     assert_eq!(app.page, Page::Console);
     assert!(!app.chrome.board);
+}
+
+fn click_in(
+    app: &mut crate::app::RigWerkApp,
+    label: &str,
+    draw: impl Fn(&mut crate::app::RigWerkApp, &mut egui::Ui),
+) {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::ui::theme::configure_style(&ctx);
+    let mut input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1040.0, 700.0),
+        )),
+        ..Default::default()
+    };
+    let tree = run_frame(&ctx, input.clone(), |ui| draw(app, ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = centre(&tree, label);
+    input.events = vec![Event::PointerMoved(at), button(at, true), button(at, false)];
+    let _ = run_frame(&ctx, input, |ui| draw(app, ui));
+}
+
+fn click_title_bar(app: &mut crate::app::RigWerkApp, label: &str) {
+    click_in(app, label, |app, ui| app.title_bar(ui));
+}
+
+fn click_status_bar(app: &mut crate::app::RigWerkApp, label: &str) {
+    click_in(app, label, |app, ui| app.status_bar(ui));
+}
+
+fn click_error_banner(app: &mut crate::app::RigWerkApp, label: &str) {
+    click_in(app, label, |app, ui| app.error_banner(ui));
+}
+
+fn press(app: &mut crate::app::RigWerkApp, key: Key, modifiers: Modifiers) {
+    let ctx = egui::Context::default();
+    crate::ui::theme::configure_style(&ctx);
+    let mut input = test_input(None);
+    for pressed in [true, false] {
+        input.events.push(Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        });
+    }
+    let _ = run_frame(&ctx, input, |ui| app.handle_shell_keys(ui.ctx()));
+}
+
+fn open_overlays(app: &mut crate::app::RigWerkApp) {
+    app.chrome.sheet = Some(Sheet::Diagnostics);
+    app.chrome.drawer = Some(Drawer::Issues);
+    app.show_about = true;
+}
+
+fn assert_no_overlays(app: &crate::app::RigWerkApp, what: &str) {
+    assert_eq!(app.chrome.sheet, None, "{what} closes the sheet");
+    assert_eq!(app.chrome.drawer, None, "{what} closes the drawer");
+    assert!(!app.show_about, "{what} closes About");
+}
+
+#[test]
+fn leaving_the_console_closes_the_sheet_the_drawer_and_about() {
+    for (label, page) in [("Tuner", Page::Tuner), ("Setup", Page::Setup)] {
+        let mut app = blank_app();
+        open_overlays(&mut app);
+        click_title_bar(&mut app, label);
+        assert_eq!(app.page, page, "{label} opens its screen");
+        assert_no_overlays(&app, label);
+    }
+
+    let mut app = blank_app();
+    open_overlays(&mut app);
+    press(&mut app, Key::T, Modifiers::COMMAND);
+    assert_eq!(app.page, Page::Tuner, "Ctrl+T opens the tuner");
+    assert_no_overlays(&app, "Ctrl+T");
+
+    press(&mut app, Key::Escape, Modifiers::NONE);
+    assert_eq!(app.page, Page::Console, "Esc leaves the tuner");
+    assert_no_overlays(&app, "Esc");
+
+    let mut app = blank_app();
+    open_overlays(&mut app);
+    app.open_setup(SetupSection::Devices);
+    assert_eq!(app.page, Page::Setup);
+    assert_no_overlays(&app, "open_setup");
+
+    open_overlays(&mut app);
+    app.close_setup();
+    assert_eq!(app.page, Page::Console);
+    assert_no_overlays(&app, "close_setup");
+}
+
+#[test]
+fn switching_the_view_keeps_the_sheet_open() {
+    let mut app = blank_app();
+    app.open_sheet(Sheet::Diagnostics);
+    click_title_bar(&mut app, "Board");
+    assert_eq!(app.page, Page::Console);
+    assert!(app.chrome.board);
+    assert_eq!(app.chrome.sheet, Some(Sheet::Diagnostics));
+
+    click_title_bar(&mut app, "Mixer");
+    assert!(!app.chrome.board);
+    assert_eq!(app.chrome.sheet, Some(Sheet::Diagnostics));
+}
+
+#[test]
+fn a_status_bar_opener_on_another_screen_returns_to_the_console() {
+    let mut app = blank_app();
+    app.page = Page::Tuner;
+    click_status_bar(&mut app, "Log ▴");
+    assert_eq!(app.page, Page::Console);
+    assert_eq!(app.chrome.sheet, Some(Sheet::Diagnostics));
+
+    let mut app = blank_app();
+    app.page = Page::Setup;
+    click_status_bar(&mut app, "No issues");
+    assert_eq!(app.page, Page::Console);
+    assert_eq!(app.chrome.drawer, Some(Drawer::Issues));
+}
+
+#[test]
+fn ctrl_f_on_setup_opens_the_browser_on_the_console() {
+    let mut app = blank_app();
+    app.open_setup(SetupSection::Devices);
+    press(&mut app, Key::F, Modifiers::COMMAND);
+    assert_eq!(app.page, Page::Console);
+    assert_eq!(app.chrome.drawer, Some(Drawer::Browser));
+}
+
+#[test]
+fn leaving_setup_for_the_tuner_clears_its_section_and_filters() {
+    let mut app = blank_app();
+    app.open_setup(SetupSection::Clock);
+    app.chrome.input_device_filter = "focus".to_owned();
+    app.chrome.output_device_filter = "scarlett".to_owned();
+    press(&mut app, Key::T, Modifiers::COMMAND);
+    assert_eq!(app.page, Page::Tuner);
+    assert_eq!(app.chrome.setup_section, None);
+    assert!(app.chrome.input_device_filter.is_empty());
+    assert!(app.chrome.output_device_filter.is_empty());
+}
+
+#[test]
+fn the_banner_diagnostics_button_on_another_screen_returns_to_the_console() {
+    let mut app = blank_app();
+    app.page = Page::Tuner;
+    app.alert_stopped_bridge(
+        "A real-time audio callback panicked. The bridge was stopped.".to_owned(),
+        StopReason::Callback(CallbackFailure::Panic),
+    );
+    click_error_banner(&mut app, "Open diagnostics");
+    assert_eq!(app.page, Page::Console);
+    assert_eq!(app.chrome.sheet, Some(Sheet::Diagnostics));
 }
 
 #[test]

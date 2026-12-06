@@ -344,11 +344,12 @@ impl RigWerkApp {
             self.save_session();
         }
         if tuner {
-            self.page = if self.page == Page::Tuner {
+            let page = if self.page == Page::Tuner {
                 Page::Console
             } else {
                 Page::Tuner
             };
+            self.set_page(page);
         }
         if setup {
             self.open_setup(crate::app::screen::SetupSection::Devices);

@@ -118,8 +118,9 @@ impl RigWerkApp {
                 self.chrome.board = which == 1;
                 if self.page == Page::Setup {
                     self.close_setup();
+                } else {
+                    self.set_page(Page::Console);
                 }
-                self.page = Page::Console;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 self.mute_button(ui);
@@ -187,7 +188,7 @@ impl RigWerkApp {
 
     fn screen_button(&mut self, ui: &mut egui::Ui, label: &str, on: bool, page: Page) {
         if bar_button(ui, label, on).clicked() {
-            self.page = if on { Page::Console } else { page };
+            self.set_page(if on { Page::Console } else { page });
         }
     }
 
@@ -541,6 +542,9 @@ impl RigWerkApp {
     }
 
     pub(crate) fn sheet_host(&mut self, ctx: &egui::Context, screen: egui::Rect) {
+        if self.page != Page::Console {
+            return;
+        }
         self.tidy_sheet();
         if self.chrome.sheet.is_none() {
             return;
@@ -619,6 +623,9 @@ impl RigWerkApp {
     }
 
     pub(crate) fn drawer_host(&mut self, ctx: &egui::Context, screen: egui::Rect) {
+        if self.page != Page::Console {
+            return;
+        }
         if self.chrome.drawer.is_none() {
             return;
         }

@@ -658,6 +658,7 @@ impl RigWerkApp {
 
     pub(crate) fn show_issue(&mut self, anchor: Anchor) {
         self.close_drawer();
+        self.set_page(crate::app::Page::Console);
         match anchor {
             Anchor::Setup(section) => {
                 self.open_setup(section);
@@ -671,7 +672,6 @@ impl RigWerkApp {
                 self.open_sheet(crate::app::screen::Sheet::Output { output: index });
             }
         }
-        self.page = crate::app::Page::Console;
         self.chrome.setup_section = None;
     }
 

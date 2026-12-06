@@ -785,6 +785,7 @@ impl RigWerkApp {
     /// browser: its open state is `Drawer::Browser`, so the drawer is the
     /// only flag and every reader asks that.
     pub(crate) fn open_effect_browser(&mut self, path: usize, position: usize) {
+        self.set_page(crate::app::Page::Console);
         let _ = self.select_path(path);
         let count = self.engine.plugin_views(self.selected_path).len();
         self.chrome.drawer = Some(Drawer::Browser);

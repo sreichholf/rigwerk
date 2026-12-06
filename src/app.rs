@@ -59,10 +59,6 @@ pub(crate) enum Page {
     Setup,
 }
 
-pub(crate) fn initial_page() -> Page {
-    page_for_run(&std::env::var("RIGWERK_PAGE").unwrap_or_default())
-}
-
 /// An unknown key, and the old page names, open the console.
 pub(crate) fn page_for_run(key: &str) -> Page {
     match key.trim().to_lowercase().as_str() {
@@ -82,11 +78,23 @@ fn theme_override() -> Option<appearance::ThemeChoice> {
     }
 }
 
-fn restored_page(preferences: &Preferences, screenshot_mode: bool) -> Page {
-    if screenshot_mode || std::env::var_os("RIGWERK_PAGE").is_some() {
-        return initial_page();
+/// The page a launch opens.  A sheet or drawer request opens the console:
+/// both belong there, and one hidden under another screen would eat the
+/// first Escape.
+fn restored_page(
+    preferences: &Preferences,
+    screenshot_mode: bool,
+    page_key: Option<&str>,
+    overlay_requested: bool,
+) -> Page {
+    if overlay_requested {
+        return Page::Console;
     }
-    page_from_key(&preferences.page)
+    match page_key {
+        Some(key) => page_for_run(key),
+        None if screenshot_mode => Page::Console,
+        None => page_from_key(&preferences.page),
+    }
 }
 
 const ACTIVE_REPAINT: Duration = Duration::from_millis(16);
@@ -644,10 +652,18 @@ impl RigWerkApp {
             last_click_mask: _,
         } = preferences;
         let screenshot = self.screenshot.is_some();
+        let page_key = std::env::var("RIGWERK_PAGE").ok();
+        let overlay_requested = std::env::var_os("RIGWERK_SHEET").is_some()
+            || std::env::var_os("RIGWERK_DRAWER").is_some();
         let restored = restore_saved_devices(&self.devices.inventory, preferences);
         let wasapi_output_mode = resolved_wasapi_output_mode(preferences);
         // Already checked in `load_preferences`.
-        self.page = restored_page(preferences, screenshot);
+        self.page = restored_page(
+            preferences,
+            screenshot,
+            page_key.as_deref(),
+            overlay_requested,
+        );
         self.last_page = self.page;
         self.tuner = tuner::TunerState::new(preferences, screenshot);
         self.devices.asio_idx = restored.asio_idx;
