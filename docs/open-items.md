@@ -236,6 +236,15 @@ entries below still hold.
   Adding one more is refused with a message; a saved chain longer than
   that is cut to 32 when it is restored, with only a log line, and the
   next save keeps the 32.
+- **Plugin channel layouts.**  VST3 requires mono or stereo main buses.
+  CLAP uses the first two channels of the flagged main port, or port 0
+  when none is flagged.  LV2 uses the first two audio inputs and outputs
+  that are not sidechains.  Other inputs get silence and other outputs
+  are ignored; there is no surround downmix.  The browser does not label
+  this adaptation.
+- **LV2 worker calls.**  Load and teardown bound the number of worker
+  requests, but cannot interrupt a single `work` callback.  A callback
+  that never returns can still stall loading or teardown.
 - **NAM blocks.**  A path holds at most 16 (`nam::MAX_NAM_BLOCKS`), for
   memory and load time, not as a product rule.  Blocks are ordered among
   themselves and sit before or after the plugin effects — the two places
