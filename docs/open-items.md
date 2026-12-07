@@ -191,6 +191,14 @@ Checked against the code on 2026-11-25: the loudness, effect, NAM, cab,
 CLAP log, VST3 unload window, stranded plugin, RT guard, ASIO and drift
 entries below still hold.
 
+- **Translations.**  English, German and Spanish ship (`locales/`); the
+  German and Spanish text is a first pass and needs a native review.
+  Numbers and units keep the dot and the C format.  The diagnostics
+  report, the log and a copied issue stay English.  Right-to-left
+  languages wait for egui's bidi layout (egui #1016).  A script the
+  bundled Plex subsets lack is drawn from the platform's fonts; a
+  machine that has none draws a blank box.
+
 - **PipeWire force cleanup.**  A force orphaned by a build that wrote the
   old global markers is ignored, not restored, and several dead markers
   that disagree about the previous value are left in place.  Clear

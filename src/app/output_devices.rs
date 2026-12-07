@@ -1,6 +1,7 @@
 //! A save stores the trim, not how it was set, so a loaded nonzero trim
 //! reads as set by hand.
 
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use crate::app::chain::ChainSelection;
@@ -14,13 +15,26 @@ use crate::app::RigWerkApp;
 use rigwerk_audio::VIRTUAL_OUTPUT_NAME;
 use rigwerk_audio::{
     low_bits, BufferMode, ChannelMap, EngineState, LoudnessReading, MapPreset, MixSide,
-    OutputDeviceSettings, PathMapSettings, UnusedChannels, DEVICE_LEVEL_MAX_DB,
+    OutputDeviceSettings, OutputMode, PathMapSettings, UnusedChannels, DEVICE_LEVEL_MAX_DB,
     DEVICE_LEVEL_MIN_DB, LOUDNESS_TARGET_MAX_LUFS, LOUDNESS_TARGET_MIN_LUFS, LOUDNESS_TRIM_MAX_DB,
     MAX_EXTRA_OUTPUTS, MAX_OUTPUT_CHANNELS, MAX_PATHS, VIRTUAL_OUTPUT_ID,
 };
 
-/// At the extra output cap.
-pub(crate) const ADD_DEVICE_HINT_FULL: &str = "Four extra outputs is the maximum for now";
+/// Why another output cannot be added.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AddOutputBlocker {
+    Unavailable,
+    Full,
+}
+
+impl AddOutputBlocker {
+    pub(crate) fn text(self) -> Cow<'static, str> {
+        match self {
+            Self::Unavailable => t!("app.output.add_unavailable"),
+            Self::Full => t!("app.output.add_full"),
+        }
+    }
+}
 
 /// One output device as the console and its sheet list it.
 #[derive(Clone, Debug)]
@@ -144,15 +158,15 @@ pub(crate) enum OutputBadge {
 }
 
 impl OutputBadge {
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> Cow<'static, str> {
         match self {
-            Self::Clock => "Clock",
-            Self::Extra => "Extra",
-            Self::InGraph => "In graph",
-            Self::Virtual => "Virtual",
-            Self::Missing => "Missing · retrying",
-            Self::Starting => "Starting",
-            Self::Error => "Error",
+            Self::Clock => t!("common.clock"),
+            Self::Extra => t!("app.output.badge_extra"),
+            Self::InGraph => t!("common.in_graph"),
+            Self::Virtual => t!("app.output.badge_virtual"),
+            Self::Missing => t!("app.output.badge_missing"),
+            Self::Starting => t!("app.output.badge_starting"),
+            Self::Error => t!("common.error"),
         }
     }
 
@@ -423,7 +437,7 @@ impl RigWerkApp {
                 };
                 return format!("{mode} · {time}");
             }
-            return mode.to_owned();
+            return mode.into_owned();
         }
         let index = device - 1;
         if self
@@ -432,27 +446,32 @@ impl RigWerkApp {
             .is_some_and(|extra| extra.virtual_output)
             || self.extra_outputs_in_graph()
         {
-            return "In graph".to_owned();
+            return t!("common.in_graph").into_owned();
         }
         let mode = match self.bridge_buffer_mode {
-            rigwerk_audio::BufferMode::Auto => "auto",
-            rigwerk_audio::BufferMode::Minimum => "minimum",
-            rigwerk_audio::BufferMode::Fixed => "fixed",
+            rigwerk_audio::BufferMode::Auto => t!("app.output.buffer_auto"),
+            rigwerk_audio::BufferMode::Minimum => t!("app.output.buffer_minimum"),
+            rigwerk_audio::BufferMode::Fixed => t!("app.output.buffer_fixed"),
         };
         match self.extra_output_reading(index) {
             Some(reading) => format!("{mode} {}", format_ms(reading.bridge_buffer_ms)),
-            None => mode.to_owned(),
+            None => mode.into_owned(),
         }
     }
 
     /// The output mode the clock output is set to open with.
-    fn chosen_output_mode(&self) -> &'static str {
+    fn chosen_output_mode(&self) -> Cow<'static, str> {
         if cfg!(target_os = "windows") {
-            self.wasapi_output_mode.label()
+            let mode = match self.wasapi_output_mode {
+                rigwerk_audio::WasapiOutputMode::Shared => OutputMode::Shared,
+                rigwerk_audio::WasapiOutputMode::RealStyle => OutputMode::RealStyle,
+                rigwerk_audio::WasapiOutputMode::Exclusive => OutputMode::Exclusive,
+            };
+            output_mode_phrase(mode)
         } else if self.low_latency_output {
-            "Low latency"
+            output_mode_phrase(OutputMode::LowLatency)
         } else {
-            "Standard"
+            output_mode_phrase(OutputMode::Standard)
         }
     }
 
@@ -1075,11 +1094,11 @@ impl RigWerkApp {
     }
 
     /// Why add is disabled, or `None` when it is enabled.
-    pub(crate) fn add_output_disabled_reason(&self) -> Option<&'static str> {
+    pub(crate) fn add_output_disabled_reason(&self) -> Option<AddOutputBlocker> {
         if !self.extra_outputs_enabled() {
-            Some("Extra output devices are not available on this platform")
+            Some(AddOutputBlocker::Unavailable)
         } else if self.extra_outputs.len() >= MAX_EXTRA_OUTPUTS {
-            Some(ADD_DEVICE_HINT_FULL)
+            Some(AddOutputBlocker::Full)
         } else {
             None
         }

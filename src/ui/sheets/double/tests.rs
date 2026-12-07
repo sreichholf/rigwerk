@@ -2,7 +2,7 @@ use eframe::egui;
 use egui::accesskit::Toggled;
 use egui::{pos2, Event, Modifiers, Pos2};
 
-use super::{reset_double, row_mark, USE_HINT};
+use super::{reset_double, row_mark, use_hint};
 use crate::app::screen::Sheet;
 use crate::app::{blank_app, RigWerkApp};
 use crate::ui::widgets::{node_named, run_frame, test_input};
@@ -114,10 +114,12 @@ fn the_sheet_shows_delay_drift_and_what_it_is_for() {
     let tree = frame(&ctx, &mut app, Vec::new(), body);
     assert_eq!(node_named(&tree, "Delay").value(), Some("20 ms"));
     assert_eq!(node_named(&tree, "Drift").value(), Some("2.0 ms"));
+    let hint = use_hint();
     assert!(
         tree.nodes
             .iter()
-            .any(|(_, node)| node.label() == Some(USE_HINT) || node.value() == Some(USE_HINT)),
+            .any(|(_, node)| node.label() == Some(hint.as_ref())
+                || node.value() == Some(hint.as_ref())),
         "what the double is for"
     );
 }

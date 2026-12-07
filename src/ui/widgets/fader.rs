@@ -160,9 +160,7 @@ pub(crate) fn fader(
         f64::from(NEAR_DB_PER_PT),
         &format_db(*value_db, 1),
     );
-    response.on_hover_text(
-        "Drag to change the level. Shift drags finely, the wheel steps 0.5 dB, and a double-click sets 0.0. Double-click the value to type one.",
-    )
+    response.on_hover_text(t!("widgets.fader.hint"))
 }
 
 fn measure(ui: &egui::Ui, text: &str, font_id: &FontId) -> f32 {

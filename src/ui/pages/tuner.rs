@@ -3,6 +3,8 @@
 
 mod gauge;
 
+use std::borrow::Cow;
+
 use eframe::egui;
 use egui::{Align, Align2, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
@@ -261,7 +263,7 @@ fn muted_strip(ui: &mut egui::Ui, colours: &Palette) {
     ui.painter().text(
         egui::pos2(rect.left() + 12.0, rect.center().y),
         Align2::LEFT_CENTER,
-        "Outputs and the metronome are muted while you tune",
+        t!("tuner.muted.notice"),
         font(Face::SansMedium, TypeRole::Secondary),
         colours.accent_text,
     );
@@ -316,17 +318,25 @@ fn readout(
     } else {
         "—".to_owned()
     };
-    for (index, (label, value)) in [("Target", target), ("Heard", heard)].iter().enumerate() {
+    for (index, (label, value)) in [
+        (t!("common.target"), target),
+        (t!("tuner.readout.heard"), heard),
+    ]
+    .iter()
+    .enumerate()
+    {
         let y = rect.top() + 108.0 + index as f32 * 18.0;
+        let label_font = font(Face::Sans, TypeRole::GridHeader);
+        let label_w = crate::ui::widgets::text_width(ui, label, &label_font);
         painter.text(
             egui::pos2(rect.left(), y),
             Align2::LEFT_TOP,
-            *label,
-            font(Face::Sans, TypeRole::GridHeader),
+            label,
+            label_font,
             tint(colours.text3),
         );
         painter.text(
-            egui::pos2(rect.left() + 52.0, y),
+            egui::pos2(rect.left() + label_w.max(52.0) + 8.0, y),
             Align2::LEFT_TOP,
             value,
             font(Face::Mono, TypeRole::Secondary),
@@ -363,15 +373,17 @@ fn readout(
 /// and both frequencies.
 fn readout_text(lead: &Lead, tuning: Option<&'static Tuning>) -> String {
     let Some((name, octave)) = note_label(lead, tuning) else {
-        return "No note".to_owned();
+        return t!("tuner.readout.no_note").into_owned();
     };
-    format!(
-        "{name}{octave}. {} cents. {}. {:.2} Hz target. {:.2} Hz heard.",
-        signed_cents(lead.cents),
-        state_text(lead.state),
-        lead.target_hz,
-        lead.detected_hz,
+    t!(
+        "tuner.readout.summary",
+        note = format!("{name}{octave}"),
+        cents = signed_cents(lead.cents),
+        state = state_text(lead.state),
+        target = format!("{:.2}", lead.target_hz),
+        heard = format!("{:.2}", lead.detected_hz),
     )
+    .into_owned()
 }
 
 /// The note as the preset spells it, flats included; chromatic falls back to
@@ -463,7 +475,7 @@ fn string_gauges(frame: &TunerFrame, tuning: &Tuning, lead: &Lead) -> Vec<gauge:
             let pinned = lead.pinned && lead.string == Some(index);
             gauge::GaugeFace {
                 column: Some(index),
-                title: name,
+                title: Cow::Borrowed(name),
                 cents: if playable {
                     row.map(|row| row.cents).unwrap_or(0.0)
                 } else {
@@ -502,7 +514,7 @@ fn level_and_confidence(ui: &mut egui::Ui, lead: &Lead, active: bool, colours: &
     };
     bar(
         ui,
-        "Level",
+        &t!("common.level"),
         &if active && lead.level_db.is_finite() {
             level_readout(lead.level_db)
         } else {
@@ -519,7 +531,7 @@ fn level_and_confidence(ui: &mut egui::Ui, lead: &Lead, active: bool, colours: &
     };
     bar(
         ui,
-        "Confidence",
+        &t!("tuner.meter.confidence"),
         &format!("{confidence:.2}"),
         confidence,
         colours.text2,
@@ -603,13 +615,14 @@ fn strings_section(
 ) {
     let tuning = view.tuning();
     ui.horizontal(|ui| {
+        let title = match tuning {
+            Some(tuning) => t!("tuner.strings.title_preset", tuning = tuning.name),
+            None => t!("tuner.strings.title"),
+        };
         ui.label(
-            RichText::new(match tuning {
-                Some(tuning) => format!("Strings · {}", tuning.name),
-                None => "Strings".to_owned(),
-            })
-            .font(font(Face::SansMedium, TypeRole::Secondary))
-            .color(colours.text3),
+            RichText::new(title)
+                .font(font(Face::SansMedium, TypeRole::Secondary))
+                .color(colours.text3),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if tuning.is_some() {
@@ -618,7 +631,7 @@ fn strings_section(
                     tuning.map(|tuning| tuning.strings.len()).unwrap_or(0),
                 );
                 ui.label(
-                    RichText::new(format!("{tuned} / {total} in tune"))
+                    RichText::new(t!("tuner.strings.count", tuned = tuned, total = total))
                         .font(font(Face::Mono, TypeRole::Secondary))
                         .color(colours.path[2]),
                 );
@@ -632,7 +645,7 @@ fn strings_section(
         ui.painter().text(
             rect.left_center(),
             Align2::LEFT_CENTER,
-            "Pick a tuning to see each string",
+            t!("tuner.strings.pick"),
             font(Face::Sans, TypeRole::Body),
             colours.text3,
         );
@@ -682,7 +695,7 @@ fn strings_section(
         }
         let cell_name = row.map(|row| row.name).unwrap_or(name);
         let label = if ghost {
-            format!("{cell_name}, harmonic")
+            t!("tuner.strings.harmonic_named", string = cell_name).into_owned()
         } else {
             string_cell_name(cell_name, pinned)
         };
@@ -788,9 +801,9 @@ fn strings_section(
             egui::pos2(cell.center().x, cell.top() + 78.0),
             Align2::CENTER_TOP,
             if ghost {
-                "Harmonic".to_owned()
+                t!("tuner.strings.harmonic").into_owned()
             } else if row.is_some() {
-                state_text(state).to_owned()
+                state_text(state)
             } else {
                 "—".to_owned()
             },
@@ -816,9 +829,9 @@ fn strings_section(
 /// the pin action.
 fn string_cell_name(name: &str, pinned: bool) -> String {
     if pinned {
-        format!("Unpin {name}")
+        t!("tuner.strings.unpin", string = name).into_owned()
     } else {
-        format!("Pin {name}")
+        t!("tuner.strings.pin", string = name).into_owned()
     }
 }
 
@@ -883,7 +896,7 @@ fn idle_panel(ui: &mut egui::Ui, state: EngineState, actions: &mut Actions, colo
     let (label, colour) = match state {
         EngineState::Starting => (engine_state_label(state), colours.accent_text),
         EngineState::Stopping => (engine_state_label(state), colours.warn),
-        _ => ("Start the bridge to tune", colours.text2),
+        _ => (t!("tuner.idle.start_hint"), colours.text2),
     };
     let can_start = matches!(state, EngineState::Idle | EngineState::Error);
     child.add_space(if can_start { 38.0 } else { 62.0 });
@@ -917,7 +930,7 @@ fn idle_panel(ui: &mut egui::Ui, state: EngineState, actions: &mut Actions, colo
                 widgets.open.bg_stroke = rim;
                 ui.add(
                     egui::Button::new(
-                        RichText::new("Start")
+                        RichText::new(t!("common.start"))
                             .font(font(Face::SansMedium, TypeRole::Control))
                             .color(colours.bar),
                     )
@@ -973,7 +986,7 @@ fn bottom_bar(
             }
             if !active {
                 ui.label(
-                    RichText::new("The gauge starts with the bridge")
+                    RichText::new(t!("tuner.bar.gauge_starts"))
                         .font(font(Face::Sans, TypeRole::GridHeader))
                         .color(colours.text3),
                 );
@@ -992,21 +1005,18 @@ fn bar_group(
 ) {
     match index {
         0 => {
-            group(ui, "Tuning", colours, |ui| {
+            group(ui, &t!("tuner.bar.tuning"), colours, |ui| {
                 tuning_picker(ui, view, actions, colours);
             });
         }
         1 => {
             group(ui, "A4", colours, |ui| {
-                let step = |ui: &mut egui::Ui, label: &str| {
-                    let name = if label == "−" {
-                        "Lower A4"
-                    } else {
-                        "Raise A4"
-                    };
+                let lower = t!("tuner.bar.a4_lower");
+                let raise = t!("tuner.bar.a4_raise");
+                let step = |ui: &mut egui::Ui, label: &str, name: &str| {
                     OutlineButton::new(label).name(name).show(ui).clicked()
                 };
-                if step(ui, "−") {
+                if step(ui, "−", &lower) {
                     actions.reference_hz =
                         Some((view.reference_hz - 1.0).clamp(REFERENCE_MIN_HZ, REFERENCE_MAX_HZ));
                 }
@@ -1015,14 +1025,14 @@ fn bar_group(
                         .font(font(Face::MonoMedium, TypeRole::Control))
                         .color(colours.text),
                 );
-                if step(ui, "+") {
+                if step(ui, "+", &raise) {
                     actions.reference_hz =
                         Some((view.reference_hz + 1.0).clamp(REFERENCE_MIN_HZ, REFERENCE_MAX_HZ));
                 }
             });
         }
         2 => {
-            group(ui, "In tune within", colours, |ui| {
+            group(ui, &t!("tuner.bar.tolerance"), colours, |ui| {
                 let mut choice = TunerTolerance::ALL
                     .iter()
                     .position(|tolerance| *tolerance == view.tolerance)
@@ -1037,29 +1047,31 @@ fn bar_group(
             });
         }
         3 => {
-            group(ui, "Input", colours, |ui| {
+            group(ui, &t!("common.input"), colours, |ui| {
                 let mut choice = TunerChannel::ALL
                     .iter()
                     .position(|channel| *channel == view.channel)
                     .unwrap_or(2);
-                let labels: Vec<&str> = TunerChannel::ALL
+                let labels: Vec<Cow<'static, str>> = TunerChannel::ALL
                     .iter()
-                    .map(|channel| channel.label())
+                    .copied()
+                    .map(channel_label)
                     .collect();
+                let labels: Vec<&str> = labels.iter().map(|label| &**label).collect();
                 if segmented(ui, &mut choice, &labels).changed() {
                     actions.channel = TunerChannel::ALL.get(choice).copied();
                 }
             });
         }
         4 => {
-            group(ui, "Listen", colours, |ui| {
+            group(ui, &t!("tuner.bar.listen"), colours, |ui| {
                 let mut single = view.listen == TunerListen::Single;
-                if chip(ui, &mut single, "Single note").changed() {
+                if chip(ui, &mut single, &t!("tuner.listen.single")).changed() {
                     actions.listen = Some(TunerListen::Single);
                 }
                 let mut all = view.listen == TunerListen::All;
                 let response = ui.add_enabled_ui(view.preset.is_some(), |ui| {
-                    chip(ui, &mut all, "All strings")
+                    chip(ui, &mut all, &t!("tuner.listen.all"))
                 });
                 if response.inner.changed() {
                     actions.listen = Some(TunerListen::All);
@@ -1067,25 +1079,31 @@ fn bar_group(
                 if view.preset.is_none() {
                     response
                         .inner
-                        .on_disabled_hover_text("Pick a tuning to listen to each string");
+                        .on_disabled_hover_text(t!("tuner.listen.all_disabled"));
                 }
             });
         }
         5 => {
-            group(ui, "Mute while tuning", colours, |ui| {
+            group(ui, &t!("tuner.bar.mute"), colours, |ui| {
                 let mut on = view.auto_mute;
-                let label = if on { "On" } else { "Off" };
-                if chip(ui, &mut on, label).changed() {
+                let label = if on {
+                    t!("common.on")
+                } else {
+                    t!("common.off")
+                };
+                if chip(ui, &mut on, &label).changed() {
                     actions.auto_mute = Some(on);
                 }
             });
         }
         6 => {
-            group(ui, "Display", colours, |ui| {
+            group(ui, &t!("tuner.bar.display"), colours, |ui| {
                 // `TunerDisplay` stores Strobe first.  The control lists
                 // Needle first, so the index is not the enum's order.
                 let mut choice = display_choice(view.display);
-                if segmented(ui, &mut choice, &["Needle", "Strobe"]).changed() {
+                let needle = t!("tuner.display.needle");
+                let strobe = t!("tuner.display.strobe");
+                if segmented(ui, &mut choice, &[&*needle, &*strobe]).changed() {
                     actions.display = Some(display_from_choice(choice));
                 }
             });
@@ -1094,7 +1112,16 @@ fn bar_group(
     }
 }
 
-/// Index into the Display control, `["Needle", "Strobe"]`.
+/// Sum is the one input choice that is a word; the channel letters stay.
+fn channel_label(channel: TunerChannel) -> Cow<'static, str> {
+    match channel {
+        TunerChannel::Sum => t!("tuner.bar.input_sum"),
+        TunerChannel::Left => Cow::Borrowed(TunerChannel::Left.label()),
+        TunerChannel::Right => Cow::Borrowed(TunerChannel::Right.label()),
+    }
+}
+
+/// Index into the Display control: 0 is the needle, 1 the strobe.
 fn display_choice(display: TunerDisplay) -> usize {
     match display {
         TunerDisplay::Needle => 0,
@@ -1130,7 +1157,7 @@ fn small_font() -> egui::FontId {
 fn tuning_picker(ui: &mut egui::Ui, view: &View, actions: &mut Actions, colours: &Palette) {
     let selected = match view.tuning() {
         Some(tuning) => format!("{} · {}", group_prefix(tuning.group), tuning.name),
-        None => "Chromatic".to_owned(),
+        None => t!("tuner.picker.chromatic").into_owned(),
     };
     egui::ComboBox::from_id_salt("tuner_tuning")
         .width(220.0)
@@ -1143,7 +1170,7 @@ fn tuning_picker(ui: &mut egui::Ui, view: &View, actions: &mut Actions, colours:
         .show_ui(ui, |ui| {
             ui.set_min_width(260.0);
             if ui
-                .selectable_label(view.preset.is_none(), "Chromatic · any note")
+                .selectable_label(view.preset.is_none(), t!("tuner.picker.chromatic_any"))
                 .clicked()
             {
                 actions.preset = Some(None);
@@ -1151,7 +1178,7 @@ fn tuning_picker(ui: &mut egui::Ui, view: &View, actions: &mut Actions, colours:
             for group in TuningGroup::ALL {
                 ui.add_space(3.0);
                 ui.label(
-                    RichText::new(group.label())
+                    RichText::new(group_header(group))
                         .font(font(Face::SansMedium, TypeRole::GridHeader))
                         .color(colours.text3),
                 );
@@ -1190,13 +1217,13 @@ fn state_colour(colours: &Palette, state: TuneState, cents: f32) -> Color32 {
     }
 }
 
-fn state_text(state: TuneState) -> &'static str {
+fn state_text(state: TuneState) -> String {
     match state {
-        TuneState::Centered => "Centered",
-        TuneState::InTune => "In tune",
-        TuneState::Flat => "Tune up",
-        TuneState::Sharp => "Tune down",
-        TuneState::Silent => "Listening",
+        TuneState::Centered => t!("tuner.state.centered").into_owned(),
+        TuneState::InTune => t!("tuner.state.in_tune").into_owned(),
+        TuneState::Flat => t!("tuner.state.tune_up").into_owned(),
+        TuneState::Sharp => t!("tuner.state.tune_down").into_owned(),
+        TuneState::Silent => t!("tuner.state.listening").into_owned(),
     }
 }
 
@@ -1241,11 +1268,19 @@ fn tuning_count(frame: &TunerFrame, total: usize) -> (usize, usize) {
     (tuned, total)
 }
 
-fn group_prefix(group: TuningGroup) -> &'static str {
+fn group_prefix(group: TuningGroup) -> Cow<'static, str> {
     match group {
-        TuningGroup::Guitar6 => "Guitar",
-        TuningGroup::Extended => "Extended",
-        TuningGroup::Bass => "Bass",
+        TuningGroup::Guitar6 => t!("tuner.picker.group_guitar"),
+        TuningGroup::Extended => t!("tuner.picker.group_extended"),
+        TuningGroup::Bass => t!("tuner.picker.group_bass"),
+    }
+}
+
+fn group_header(group: TuningGroup) -> Cow<'static, str> {
+    match group {
+        TuningGroup::Guitar6 => t!("tuner.picker.header_guitar"),
+        TuningGroup::Extended => t!("tuner.picker.header_extended"),
+        TuningGroup::Bass => t!("tuner.picker.header_bass"),
     }
 }
 

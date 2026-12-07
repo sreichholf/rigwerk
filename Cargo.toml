@@ -14,12 +14,20 @@ resolver = "2"
 
 [dependencies]
 # accesskit exposes the widget tree to screen readers (AT-SPI, UI Automation).
-eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "glow", "persistence"] }
+# `system_fonts` draws a script the bundled Plex subsets lack, from the
+# platform's own fonts.  `fontique` asks for `parlance` 0.1.2, which needs
+# Rust 1.96; Cargo.lock holds 0.1.1 for the 1.95 pin.
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "glow", "persistence", "system_fonts"] }
 egui = "0.37"
 serde = { version = "1", features = ["derive"] }
 # The format eframe stores preferences in; used directly so a damaged saved
 # entry can be skipped (and an unreadable file kept) instead of lost.
 ron = "0.12"
+# UI text.  The catalogue is compiled into the binary; a language change
+# only swaps which strings `t!` looks up.
+rust-i18n = "4"
+# The language a first launch follows when no choice is saved.
+sys-locale = "0.3"
 cpal = "0.18"
 # PNG for screenshots, ICO for the embedded window and About icon.
 image = { version = "0.25", default-features = false, features = ["png", "ico"] }
@@ -42,6 +50,8 @@ rigwerk-audio = { path = "crates/rigwerk-audio" }
 rigwerk-audio = { path = "crates/rigwerk-audio", features = ["test-support"] }
 # The file input tests write the WAVs they open.
 hound = "3.5.1"
+# The catalogue tests read `locales/` the same way the build does.
+serde_yaml = "0.9"
 
 [target.'cfg(windows)'.dependencies]
 # `realtime` registers cpal's own WASAPI stream threads with MMCSS "Audio"

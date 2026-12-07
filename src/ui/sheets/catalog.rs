@@ -34,9 +34,9 @@ pub(crate) struct CatalogRow<'a> {
 /// folder is readable and holds nothing of the kind this sheet lists.
 pub(crate) fn catalog_empty_note(folder: &str, no_files: &str) -> String {
     if folder.is_empty() {
-        "Browse for a folder, or paste its path.".to_owned()
+        t!("sheets.catalog.empty_hint").to_string()
     } else if !std::path::Path::new(folder).is_dir() {
-        "That folder can't be read.".to_owned()
+        t!("sheets.catalog.unreadable").to_string()
     } else {
         no_files.to_owned()
     }

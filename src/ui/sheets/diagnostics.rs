@@ -1,6 +1,8 @@
 //! Diagnostics.  It keeps scan notes and quantum failures that the live
 //! status line replaces.
 
+use std::borrow::Cow;
+
 use crate::app::LogTone;
 
 use eframe::egui;
@@ -11,14 +13,14 @@ use crate::app::screen::format_ms;
 use crate::app::{RigWerkApp, ACTIVITY_LOG_CAP};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
-use crate::ui::widgets::{engine_state_label, segmented, status_dot};
+use crate::ui::widgets::{engine_state_label, engine_state_word, segmented, status_dot};
 
 use crate::ui::widgets::OutlineButton;
 
 pub(crate) fn dsp_text(dsp: Option<rigwerk_audio::DspTime>) -> String {
     match dsp {
         Some(time) if time.block_ns > 0 => format!(
-            "{:.2} ms avg · {:.2} ms peak of {:.1} ms · {:.0}% / {:.0}%",
+            "{:.2} ms avg · {:.2} ms peak of {:.1} ms · {:.0} % / {:.0} %",
             time.avg_ns as f32 / 1e6,
             time.peak_ns as f32 / 1e6,
             time.block_ns as f32 / 1e6,
@@ -69,7 +71,7 @@ fn percent_text(stats: &rigwerk_audio::LockStats) -> String {
     }
 }
 
-/// The card and the export share this wording.
+/// The export's wording; the card reads its translated copy.
 const COUNTS_CAPTION: &str = "Chain counts are callbacks the path tried to process. Effect counts cover only callbacks in which the chain ran. An effect pauses while it restarts, and stays paused after a failed start.";
 
 /// Normal, not a fault.
@@ -97,6 +99,56 @@ fn chain_lock_text(report: &rigwerk_audio::PluginLockReport) -> String {
             percent_text(&report.chain)
         )
     }
+}
+
+/// The Performance card's copies of the lines above.  The report keeps the
+/// English wording.
+fn dsp_card_text(dsp: Option<rigwerk_audio::DspTime>) -> String {
+    match dsp {
+        Some(time) if time.block_ns > 0 => t!(
+            "sheets.diagnostics.card_dsp",
+            avg = format!("{:.2}", time.avg_ns as f32 / 1e6),
+            peak = format!("{:.2}", time.peak_ns as f32 / 1e6),
+            block = format!("{:.1}", time.block_ns as f32 / 1e6),
+            avg_share = format!("{:.0}", time.avg_share() * 100.0),
+            peak_share = format!("{:.0}", time.peak_share() * 100.0)
+        )
+        .into_owned(),
+        _ => t!("sheets.diagnostics.card_not_running").into_owned(),
+    }
+}
+
+fn callback_card_text(count: u64) -> String {
+    if count == 1 {
+        t!("sheets.diagnostics.card_callback_one").into_owned()
+    } else {
+        t!("sheets.diagnostics.card_callback_other", count = count).into_owned()
+    }
+}
+
+fn chain_lock_card_text(report: &rigwerk_audio::PluginLockReport) -> String {
+    if report.chain_poisoned {
+        t!("sheets.diagnostics.card_chain_poisoned").into_owned()
+    } else {
+        t!(
+            "sheets.diagnostics.card_chain_lock",
+            skipped = report.chain.skipped(),
+            attempts = callback_card_text(report.chain.attempts),
+            percent = percent_text(&report.chain)
+        )
+        .into_owned()
+    }
+}
+
+fn effect_card_text(name: &str, stats: &rigwerk_audio::LockStats) -> String {
+    t!(
+        "sheets.diagnostics.card_effect",
+        name = name,
+        skipped = stats.skipped(),
+        attempts = callback_card_text(stats.attempts),
+        percent = percent_text(stats)
+    )
+    .into_owned()
 }
 
 fn log_mark(colours: &Palette, tone: LogTone) -> Color32 {
@@ -132,16 +184,24 @@ fn kicker(text: &str, colours: &Palette) -> RichText {
         .color(colours.text3)
 }
 
-const TABS: [(&str, crate::app::screen::DiagnosticsTab); 5] = [
-    ("Log", crate::app::screen::DiagnosticsTab::Log),
-    (
-        "Performance",
-        crate::app::screen::DiagnosticsTab::Performance,
-    ),
-    ("Latency", crate::app::screen::DiagnosticsTab::Latency),
-    ("Scan", crate::app::screen::DiagnosticsTab::Scan),
-    ("Status", crate::app::screen::DiagnosticsTab::Status),
+const TABS: [crate::app::screen::DiagnosticsTab; 5] = [
+    crate::app::screen::DiagnosticsTab::Log,
+    crate::app::screen::DiagnosticsTab::Performance,
+    crate::app::screen::DiagnosticsTab::Latency,
+    crate::app::screen::DiagnosticsTab::Scan,
+    crate::app::screen::DiagnosticsTab::Status,
 ];
+
+fn tab_label(tab: crate::app::screen::DiagnosticsTab) -> Cow<'static, str> {
+    use crate::app::screen::DiagnosticsTab;
+    match tab {
+        DiagnosticsTab::Log => t!("common.log"),
+        DiagnosticsTab::Performance => t!("sheets.diagnostics.tab_performance"),
+        DiagnosticsTab::Latency => t!("common.latency"),
+        DiagnosticsTab::Scan => t!("sheets.diagnostics.tab_scan"),
+        DiagnosticsTab::Status => t!("common.status"),
+    }
+}
 
 /// The ribbon position of `tab`.  Exhaustive, so a new variant cannot be
 /// drawn without a row in [`TABS`].
@@ -211,6 +271,15 @@ impl RigWerkApp {
         }
     }
 
+    fn bridge_status_card_line(&self) -> String {
+        let status = self.engine_bridge_status();
+        if status.is_empty() {
+            t!("sheets.diagnostics.card_waiting").into_owned()
+        } else {
+            status
+        }
+    }
+
     fn path_dsp_lines(&self) -> Vec<(crate::app::paths::PathInfo, String)> {
         self.path_infos()
             .into_iter()
@@ -226,7 +295,7 @@ impl RigWerkApp {
         lines.push("RigWerk diagnostics".to_owned());
         lines.push(format!(
             "Engine: {}",
-            engine_state_label(self.engine_state())
+            engine_state_word(self.engine_state())
         ));
         lines.push(format!("Bridge status: {}", self.bridge_status_line()));
         if let Some(error) = self.visible_error() {
@@ -331,10 +400,11 @@ impl RigWerkApp {
     fn diagnostics_tabs(&mut self, ui: &mut egui::Ui) {
         // One list, so a tab cannot be labelled by one entry and drawn from
         // another.
-        let labels = TABS.map(|(label, _)| label);
+        let labels = TABS.map(tab_label);
+        let refs: Vec<&str> = labels.iter().map(|label| label.as_ref()).collect();
         let mut index = tab_index(self.chrome.diagnostics_tab);
-        if segmented(ui, &mut index, &labels).changed() {
-            self.chrome.diagnostics_tab = TABS[index].1;
+        if segmented(ui, &mut index, &refs).changed() {
+            self.chrome.diagnostics_tab = TABS[index];
         }
         ui.add_space(8.0);
     }
@@ -346,10 +416,14 @@ impl RigWerkApp {
         let tab = self.chrome.diagnostics_tab;
         if tab == crate::app::screen::DiagnosticsTab::Status {
             group(ui, width, |ui| {
-                ui.label(kicker("Bridge", &colours));
+                ui.label(kicker(&t!("sheets.diagnostics.bridge"), &colours));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label(mono_line("Engine", colours.text3, TypeRole::GridHeader));
+                    ui.label(mono_line(
+                        t!("common.engine"),
+                        colours.text3,
+                        TypeRole::GridHeader,
+                    ));
                     ui.label(sans(
                         engine_state_label(self.engine_state()),
                         colours.text,
@@ -357,10 +431,14 @@ impl RigWerkApp {
                     ));
                 });
                 ui.horizontal(|ui| {
-                    ui.label(mono_line("Status", colours.text3, TypeRole::GridHeader));
+                    ui.label(mono_line(
+                        t!("common.status"),
+                        colours.text3,
+                        TypeRole::GridHeader,
+                    ));
                     ui.add(
                         egui::Label::new(sans(
-                            self.bridge_status_line(),
+                            self.bridge_status_card_line(),
                             colours.text,
                             TypeRole::Control,
                         ))
@@ -369,10 +447,14 @@ impl RigWerkApp {
                 });
                 if let Some(error) = self.visible_error() {
                     ui.horizontal(|ui| {
-                        ui.label(mono_line("Error", colours.text3, TypeRole::GridHeader));
+                        ui.label(mono_line(
+                            t!("common.error"),
+                            colours.text3,
+                            TypeRole::GridHeader,
+                        ));
                         ui.add(
                             egui::Label::new(sans(
-                                format!("Bridge error: {error}"),
+                                t!("sheets.diagnostics.bridge_error", error = error),
                                 colours.error_text,
                                 TypeRole::Control,
                             ))
@@ -382,11 +464,15 @@ impl RigWerkApp {
                 }
                 let quantum = self.engine_quantum_note().map(str::to_owned);
                 let (quantum_text, quantum_color) = match quantum.as_deref() {
-                    Some(note) => (note, colours.warn),
-                    None => ("No restore problem.", colours.text2),
+                    Some(note) => (Cow::Borrowed(note), colours.warn),
+                    None => (t!("sheets.diagnostics.no_restore"), colours.text2),
                 };
                 ui.horizontal(|ui| {
-                    ui.label(mono_line("Graph", colours.text3, TypeRole::GridHeader));
+                    ui.label(mono_line(
+                        t!("sheets.diagnostics.graph"),
+                        colours.text3,
+                        TypeRole::GridHeader,
+                    ));
                     ui.add(
                         egui::Label::new(sans(quantum_text, quantum_color, TypeRole::Control))
                             .wrap(),
@@ -398,26 +484,33 @@ impl RigWerkApp {
             ui.add_space(10.0);
             group(ui, width, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(kicker("Latency · estimate and measurement", &colours));
+                    ui.label(kicker(&t!("sheets.diagnostics.latency_kicker"), &colours));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let measuring = self.calibration.is_measuring();
                         let blocker = self.calibration_blocker();
-                        if OutlineButton::new("Measure loopback…").show(ui).clicked() {
+                        if OutlineButton::new(&t!("sheets.diagnostics.measure_loopback"))
+                            .show(ui)
+                            .clicked()
+                        {
                             self.calibration.open = true;
                         }
                         if measuring {
-                            ui.label(mono_line("Measuring", colours.warn, TypeRole::GridHeader))
-                                .on_hover_text("The clock output stays muted while it measures.");
+                            ui.label(mono_line(
+                                t!("sheets.diagnostics.measuring"),
+                                colours.warn,
+                                TypeRole::GridHeader,
+                            ))
+                            .on_hover_text(t!("sheets.diagnostics.measure_muted_hint"));
                         } else if let Some(reason) = blocker {
                             ui.label(mono_line(
-                                "Bridge needed",
+                                t!("sheets.diagnostics.bridge_needed"),
                                 colours.text3,
                                 TypeRole::GridHeader,
                             ))
-                            .on_hover_text(reason);
+                            .on_hover_text(reason.text());
                         } else {
                             ui.label(mono_line(
-                                "Loopback ready",
+                                t!("sheets.diagnostics.loopback_ready"),
                                 colours.path[2],
                                 TypeRole::GridHeader,
                             ));
@@ -429,55 +522,56 @@ impl RigWerkApp {
                 for part in &budget.parts {
                     budget_row(
                         ui,
-                        part.label,
+                        &part.label.text(),
                         &part.value_text(),
                         match part.source {
                             crate::app::budget::LatencySource::Measured => colours.accent,
                             _ => colours.text2,
                         },
-                        part.source.label(),
-                        &part.detail,
+                        &part.source.label(),
+                        &part.detail.text(),
                     );
                 }
                 ui.add_space(3.0);
+                let gap = budget.estimate_gap.as_ref().map_or_else(
+                    || crate::app::budget::estimate_gap_note_text().into_owned(),
+                    crate::app::budget::EstimateGap::text,
+                );
                 budget_row(
                     ui,
-                    "= Estimated latency",
+                    &t!("sheets.diagnostics.estimated_row"),
                     &format_ms(budget.estimate_ms),
                     colours.warn,
-                    "estimated",
-                    budget
-                        .estimate_gap
-                        .as_deref()
-                        .unwrap_or(crate::app::budget::ESTIMATE_GAP_NOTE),
+                    &t!("common.estimated"),
+                    &gap,
                 );
                 ui.add_space(3.0);
                 match &budget.measured {
                     Some(measured) => budget_row(
                         ui,
-                        "Measured loopback",
+                        &t!("sheets.diagnostics.measured_loopback"),
                         &format_ms(measured.latency_ms),
                         if budget.stale.is_some() {
                             colours.warn
                         } else {
                             colours.accent
                         },
-                        "measured",
-                        &measured.summary(budget.stale.as_deref()),
+                        &t!("common.measured"),
+                        &measured.summary_text(budget.stale.as_ref()),
                     ),
                     None => budget_row(
                         ui,
-                        "Measured loopback",
-                        "not measured",
+                        &t!("sheets.diagnostics.measured_loopback"),
+                        &t!("sheets.diagnostics.not_measured"),
                         colours.text2,
                         "—",
-                        "Measure with a cable or microphone loopback. The estimate above is not a measurement.",
+                        &t!("sheets.diagnostics.measure_note"),
                     ),
                 }
                 ui.add_space(4.0);
                 ui.add(
                     egui::Label::new(sans(
-                        crate::app::budget::LEGS_NOTE,
+                        crate::app::budget::legs_note_text(),
                         colours.text3,
                         TypeRole::Secondary,
                     ))
@@ -485,7 +579,7 @@ impl RigWerkApp {
                 );
                 ui.add_space(2.0);
                 ui.label(sans(
-                    "Reported means the driver, graph or a plugin said so; planned is the buffer and rate asked for before the driver or graph has reported the ones it runs at; setting is RigWerk's own bridge buffer; estimated is added here from those readings; measured is a click that went out through the loopback and came back.",
+                    t!("sheets.diagnostics.sources_note"),
                     colours.text3,
                     TypeRole::Secondary,
                 ));
@@ -494,17 +588,25 @@ impl RigWerkApp {
         if tab == crate::app::screen::DiagnosticsTab::Performance {
             ui.add_space(10.0);
             group(ui, width, |ui| {
-                ui.label(kicker("DSP load", &colours));
+                ui.label(kicker(
+                    &t!("sheets.diagnostics.performance_kicker"),
+                    &colours,
+                ));
                 ui.add_space(6.0);
                 egui::Grid::new("diagnostics_paths")
                     .num_columns(3)
                     .spacing([18.0, 4.0])
                     .show(ui, |ui| {
-                        for header in ["Path", "Chain latency", "DSP per buffer · avg / peak"] {
+                        let headers = [
+                            t!("common.path"),
+                            t!("sheets.diagnostics.header_chain_latency"),
+                            t!("sheets.diagnostics.header_dsp"),
+                        ];
+                        for header in headers {
                             ui.label(mono_line(header, colours.text3, TypeRole::GridHeader));
                         }
                         ui.end_row();
-                        for (info, dsp) in self.path_dsp_lines() {
+                        for info in self.path_infos() {
                             ui.horizontal(|ui| {
                                 status_dot(ui, path_mark(&colours, info.colour_index));
                                 ui.label(sans(&info.name, colours.text, TypeRole::Body));
@@ -514,15 +616,17 @@ impl RigWerkApp {
                                 colours.text2,
                                 TypeRole::GridHeader,
                             ));
-                            let time = self.engine_path_dsp_time(info.slot).unwrap_or_default();
-                            ui.label(mono_line(
-                                dsp,
-                                dsp_colour(&colours, time),
-                                TypeRole::GridHeader,
-                            ));
+                            let time = self.engine_path_dsp_time(info.slot);
+                            let colour =
+                                time.map_or(colours.text2, |time| dsp_colour(&colours, time));
+                            ui.label(mono_line(dsp_card_text(time), colour, TypeRole::GridHeader));
                             ui.end_row();
                         }
-                        ui.label(sans("Callback", colours.text, TypeRole::Body));
+                        ui.label(sans(
+                            t!("sheets.diagnostics.callback"),
+                            colours.text,
+                            TypeRole::Body,
+                        ));
                         ui.label(mono_line("—", colours.text3, TypeRole::GridHeader));
                         let total = self.engine_total_dsp_time();
                         let colour = match self.issue_state.dsp.severity() {
@@ -530,12 +634,16 @@ impl RigWerkApp {
                             Some(IssueSeverity::Warning) => colours.warn,
                             None => dsp_colour(&colours, total.unwrap_or_default()),
                         };
-                        ui.label(mono_line(dsp_text(total), colour, TypeRole::GridHeader));
+                        ui.label(mono_line(
+                            dsp_card_text(total),
+                            colour,
+                            TypeRole::GridHeader,
+                        ));
                         ui.end_row();
                     });
                 ui.add_space(4.0);
                 ui.label(sans(
-                    "Time the mixer spends on each path's chain per buffer (channel maps, EQs, gate, effects), smoothed and as a peak that decays over about two seconds, against the buffer's time. The callback row is the whole mixer run, staging, resampler and output map included. The buffer is the graph buffer on the PipeWire duplex path, the output buffer otherwise.",
+                    t!("sheets.diagnostics.dsp_note"),
                     colours.text3,
                     TypeRole::Secondary,
                 ));
@@ -557,10 +665,7 @@ impl RigWerkApp {
 
             ui.add_space(10.0);
             group(ui, width, |ui| {
-                ui.label(kicker(
-                    "Plugin callbacks · skipped or paused / attempted",
-                    &colours,
-                ));
+                ui.label(kicker(&t!("sheets.diagnostics.plugin_kicker"), &colours));
                 ui.add_space(6.0);
                 let reports: Vec<_> = self
                     .path_infos()
@@ -578,7 +683,7 @@ impl RigWerkApp {
                 });
                 if !any_attempts {
                     ui.label(sans(
-                        "No plugin callbacks yet.",
+                        t!("sheets.diagnostics.no_callbacks"),
                         colours.text2,
                         TypeRole::Body,
                     ));
@@ -600,7 +705,7 @@ impl RigWerkApp {
                         ui.horizontal(|ui| {
                             ui.add_space(16.0);
                             ui.label(mono_line(
-                                chain_lock_text(report),
+                                chain_lock_card_text(report),
                                 if report.chain_poisoned || report.chain.skipped() > 0 {
                                     colours.warn
                                 } else {
@@ -614,7 +719,7 @@ impl RigWerkApp {
                             ui.horizontal(|ui| {
                                 ui.add_space(16.0);
                                 ui.label(mono_line(
-                                    NO_EFFECT_TRIED,
+                                    t!("sheets.diagnostics.card_no_effect_tried"),
                                     colours.text2,
                                     TypeRole::GridHeader,
                                 ));
@@ -627,16 +732,14 @@ impl RigWerkApp {
                             let name = views
                                 .get(index)
                                 .map(|view| view.name.clone())
-                                .unwrap_or_else(|| format!("Effect {}", index + 1));
+                                .unwrap_or_else(|| {
+                                    t!("sheets.diagnostics.card_effect_name", number = index + 1)
+                                        .into_owned()
+                                });
                             ui.horizontal(|ui| {
                                 ui.add_space(16.0);
                                 ui.label(mono_line(
-                                    format!(
-                                        "{name}: {} paused of {} ({})",
-                                        effect.skipped(),
-                                        callback_text(effect.attempts),
-                                        percent_text(effect)
-                                    ),
+                                    effect_card_text(&name, effect),
                                     if effect.skipped() > 0 {
                                         colours.warn
                                     } else {
@@ -648,10 +751,17 @@ impl RigWerkApp {
                         }
                     }
                     ui.add_space(6.0);
-                    ui.label(sans(COUNTS_CAPTION, colours.text3, TypeRole::Secondary));
+                    ui.label(sans(
+                        t!("sheets.diagnostics.card_counts_caption"),
+                        colours.text3,
+                        TypeRole::Secondary,
+                    ));
                 }
                 ui.add_space(6.0);
-                if OutlineButton::new("Reset all").show(ui).clicked() {
+                if OutlineButton::new(&t!("sheets.diagnostics.reset_all"))
+                    .show(ui)
+                    .clicked()
+                {
                     self.reset_plugin_lock_counters();
                     self.push_log("Plugin callback counters reset.", LogTone::Teal);
                 }
@@ -660,10 +770,14 @@ impl RigWerkApp {
         if tab == crate::app::screen::DiagnosticsTab::Scan {
             ui.add_space(10.0);
             group(ui, width, |ui| {
-                ui.label(kicker("Scan notes", &colours));
+                ui.label(kicker(&t!("sheets.diagnostics.scan_kicker"), &colours));
                 ui.add_space(6.0);
                 if self.devices.inventory.notes.is_empty() {
-                    ui.label(sans("No scan notes.", colours.text2, TypeRole::Body));
+                    ui.label(sans(
+                        t!("sheets.diagnostics.no_scan_notes"),
+                        colours.text2,
+                        TypeRole::Body,
+                    ));
                 } else {
                     for note in &self.devices.inventory.notes {
                         ui.add(
@@ -676,12 +790,18 @@ impl RigWerkApp {
         if tab == crate::app::screen::DiagnosticsTab::Log {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if OutlineButton::new("Copy").show(ui).clicked() {
+                if OutlineButton::new(&t!("sheets.diagnostics.copy"))
+                    .show(ui)
+                    .clicked()
+                {
                     let report = self.diagnostics_text();
                     ui.ctx().copy_text(report);
                     self.push_log("Diagnostics copied to the clipboard.", LogTone::Teal);
                 }
-                if OutlineButton::new("Export").show(ui).clicked() {
+                if OutlineButton::new(&t!("sheets.diagnostics.export"))
+                    .show(ui)
+                    .clicked()
+                {
                     let report = self.diagnostics_text();
                     match self.save_diagnostics_report(&report) {
                         Ok(path) => self.push_log(
@@ -698,17 +818,21 @@ impl RigWerkApp {
                 ));
             });
             ui.label(sans(
-                "Newest first. Copy and export list the log oldest first.",
+                t!("sheets.diagnostics.newest_first"),
                 colours.text3,
                 TypeRole::Secondary,
             ));
 
             ui.add_space(10.0);
             group(ui, width, |ui| {
-                ui.label(kicker("Activity", &colours));
+                ui.label(kicker(&t!("sheets.diagnostics.activity"), &colours));
                 ui.add_space(6.0);
                 if self.log.is_empty() {
-                    ui.label(sans("No activity yet.", colours.text2, TypeRole::Body));
+                    ui.label(sans(
+                        t!("sheets.diagnostics.no_activity"),
+                        colours.text2,
+                        TypeRole::Body,
+                    ));
                 } else {
                     for entry in self.log.iter().rev() {
                         ui.horizontal(|ui| {

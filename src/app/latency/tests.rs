@@ -1,5 +1,6 @@
 use super::{
     civil_from_days, output_mode_key, utc_stamp, LatencyConditions, LoopbackKind, MeasuredLatency,
+    StaleReason,
 };
 use rigwerk_audio::{EngineState, OutputMode};
 
@@ -108,7 +109,7 @@ fn every_changed_condition_marks_the_measurement_stale() {
             .stale_reason(&now)
             .unwrap_or_else(|| panic!("{what} did not mark the measurement stale"));
         assert!(
-            reason.contains(expected),
+            reason.word().contains(expected),
             "{what}: expected {expected:?}, got {reason:?}"
         );
     }
@@ -170,7 +171,10 @@ fn sanitizing_clamps_the_confidence() {
 
 #[test]
 fn the_summary_says_measured_and_names_the_stale_reason() {
-    let text = measurement().summary(Some("the output rate changed"));
+    let text = measurement().summary_word(Some(&StaleReason::OutputRate {
+        from: 48_000,
+        to: 44_100,
+    }));
     assert!(text.contains("22 ms"));
     assert!(text.contains("1032 smp"));
     assert!(
@@ -185,12 +189,24 @@ fn the_summary_says_measured_and_names_the_stale_reason() {
 }
 
 #[test]
+fn the_ui_line_reads_the_same_as_the_report_in_english() {
+    let stale = StaleReason::OutputRate {
+        from: 48_000,
+        to: 44_100,
+    };
+    assert_eq!(
+        measurement().summary_text(Some(&stale)),
+        measurement().summary_word(Some(&stale))
+    );
+}
+
+#[test]
 fn an_unknown_stored_mode_reads_unknown_not_the_raw_token() {
     let text = MeasuredLatency {
         output_mode: "hand-edited".to_owned(),
         ..measurement()
     }
-    .summary(None);
+    .summary_word(None);
     assert!(text.contains("unknown"), "{text}");
     assert!(!text.contains("hand-edited"), "{text}");
 }

@@ -1,6 +1,8 @@
 //! Level meters.  A sample at or above 0 dBFS latches `error` until the bar
 //! is clicked.
 
+use std::borrow::Cow;
+
 use eframe::egui;
 use egui::{CornerRadius, Rect, Sense, Stroke, Vec2};
 
@@ -145,9 +147,9 @@ pub(crate) fn vertical_meter(
     }
     let value = super::format_db(loudest, 1);
     let name = if clickable {
-        format!("{label}, clipped")
+        t!("widgets.meter.clipped", label = label)
     } else {
-        label.to_owned()
+        Cow::Borrowed(label)
     };
     row_info(&response, egui::Role::Meter, true, name, None, Some(value));
     response

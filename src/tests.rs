@@ -29,6 +29,17 @@ const BANNED: &[&str] = &[
     "reamp track",
 ];
 
+/// §2.1 bans these for a buffer size.  They stay out of `BANNED` because
+/// the platform's own code may name them (`quantum` in PipeWire, `period`
+/// in ALSA); only a catalogue value is a string a person reads.
+const BUFFER_WORDS: &[&str] = &[
+    "block", "blocks", "period", "periods", "step", "steps", "chunk", "chunks", "quantum",
+];
+
+/// A NAM model block is a stage, not a buffer.  Every `sheets.nam.*` value
+/// uses it that way; `sheets.cab.intro` places those blocks in the chain.
+const NAM_BLOCK_KEYS: &[&str] = &["sheets.cab.intro"];
+
 /// The platform's own term (`quantum` in PipeWire, `endpoint` in WASAPI).
 /// A literal here may use any banned word.
 const PLATFORM: &[&str] = &[
@@ -249,6 +260,130 @@ fn read_raw(chars: &[char], start: usize, hashes: usize) -> (String, usize) {
     (chars[start..].iter().collect(), index)
 }
 
+/// The keys `t!` is called with, and the lines whose argument is not a
+/// string literal.  Comments and string literals are skipped, so a key
+/// named in prose does not count.
+fn translation_keys(source: &str) -> (Vec<(usize, String)>, Vec<usize>) {
+    let chars: Vec<char> = source.chars().collect();
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    let mut keys = Vec::new();
+    let mut dynamic = Vec::new();
+    let mut line = 1;
+    let mut index = 0;
+    while index < chars.len() {
+        let c = chars[index];
+        let next = chars.get(index + 1).copied();
+        match c {
+            '\n' => {
+                line += 1;
+                index += 1;
+            }
+            '/' if next == Some('/') => {
+                while index < chars.len() && chars[index] != '\n' {
+                    index += 1;
+                }
+            }
+            '/' if next == Some('*') => {
+                let mut depth = 0;
+                while index < chars.len() {
+                    if chars[index] == '/' && chars.get(index + 1) == Some(&'*') {
+                        depth += 1;
+                        index += 2;
+                    } else if chars[index] == '*' && chars.get(index + 1) == Some(&'/') {
+                        depth -= 1;
+                        index += 2;
+                        if depth == 0 {
+                            break;
+                        }
+                    } else {
+                        if chars[index] == '\n' {
+                            line += 1;
+                        }
+                        index += 1;
+                    }
+                }
+            }
+            '"' => {
+                let (text, end) = read_quoted(&chars, index + 1);
+                line += text.matches('\n').count();
+                index = end;
+            }
+            'r' | 'b' | 'c' if index == 0 || !ident(chars[index - 1]) => {
+                let mut at = index + 1;
+                if c != 'r' && chars.get(at) == Some(&'r') {
+                    at += 1;
+                }
+                let raw = c == 'r' || chars[at - 1] == 'r';
+                let mut hashes = 0;
+                while raw && chars.get(at + hashes) == Some(&'#') {
+                    hashes += 1;
+                }
+                if chars.get(at + hashes) != Some(&'"') {
+                    index += 1;
+                    while index < chars.len() && ident(chars[index]) {
+                        index += 1;
+                    }
+                    continue;
+                }
+                let (text, end) = if raw {
+                    read_raw(&chars, at + hashes + 1, hashes)
+                } else {
+                    read_quoted(&chars, at + hashes + 1)
+                };
+                line += text.matches('\n').count();
+                index = end;
+            }
+            '\'' => {
+                if next == Some('\\') {
+                    index += 2;
+                    while index < chars.len() && chars[index] != '\'' {
+                        index += 1;
+                    }
+                    index += 1;
+                } else if chars.get(index + 2) == Some(&'\'') {
+                    index += 3;
+                } else {
+                    index += 1;
+                }
+            }
+            't' if next == Some('!') && (index == 0 || !ident(chars[index - 1])) => {
+                let start_line = line;
+                let mut at = index + 2;
+                while at < chars.len() && chars[at].is_whitespace() {
+                    if chars[at] == '\n' {
+                        line += 1;
+                    }
+                    at += 1;
+                }
+                if chars.get(at) == Some(&'(') {
+                    at += 1;
+                    while at < chars.len() && chars[at].is_whitespace() {
+                        if chars[at] == '\n' {
+                            line += 1;
+                        }
+                        at += 1;
+                    }
+                }
+                if chars.get(at) == Some(&'"') {
+                    let (text, end) = read_quoted(&chars, at + 1);
+                    keys.push((start_line, text));
+                    index = end;
+                } else {
+                    dynamic.push(start_line);
+                    index += 1;
+                }
+            }
+            c if ident(c) => {
+                while index < chars.len() && ident(chars[index]) {
+                    index += 1;
+                }
+            }
+            _ => index += 1,
+        }
+    }
+    (keys, dynamic)
+}
+
 /// Blanks `{name}` and `{name:>4}`: a placeholder names a variable, not a word.
 fn readable(literal: &str) -> String {
     let mut out = String::with_capacity(literal.len());
@@ -298,10 +433,19 @@ fn hits() -> Vec<Hit> {
     let mut files = Vec::new();
     all_sources(root, &mut files);
     assert!(files.len() > 100, "found {} source files", files.len());
+    // A `t!` key is an identifier, and the English values are scanned as the
+    // catalogue, so a key such as `issues.quantum.*` is not UI text.
+    let keys: std::collections::HashSet<String> = crate::app::language::catalogue_entries()
+        .into_iter()
+        .map(|(_, key, _)| key)
+        .collect();
     let mut hits = Vec::new();
     for (file, path) in files {
         let source = std::fs::read_to_string(&path).expect("read source");
         for (line, literal) in literals(&source) {
+            if keys.contains(&literal) {
+                continue;
+            }
             let text = readable(&literal);
             for word in BANNED {
                 if has_word(&text, word) {
@@ -345,6 +489,102 @@ fn no_literal_uses_a_word_the_glossary_bans() {
 }
 
 #[test]
+fn every_catalogue_key_is_used() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    all_sources(root, &mut files);
+    let mut used = std::collections::HashSet::new();
+    for (_, path) in files {
+        let source = std::fs::read_to_string(&path).expect("read source");
+        let (keys, _) = translation_keys(&source);
+        used.extend(keys.into_iter().map(|(_, key)| key));
+    }
+    let mut unused: Vec<String> = crate::app::language::catalogue_entries()
+        .into_iter()
+        .map(|(_, key, _)| key)
+        .filter(|key| !used.contains(key))
+        .collect();
+    unused.sort();
+    assert!(
+        unused.is_empty(),
+        "catalogue keys no source uses:\n{}",
+        unused.join("\n")
+    );
+}
+
+#[test]
+fn the_english_catalogue_uses_no_banned_word() {
+    let mut hits = Vec::new();
+    for (file, key, texts) in crate::app::language::catalogue_entries() {
+        let text = readable(texts.get("en").map(String::as_str).unwrap_or_default());
+        for word in BANNED {
+            if has_word(&text, word) {
+                hits.push(format!("{file}: {key}: {word}"));
+            }
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "banned words (docs/ui-spec.md §2.1):\n{}",
+        hits.join("\n")
+    );
+}
+
+#[test]
+fn the_english_catalogue_names_no_buffer_word() {
+    let mut hits = Vec::new();
+    for (file, key, texts) in crate::app::language::catalogue_entries() {
+        if key.starts_with("sheets.nam.") || NAM_BLOCK_KEYS.contains(&key.as_str()) {
+            continue;
+        }
+        let text = readable(texts.get("en").map(String::as_str).unwrap_or_default());
+        for word in BUFFER_WORDS {
+            if has_word(&text, word) {
+                hits.push(format!("{file}: {key}: {word}"));
+            }
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "buffer words (docs/ui-spec.md §2.1):\n{}",
+        hits.join("\n")
+    );
+}
+
+#[test]
+fn every_t_key_is_in_the_catalogue() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    all_sources(root, &mut files);
+    let known: Vec<String> = crate::app::language::catalogue_entries()
+        .into_iter()
+        .map(|(_, key, _)| key)
+        .collect();
+    let mut missing = Vec::new();
+    let mut dynamic = Vec::new();
+    for (file, path) in files {
+        let source = std::fs::read_to_string(&path).expect("read source");
+        let (keys, bad) = translation_keys(&source);
+        dynamic.extend(bad.into_iter().map(|line| format!("{file}:{line}")));
+        for (line, key) in keys {
+            if !known.contains(&key) {
+                missing.push(format!("{file}:{line}: {key}"));
+            }
+        }
+    }
+    assert!(
+        dynamic.is_empty(),
+        "t! takes a literal key:\n{}",
+        dynamic.join("\n")
+    );
+    assert!(
+        missing.is_empty(),
+        "keys missing from locales/:\n{}",
+        missing.join("\n")
+    );
+}
+
+#[test]
 fn the_not_migrated_list_only_names_words_still_used() {
     let hits = hits();
     let mut stale = Vec::new();
@@ -378,6 +618,30 @@ fn literals_skip_comments_chars_and_serde_keys() {
     "##;
     let found: Vec<String> = literals(source).into_iter().map(|(_, s)| s).collect();
     assert_eq!(found, ["one", r#"two "quoted""#, "three"]);
+}
+
+#[test]
+fn translation_keys_skip_comments_and_strings() {
+    let source = r##"
+        // t!("commented.one")
+        /* t!("commented.two") /* nested */ t!("commented.three") */
+        let prose = "t!(\"quoted\")";
+        let raw = r#"t!("raw.quoted")"#;
+        let a = t!("one.key.here");
+        let b = t!(
+            "two.key.here",
+            locale = "de"
+        );
+        let c = t!(dynamic);
+    "##;
+    let (keys, dynamic) = translation_keys(source);
+    let found: Vec<String> = keys.into_iter().map(|(_, key)| key).collect();
+    assert_eq!(found, ["one.key.here", "two.key.here"]);
+    assert_eq!(dynamic.len(), 1);
+    assert!(source
+        .lines()
+        .nth(dynamic[0] - 1)
+        .is_some_and(|line| line.contains("t!(dynamic)")));
 }
 
 #[test]
@@ -1120,18 +1384,45 @@ fn a_try_lock_is_not_a_blocking_lock() {
 }
 
 /// Lines that read `.engine`, not a longer name such as `engine_state`.
-/// Comments are skipped.
+/// Comments and string literals are skipped: `t!("widgets.engine.demo")` is
+/// a catalogue key, not a field access.
 fn engine_references(source: &str) -> Vec<usize> {
     let mut depth = 0;
     let mut out = Vec::new();
     for (index, line) in source.lines().enumerate() {
-        let code = code_only(line, &mut depth);
+        let code = without_strings(&code_only(line, &mut depth));
         for (at, _) in code.match_indices(".engine") {
             let after = code[at + ".engine".len()..].chars().next();
             if after.is_some_and(|c| c.is_alphanumeric() || c == '_') {
                 continue;
             }
             out.push(index + 1);
+        }
+    }
+    out
+}
+
+/// Blanks a `"..."` span on one line.  The quotes stay as spaces, so the
+/// rest of the line keeps its shape.
+fn without_strings(code: &str) -> String {
+    let mut out = String::with_capacity(code.len());
+    let mut quoted = false;
+    let mut escaped = false;
+    for c in code.chars() {
+        if quoted {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                quoted = false;
+            }
+            out.push(' ');
+        } else if c == '"' {
+            quoted = true;
+            out.push(' ');
+        } else {
+            out.push(c);
         }
     }
     out
@@ -1172,6 +1463,7 @@ fn the_engine_scan_matches_the_field_not_the_wrapper_names() {
         "let c = app\n",
         "    .engine\n",
         "    .plugin_views(0);\n",
+        "let d = t!(\"widgets.engine.demo\");\n",
     );
     assert_eq!(engine_references(source), [3, 6]);
 }

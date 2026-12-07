@@ -40,16 +40,14 @@ impl RigWerkApp {
                 )
             })
             .inner;
-        let button = disabled_reason(
-            button,
-            if recording {
-                "Stop and close the take."
-            } else if running {
-                "Record what the clock output is playing."
-            } else {
-                "Start the bridge to record."
-            },
-        );
+        let reason = if recording {
+            t!("menus.record.stop_hover").to_string()
+        } else if running {
+            t!("menus.record.record_hover").to_string()
+        } else {
+            t!("menus.record.start_hover").to_string()
+        };
+        let button = disabled_reason(button, &reason);
         if button.clicked() {
             if recording {
                 self.stop_recording();
@@ -71,7 +69,7 @@ impl RigWerkApp {
                 )
             })
             .inner
-            .on_hover_text("What the take records");
+            .on_hover_text(t!("menus.record.source_hover").to_string());
         egui::Popup::menu(&arrow)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
@@ -96,18 +94,16 @@ impl RigWerkApp {
         }
         let mut with_click = self.record_click;
         if ui
-            .checkbox(&mut with_click, "Record the metronome and test clicks")
-            .on_hover_text("Applies right away, including during a take.")
+            .checkbox(&mut with_click, t!("menus.record.click").to_string())
+            .on_hover_text(t!("menus.record.click_hover").to_string())
             .changed()
         {
             self.set_record_click(with_click);
         }
         let mut dry = self.record_dry;
         if ui
-            .checkbox(&mut dry, "Also record the dry input")
-            .on_hover_text(
-                "Writes the input before any path beside the take.  Applies from the next take.",
-            )
+            .checkbox(&mut dry, t!("menus.record.dry").to_string())
+            .on_hover_text(t!("menus.record.dry_hover").to_string())
             .changed()
         {
             self.set_record_dry(dry);
@@ -120,8 +116,14 @@ impl RigWerkApp {
             );
         }
         let paths = [
-            (status.path.as_ref(), "Copy path"),
-            (status.dry_path.as_ref(), "Copy dry path"),
+            (
+                status.path.as_ref(),
+                t!("menus.record.copy_path").to_string(),
+            ),
+            (
+                status.dry_path.as_ref(),
+                t!("menus.record.copy_dry_path").to_string(),
+            ),
         ];
         for (path, copy) in paths {
             let Some(path) = path else {
@@ -154,13 +156,11 @@ impl RigWerkApp {
             && self.reamp_take_path().is_some()
             && ui
                 .button(
-                    RichText::new("Reamp this take")
+                    RichText::new(t!("menus.record.reamp"))
                         .font(font(Face::Sans, TypeRole::Control))
                         .color(colours.text),
                 )
-                .on_hover_text(
-                    "Loads the dry take on the file input at 0:00.  Rec then starts it with the take.",
-                )
+                .on_hover_text(t!("menus.record.reamp_hover").to_string())
                 .clicked()
         {
             self.reamp_take();
@@ -170,7 +170,7 @@ impl RigWerkApp {
 
     fn record_source_line(&self) -> String {
         match record_source(&self.extra_outputs) {
-            RecordSource::Clock => "Records the clock output.".to_owned(),
+            RecordSource::Clock => t!("menus.record.source_clock").to_string(),
             RecordSource::ExtraOutput(index) => {
                 let name = self
                     .extra_outputs
@@ -182,8 +182,8 @@ impl RigWerkApp {
                             extra.name.clone()
                         }
                     })
-                    .unwrap_or_else(|| "virtual output".to_owned());
-                format!("Records the virtual output ({name}).")
+                    .unwrap_or_else(|| t!("menus.record.virtual_output").to_string());
+                t!("menus.record.source_extra", name = name).to_string()
             }
         }
     }

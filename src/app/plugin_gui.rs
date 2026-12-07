@@ -5,9 +5,9 @@
 
 use crate::app::LogTone;
 use std::sync::Arc;
-use std::time::Instant;
 
 use crate::app::paths::EffectKey;
+use crate::app::plugins::Notice;
 use crate::app::RigWerkApp;
 use rigwerk_audio::clap::{
     ClapInstance, GuiVisibility, HostState, ParentWindow, ResizeHints, WindowApi,
@@ -71,10 +71,8 @@ impl RigWerkApp {
         // Dropping the old window detaches its editor before the new one opens.
         self.finish_plugin_gui();
         let Some(handle) = self.engine.plugin_handle(path, index) else {
-            self.plugin_browser.notice = Some((
-                "The effect is not loaded, so its interface cannot open.".to_owned(),
-                Instant::now(),
-            ));
+            self.plugin_browser.notice =
+                Some(Notice::error(t!("plugins.notice.not_loaded").into_owned()));
             return false;
         };
         let views = self.engine.plugin_views(path);
@@ -132,9 +130,13 @@ impl RigWerkApp {
     }
 
     fn gui_error(&mut self, error: String) {
-        let message = format!("This effect has no interface it can open here: {error}");
-        self.push_log(message.clone(), LogTone::Red);
-        self.plugin_browser.notice = Some((message, Instant::now()));
+        self.push_log(
+            format!("This effect has no interface it can open here: {error}"),
+            LogTone::Red,
+        );
+        self.plugin_browser.notice = Some(Notice::error(
+            t!("plugins.notice.no_interface", error = error.as_str()).into_owned(),
+        ));
     }
 
     /// Drops the editor after a last full sync, so whatever it changed

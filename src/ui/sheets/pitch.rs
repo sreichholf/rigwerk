@@ -1,6 +1,8 @@
 //! The pitch sheet.  Off takes the stage and its latency out; on shifts the
 //! sound.  [`RigWerkApp::apply_pitch`] clamps; the widgets do not.
 
+use std::borrow::Cow;
+
 use eframe::egui;
 use egui::{Align, Layout, RichText, Vec2};
 
@@ -22,46 +24,91 @@ const ROW_H: f32 = 28.0;
 /// The sliders' column at most; wider only stretches the tracks.
 pub(super) const MAX_CONTROLS_W: f32 = 640.0;
 
-pub(crate) const RESET_HINT: &str =
-    "Restore the shift, wet, delay, engine and mode to the defaults. On and Off are kept.";
-
-pub(crate) const USE_HINT: &str = "Attacks stay intact. Best for single notes and power chords; \
-     full chords chorus, less with a longer delay.";
-
-pub(crate) fn summary(latency: &str) -> String {
-    format!("After Double · sums a stereo source to mono · the path waits {latency}")
+pub(crate) fn reset_hint() -> Cow<'static, str> {
+    t!("sheets.pitch.reset_hint")
 }
 
-const SEMITONES_HINT: &str =
-    "The shift in semitones, −12 to +12. −2 tunes a guitar down a whole step.";
-const CENTS_HINT: &str = "A fine shift on top of the semitones, −50 to +50 cents.";
-const WET_HINT: &str = "How much of the shifted signal plays with the dry signal. \
-     100 % (default) is the shifted signal only; less doubles the note, e.g. an octave down.";
-const ENGINE_HINT: &str = "Tight for single notes and power chords, Spectral for full chords.";
-const ENGINE_NAMES: [&str; 2] = ["Tight", "Spectral"];
-const ENGINE_HINTS: [&str; 2] = [
-    "Tight (default): low latency, attacks intact. Full chords chorus.",
-    "Spectral: keeps every chord clean. Its latency is the mode's.",
-];
-const MODE_HINT: &str = "How long Spectral listens: longer holds low notes steadier, \
-     shorter lets go of notes and palm-mutes sooner.";
-const MODE_NAMES: [&str; 3] = ["Ultrafast", "Balanced", "Sustain"];
-const MODE_DELAYS: [&str; 3] = ["about 5 ms", "about 11 ms (default)", "about 21 ms"];
-const MODE_USES: [&str; 3] = [
-    "The quickest feel and the cleanest stops, for fast riffs and palm-mutes. \
-     Low held notes waver a little.",
-    "Steady low notes and chords with tight palm-mutes. The all-rounder.",
-    "The steadiest held notes and chords, for pads and octave-down drones. \
-     Palm-mutes and fast riffs blur.",
-];
-/// Out of five, in `RATING_NAMES` order, from the spectral bench
+pub(crate) fn use_hint() -> Cow<'static, str> {
+    t!("sheets.pitch.use_hint")
+}
+
+pub(crate) fn summary(latency: &str) -> String {
+    t!("sheets.pitch.summary", latency = latency).to_string()
+}
+
+fn semitones_hint() -> Cow<'static, str> {
+    t!("sheets.pitch.semitones_hint")
+}
+
+fn cents_hint() -> Cow<'static, str> {
+    t!("sheets.pitch.cents_hint")
+}
+
+fn wet_hint() -> Cow<'static, str> {
+    t!("sheets.pitch.wet_hint")
+}
+
+fn engine_hint() -> Cow<'static, str> {
+    t!("sheets.pitch.engine_hint")
+}
+
+fn engine_name(index: usize) -> Cow<'static, str> {
+    match index {
+        0 => t!("sheets.pitch.tight"),
+        _ => t!("sheets.pitch.spectral"),
+    }
+}
+
+fn engine_state_hint(index: usize) -> Cow<'static, str> {
+    match index {
+        0 => t!("sheets.pitch.tight_hint"),
+        _ => t!("sheets.pitch.spectral_hint"),
+    }
+}
+
+fn mode_hint_text() -> Cow<'static, str> {
+    t!("sheets.pitch.mode_hint")
+}
+
+fn mode_name(index: usize) -> Cow<'static, str> {
+    match index {
+        0 => t!("sheets.pitch.ultrafast"),
+        1 => t!("sheets.pitch.balanced"),
+        _ => t!("sheets.pitch.sustain"),
+    }
+}
+
+fn mode_delay(index: usize) -> Cow<'static, str> {
+    match index {
+        0 => t!("sheets.pitch.delay_ultrafast"),
+        1 => t!("sheets.pitch.delay_balanced"),
+        _ => t!("sheets.pitch.delay_sustain"),
+    }
+}
+
+fn mode_use(index: usize) -> Cow<'static, str> {
+    match index {
+        0 => t!("sheets.pitch.use_ultrafast"),
+        1 => t!("sheets.pitch.use_balanced"),
+        _ => t!("sheets.pitch.use_sustain"),
+    }
+}
+
+fn rating_name(index: usize) -> Cow<'static, str> {
+    match index {
+        0 => t!("sheets.pitch.rating_held"),
+        1 => t!("sheets.pitch.rating_palm_mutes"),
+        _ => t!("sheets.pitch.rating_feel"),
+    }
+}
+
+/// Out of five, in [`rating_name`] order, from the spectral bench
 /// (`docs/spectral-plan.md`): held-note wobble, the release and pre-echo of
 /// stops and chugs, and the delay.
 const MODE_RATINGS: [[u8; 3]; 3] = [[2, 5, 5], [4, 4, 4], [5, 1, 2]];
-const RATING_NAMES: [&str; 3] = ["Held notes", "Palm-mutes", "Quick feel"];
-pub(crate) const DELAY_HINT: &str =
-    "Shorter for single notes and power chords: tight and immediate. \
-     Longer for full chords: smoother, but you hear every note that much later.";
+pub(crate) fn delay_hint() -> Cow<'static, str> {
+    t!("sheets.pitch.delay_hint")
+}
 
 /// The settings' engine.  Destructured, so the UI's `.engine` scan
 /// (`src/tests.rs`) keeps meaning the app's engine field.
@@ -80,7 +127,13 @@ fn engine_index(engine: PitchEngine) -> usize {
 /// What the mode is for and what it gives up.
 pub(crate) fn mode_hint(mode: PitchMode) -> String {
     let i = mode_index(mode);
-    format!("{}, {}: {}", MODE_NAMES[i], MODE_DELAYS[i], MODE_USES[i])
+    t!(
+        "sheets.pitch.mode_line",
+        name = mode_name(i),
+        delay = mode_delay(i),
+        usage = mode_use(i)
+    )
+    .to_string()
 }
 
 /// A mode's hover card: its delay, its ratings and its use.
@@ -89,18 +142,22 @@ fn mode_tip(ui: &mut egui::Ui, index: usize) {
     ui.vertical(|ui| {
         ui.set_max_width(300.0);
         ui.label(
-            RichText::new(format!("{} · {}", MODE_NAMES[index], MODE_DELAYS[index]))
-                .font(font(Face::Sans, TypeRole::Control))
-                .color(colours.text),
+            RichText::new(t!(
+                "sheets.pitch.mode_card",
+                name = mode_name(index),
+                delay = mode_delay(index)
+            ))
+            .font(font(Face::Sans, TypeRole::Control))
+            .color(colours.text),
         );
         ui.add_space(4.0);
         egui::Grid::new(("pitch_mode_ratings", index))
             .num_columns(2)
             .spacing([12.0, 4.0])
             .show(ui, |ui| {
-                for (name, &rating) in RATING_NAMES.iter().zip(&MODE_RATINGS[index]) {
+                for (rating_index, &rating) in MODE_RATINGS[index].iter().enumerate() {
                     ui.label(
-                        RichText::new(*name)
+                        RichText::new(rating_name(rating_index))
                             .font(font(Face::Sans, TypeRole::Secondary))
                             .color(colours.text2),
                     );
@@ -109,7 +166,7 @@ fn mode_tip(ui: &mut egui::Ui, index: usize) {
                 }
             });
         ui.add_space(4.0);
-        hint(ui, MODE_USES[index], colours);
+        hint(ui, &mode_use(index), colours);
     });
 }
 
@@ -128,7 +185,11 @@ fn rating_dots(ui: &mut egui::Ui, rating: u8, colours: &Palette) {
         }
     }
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{rating} of 5"))
+        egui::WidgetInfo::labeled(
+            egui::Role::Label,
+            true,
+            t!("sheets.pitch.rating", rating = rating).to_string(),
+        )
     });
 }
 
@@ -138,11 +199,13 @@ fn mode_index(mode: PitchMode) -> usize {
 }
 
 /// The header's two states, in their order.
-pub(crate) const STATES: [&str; 2] = ["On", "Off"];
-const STATE_HINTS: [&str; 2] = [
-    "On: shifts the pitch. The path waits for its latency.",
-    "Off: out of the chain, with no latency.",
-];
+pub(crate) fn states() -> [Cow<'static, str>; 2] {
+    [t!("common.on"), t!("common.off")]
+}
+
+fn state_hints() -> [Cow<'static, str>; 2] {
+    [t!("sheets.pitch.on_hint"), t!("sheets.pitch.off_hint")]
+}
 
 /// The header's choice for `pitch`: 0 on, 1 off.
 pub(crate) fn state_index(pitch: PitchSettings) -> usize {
@@ -161,9 +224,16 @@ pub(crate) fn with_state(pitch: PitchSettings, index: usize) -> PitchSettings {
 /// moved.
 pub(crate) fn state_switch(ui: &mut egui::Ui, pitch: PitchSettings) -> Option<PitchSettings> {
     let mut choice = state_index(pitch);
-    segmented_hinted(ui, &mut choice, &STATES, &STATE_HINTS)
-        .changed()
-        .then(|| with_state(pitch, choice))
+    let states = states();
+    let hints = state_hints();
+    segmented_hinted(
+        ui,
+        &mut choice,
+        &[&states[0], &states[1]],
+        &[&hints[0], &hints[1]],
+    )
+    .changed()
+    .then(|| with_state(pitch, choice))
 }
 
 /// A sign for a shift: the real minus, `+` above zero, none at zero.
@@ -206,7 +276,7 @@ fn format_delay(delay_ms: f32) -> String {
 /// on, *Off* while off.
 pub(crate) fn row_mark(pitch: PitchSettings) -> String {
     if !pitch.enabled {
-        return "Off".to_owned();
+        return t!("common.off").to_string();
     }
     let cents = pitch.cents.round();
     if cents == 0.0 {
@@ -244,9 +314,9 @@ impl RigWerkApp {
                     .color(colours.text3),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if OutlineButton::new("Reset")
+                if OutlineButton::new(&t!("common.reset"))
                     .show(ui)
-                    .on_hover_text(RESET_HINT)
+                    .on_hover_text(reset_hint())
                     .clicked()
                 {
                     pitch = reset_pitch(pitch);
@@ -261,8 +331,8 @@ impl RigWerkApp {
             controls(ui, &mut pitch, colours, path, &latency);
             ui.add_space(6.0);
             let use_hint = match engine_of(current) {
-                PitchEngine::Tight => USE_HINT.to_owned(),
-                PitchEngine::Spectral => mode_hint(current.mode),
+                PitchEngine::Tight => use_hint(),
+                PitchEngine::Spectral => mode_hint(current.mode).into(),
             };
             hint(ui, &use_hint, colours);
         });
@@ -327,17 +397,18 @@ fn controls(
     latency: &str,
 ) {
     ui.spacing_mut().item_spacing.y = 4.0;
+    let hint = semitones_hint();
     let semitones_text = format_semitones(pitch.semitones);
     row(
         ui,
-        "Semitones",
-        SEMITONES_HINT,
+        &t!("sheets.pitch.semitones"),
+        &hint,
         &semitones_text,
         colours,
         |ui, width| {
             let buttons_w = 2.0 * (CONTROL_H + 8.0);
             let mut value = f32::from(pitch.semitones);
-            let style = SliderStyle::named(colours.accent, "Semitones")
+            let style = SliderStyle::named(colours.accent, t!("sheets.pitch.semitones"))
                 .value(semitones_text.clone())
                 .width((width - buttons_w).max(80.0));
             styled_slider(
@@ -348,22 +419,24 @@ fn controls(
                 1.0,
                 style,
             )
-            .on_hover_text(SEMITONES_HINT);
+            .on_hover_text(&*hint);
             let mut semitones = value.round() as i8;
+            let down = t!("sheets.pitch.semitone_down");
             if OutlineButton::new("−")
-                .name("Semitone down")
+                .name(&down)
                 .enabled(semitones > PITCH_MIN_SEMITONES)
                 .show(ui)
-                .on_hover_text("Semitone down")
+                .on_hover_text(&*down)
                 .clicked()
             {
                 semitones -= 1;
             }
+            let up = t!("sheets.pitch.semitone_up");
             if OutlineButton::new("+")
-                .name("Semitone up")
+                .name(&up)
                 .enabled(semitones < PITCH_MAX_SEMITONES)
                 .show(ui)
-                .on_hover_text("Semitone up")
+                .on_hover_text(&*up)
                 .clicked()
             {
                 semitones += 1;
@@ -371,15 +444,16 @@ fn controls(
             pitch.semitones = semitones;
         },
     );
+    let hint = cents_hint();
     let cents_text = format_cents(pitch.cents);
     row(
         ui,
-        "Cents",
-        CENTS_HINT,
+        &t!("sheets.pitch.cents"),
+        &hint,
         &cents_text,
         colours,
         |ui, width| {
-            let style = SliderStyle::named(colours.accent, "Cents")
+            let style = SliderStyle::named(colours.accent, t!("sheets.pitch.cents"))
                 .value(cents_text.clone())
                 .width(width);
             styled_slider(
@@ -390,32 +464,60 @@ fn controls(
                 1.0,
                 style,
             )
-            .on_hover_text(CENTS_HINT);
+            .on_hover_text(&*hint);
         },
     );
+    let hint = wet_hint();
     let wet_text = format_wet(pitch.wet);
-    row(ui, "Wet", WET_HINT, &wet_text, colours, |ui, width| {
-        let style = SliderStyle::named(colours.accent, "Wet")
-            .value(wet_text.clone())
-            .width(width);
-        styled_slider(ui, &mut pitch.wet, 0.0, 1.0, 0.01, style).on_hover_text(WET_HINT);
-    });
+    row(
+        ui,
+        &t!("common.wet"),
+        &hint,
+        &wet_text,
+        colours,
+        |ui, width| {
+            let style = SliderStyle::named(colours.accent, t!("common.wet"))
+                .value(wet_text.clone())
+                .width(width);
+            styled_slider(ui, &mut pitch.wet, 0.0, 1.0, 0.01, style).on_hover_text(&*hint);
+        },
+    );
+    let hint = engine_hint();
     let engine = engine_of(*pitch);
     let mut choice = engine_index(engine);
     let tight = engine == PitchEngine::Tight;
     let engine_value = if tight { "" } else { latency };
-    row(ui, "Engine", ENGINE_HINT, engine_value, colours, |ui, _| {
-        if segmented_hinted(ui, &mut choice, &ENGINE_NAMES, &ENGINE_HINTS).changed() {
-            *pitch = PitchSettings {
-                engine: PitchEngine::ALL[choice],
-                ..*pitch
-            };
-        }
-    });
+    row(
+        ui,
+        &t!("common.engine"),
+        &hint,
+        engine_value,
+        colours,
+        |ui, _| {
+            let names = [engine_name(0), engine_name(1)];
+            let hints = [engine_state_hint(0), engine_state_hint(1)];
+            if segmented_hinted(
+                ui,
+                &mut choice,
+                &[&names[0], &names[1]],
+                &[&hints[0], &hints[1]],
+            )
+            .changed()
+            {
+                *pitch = PitchSettings {
+                    engine: PitchEngine::ALL[choice],
+                    ..*pitch
+                };
+            }
+        },
+    );
     if !tight {
+        let hint = mode_hint_text();
         let mut choice = mode_index(pitch.mode);
-        row(ui, "Mode", MODE_HINT, "", colours, |ui, _| {
-            if segmented_with_tips(ui, &mut choice, &MODE_NAMES, &mode_tip).changed() {
+        row(ui, &t!("common.mode"), &hint, "", colours, |ui, _| {
+            let names = [mode_name(0), mode_name(1), mode_name(2)];
+            let names: [&str; 3] = [&names[0], &names[1], &names[2]];
+            if segmented_with_tips(ui, &mut choice, &names, &mode_tip).changed() {
                 pitch.mode = PitchMode::ALL[choice];
             }
         });
@@ -431,15 +533,16 @@ fn controls(
         .data(|data| data.get_temp::<f32>(draft_id))
         .filter(|_| live)
         .unwrap_or(pitch.delay_ms);
+    let hint = delay_hint();
     let delay_text = format_delay(delay_ms);
     row(
         ui,
-        "Delay",
-        DELAY_HINT,
+        &t!("common.delay"),
+        &hint,
         &delay_text,
         colours,
         |ui, width| {
-            let style = SliderStyle::named(colours.accent, "Delay")
+            let style = SliderStyle::named(colours.accent, t!("common.delay"))
                 .value(delay_text.clone())
                 .width(width);
             let response = styled_slider(
@@ -450,7 +553,7 @@ fn controls(
                 1.0,
                 style,
             )
-            .on_hover_text(DELAY_HINT);
+            .on_hover_text(&*hint);
             if response.dragged() {
                 ui.data_mut(|data| data.insert_temp(draft_id, delay_ms));
             } else {

@@ -120,10 +120,10 @@ pub(crate) fn category_tags(library: &[PluginCandidate]) -> Vec<String> {
 /// Where the next effect goes, as the header says it.
 pub(crate) fn position_phrase(names: &[String], position: usize) -> String {
     if names.is_empty() || position == 0 {
-        "at the start".to_owned()
+        t!("plugins.position.start").into_owned()
     } else {
         let before = position.min(names.len()) - 1;
-        format!("after {}", names[before])
+        t!("plugins.position.after", name = names[before].as_str()).into_owned()
     }
 }
 
@@ -319,6 +319,38 @@ struct VisibleRows {
     indices: Vec<usize>,
 }
 
+/// One line above the browser's footer.  `tone` is what picks its colour,
+/// so the drawer never reads the text.
+pub(crate) struct Notice {
+    pub(crate) text: String,
+    pub(crate) tone: NoticeTone,
+    pub(crate) at: Instant,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NoticeTone {
+    Info,
+    Error,
+}
+
+impl Notice {
+    pub(crate) fn info(text: String) -> Self {
+        Self {
+            text,
+            tone: NoticeTone::Info,
+            at: Instant::now(),
+        }
+    }
+
+    pub(crate) fn error(text: String) -> Self {
+        Self {
+            text,
+            tone: NoticeTone::Error,
+            at: Instant::now(),
+        }
+    }
+}
+
 pub(crate) struct PluginBrowser {
     pub(crate) library: Vec<PluginCandidate>,
     /// A scan is running and not yet given up on.  True only while
@@ -330,7 +362,7 @@ pub(crate) struct PluginBrowser {
     pub(crate) scan_deadline: Option<std::time::Instant>,
     pub(crate) search: String,
     pub(crate) path_input: String,
-    pub(crate) notice: Option<(String, std::time::Instant)>,
+    pub(crate) notice: Option<Notice>,
     /// Path slot new effects are added to.
     pub(crate) path: usize,
     /// Index in that path's chain.  The length means after the last effect.
@@ -440,9 +472,8 @@ impl PluginBrowser {
             });
         if spawned.is_err() {
             self.stop_waiting();
-            self.notice = Some((
-                "Could not start the plugin scan.".to_owned(),
-                std::time::Instant::now(),
+            self.notice = Some(Notice::error(
+                t!("plugins.notice.scan_start_failed").into_owned(),
             ));
         }
     }
@@ -691,7 +722,7 @@ fn row_problem(candidate: &PluginCandidate) -> Option<String> {
         return Some(error.clone());
     }
     (candidate.format == PluginFormat::Clap && candidate.class_id.is_none())
-        .then(|| "That CLAP bundle lists no plugin to open.".to_owned())
+        .then(|| t!("plugins.notice.clap_without_id").into_owned())
 }
 
 /// One effect the screenshot column can show when nothing was scanned.
@@ -820,22 +851,21 @@ impl RigWerkApp {
         // A row that reports a scan error cannot load, so repeating the
         // reason beats replacing it with a load error from the id or path.
         if let Some(problem) = row_problem(candidate) {
-            self.plugin_browser.notice = Some((problem, std::time::Instant::now()));
+            self.plugin_browser.notice = Some(Notice::error(problem));
             return false;
         }
         let path = self.plugin_browser.path;
-        if self
+        let Some(path_name) = self
             .paths
             .get(path)
             .and_then(|slot| slot.as_ref())
-            .is_none()
-        {
-            self.plugin_browser.notice = Some((
-                "Could not add: that path is not available.".to_owned(),
-                std::time::Instant::now(),
+            .map(|slot| slot.name.clone())
+        else {
+            self.plugin_browser.notice = Some(Notice::error(
+                t!("plugins.notice.path_unavailable").into_owned(),
             ));
             return false;
-        }
+        };
         self.selected_path = path;
         let before = self.engine.plugin_views(path).len();
         let target = self.plugin_browser.position.min(before);
@@ -847,15 +877,13 @@ impl RigWerkApp {
         let count = self.engine.plugin_views(path).len();
         self.plugin_effect_at = Some(self.plugin_browser.position).filter(|at| *at < count);
         self.remember_recent(candidate);
-        let name = self
-            .paths
-            .get(path)
-            .and_then(|slot| slot.as_ref())
-            .map(|slot| slot.name.clone())
-            .unwrap_or_else(|| "the path".to_owned());
-        self.plugin_browser.notice = Some((
-            format!("Added {} to {name}.", candidate.name),
-            std::time::Instant::now(),
+        self.plugin_browser.notice = Some(Notice::info(
+            t!(
+                "plugins.notice.added_effect",
+                name = candidate.name.as_str(),
+                path = path_name.as_str()
+            )
+            .into_owned(),
         ));
         self.chain_selected = crate::app::chain::ChainSelection::Plugin(index);
         if open_editor {
@@ -879,7 +907,7 @@ impl RigWerkApp {
         }
         // A favourite of a row that cannot load would never match again.
         if let Some(problem) = row_problem(candidate) {
-            self.plugin_browser.notice = Some((problem, std::time::Instant::now()));
+            self.plugin_browser.notice = Some(Notice::error(problem));
             return;
         }
         self.plugin_browser.favourites.push(id);
@@ -987,9 +1015,8 @@ impl RigWerkApp {
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.plugin_browser.stop_waiting();
-                self.plugin_browser.notice = Some((
-                    "The plugin scan stopped unexpectedly.".to_owned(),
-                    std::time::Instant::now(),
+                self.plugin_browser.notice = Some(Notice::error(
+                    t!("plugins.notice.scan_stopped").into_owned(),
                 ));
             }
             // Only a scan that is still silent is abandoned; the deadline is
@@ -1001,9 +1028,8 @@ impl RigWerkApp {
                     .is_some_and(|deadline| std::time::Instant::now() >= deadline);
                 if deadline_passed {
                     self.plugin_browser.stop_waiting();
-                    self.plugin_browser.notice = Some((
-                        "The plugin scan stopped waiting; a bundle is not answering.".to_owned(),
-                        std::time::Instant::now(),
+                    self.plugin_browser.notice = Some(Notice::error(
+                        t!("plugins.notice.scan_stalled").into_owned(),
                     ));
                 }
             }
@@ -1033,9 +1059,12 @@ impl RigWerkApp {
         }
         let path = PathBuf::from(path);
         if !path.exists() {
-            self.plugin_browser.notice = Some((
-                format!("That path does not exist: {}", path.display()),
-                std::time::Instant::now(),
+            self.plugin_browser.notice = Some(Notice::error(
+                t!(
+                    "plugins.notice.path_missing",
+                    path = path.display().to_string()
+                )
+                .into_owned(),
             ));
             return;
         }
@@ -1044,14 +1073,21 @@ impl RigWerkApp {
             if self.chrome.drawer == Some(Drawer::Browser) {
                 let extra = candidates.len().saturating_sub(1);
                 if self.add_listed_effect(&candidate.clone(), false) && extra > 0 {
-                    self.plugin_browser.notice = Some((
-                        format!(
-                            "Added {}. The bundle also contains {extra} more effect class{}.",
-                            candidate.name,
-                            if extra == 1 { "" } else { "es" }
-                        ),
-                        std::time::Instant::now(),
-                    ));
+                    self.plugin_browser.notice = Some(Notice::info(if extra == 1 {
+                        t!(
+                            "plugins.notice.added_extra_effect_one",
+                            name = candidate.name.as_str(),
+                            count = extra
+                        )
+                        .into_owned()
+                    } else {
+                        t!(
+                            "plugins.notice.added_extra_effect_other",
+                            name = candidate.name.as_str(),
+                            count = extra
+                        )
+                        .into_owned()
+                    }));
                 }
                 self.plugin_browser.path_input.clear();
                 return;
@@ -1060,21 +1096,27 @@ impl RigWerkApp {
             if candidates.len() > 1 {
                 // A bundle with several classes: the user can pick another
                 // one from the scanned library after a rescan.
-                self.plugin_browser.notice = Some((
-                    format!(
-                        "Added {}. The bundle also contains {} more plugin class{}.",
-                        candidate.name,
-                        candidates.len() - 1,
-                        if candidates.len() == 2 { "" } else { "es" }
-                    ),
-                    std::time::Instant::now(),
-                ));
+                let extra = candidates.len() - 1;
+                self.plugin_browser.notice = Some(Notice::info(if extra == 1 {
+                    t!(
+                        "plugins.notice.added_extra_plugin_one",
+                        name = candidate.name.as_str(),
+                        count = extra
+                    )
+                    .into_owned()
+                } else {
+                    t!(
+                        "plugins.notice.added_extra_plugin_other",
+                        name = candidate.name.as_str(),
+                        count = extra
+                    )
+                    .into_owned()
+                }));
             }
             self.plugin_browser.path_input.clear();
         } else {
-            self.plugin_browser.notice = Some((
-                "That path does not contain an effect RigWerk can load.".to_owned(),
-                std::time::Instant::now(),
+            self.plugin_browser.notice = Some(Notice::error(
+                t!("plugins.notice.no_effect_in_bundle").into_owned(),
             ));
         }
     }
@@ -1122,10 +1164,16 @@ impl RigWerkApp {
                     format!("{} effect added to {target}.", format.label()),
                     LogTone::Green,
                 );
-                self.plugin_browser.notice = Some((
-                    format!("Plugin added to {target}."),
-                    std::time::Instant::now(),
-                ));
+                let notice = if self.path_count() > 1 {
+                    t!(
+                        "plugins.notice.added_to_path",
+                        path = self.path().name.as_str()
+                    )
+                    .into_owned()
+                } else {
+                    t!("plugins.notice.added_to_master").into_owned()
+                };
+                self.plugin_browser.notice = Some(Notice::info(notice));
                 self.touch_session();
                 Some(index)
             }
@@ -1135,7 +1183,7 @@ impl RigWerkApp {
                     format!("Could not add {} plugin: {error}", format.label()),
                     LogTone::Red,
                 );
-                self.plugin_browser.notice = Some((error, std::time::Instant::now()));
+                self.plugin_browser.notice = Some(Notice::error(error));
                 None
             }
         }
@@ -1331,7 +1379,7 @@ impl RigWerkApp {
             .engine
             .set_plugin_parameter(key.path, key.effect, id, value)
         {
-            self.plugin_browser.notice = Some((error, std::time::Instant::now()));
+            self.plugin_browser.notice = Some(Notice::error(error));
         } else {
             self.touch_session();
         }
@@ -1339,7 +1387,7 @@ impl RigWerkApp {
 
     pub(crate) fn reset_plugin_parameters(&mut self, key: EffectKey) {
         if let Err(error) = self.engine.reset_plugin_parameters(key.path, key.effect) {
-            self.plugin_browser.notice = Some((error, std::time::Instant::now()));
+            self.plugin_browser.notice = Some(Notice::error(error));
         } else {
             self.touch_session();
             self.push_log(

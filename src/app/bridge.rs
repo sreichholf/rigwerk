@@ -5,15 +5,12 @@ use std::sync::Arc;
 
 #[cfg(target_os = "windows")]
 use crate::app::devices::is_wrapper_driver;
-use crate::app::issues::StopReason;
+use crate::app::issues::{AlertBody, StopReason};
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
 use rigwerk_audio::{
     self, AsioPanelSide, DspTime, EngineState, PluginLockReport, PluginView, StartConfig,
 };
-
-const RELEASING_DEVICE: &str = "The previous bridge is still releasing its audio device. Start \
-                                again once it has finished.";
 
 impl RigWerkApp {
     #[cfg(debug_assertions)]
@@ -129,7 +126,7 @@ impl RigWerkApp {
                 "The previous bridge is still releasing its audio device.",
                 LogTone::Amber,
             );
-            self.alert_start_failed(RELEASING_DEVICE);
+            self.alert_start_failed(AlertBody::Releasing);
             return;
         }
         if self.is_preview() && self.engine.teardown_pending() {
@@ -139,7 +136,7 @@ impl RigWerkApp {
                 "The previous bridge is still releasing its audio device.",
                 LogTone::Amber,
             );
-            self.alert_start_failed(RELEASING_DEVICE);
+            self.alert_start_failed(AlertBody::Releasing);
             return;
         }
         self.bridge_restart_pending = false;
@@ -273,7 +270,7 @@ impl RigWerkApp {
     }
 
     /// The alert now, and the issues row once it is dismissed.
-    pub(crate) fn alert_stopped_bridge(&mut self, alert: String, reason: StopReason) {
+    pub(crate) fn alert_stopped_bridge(&mut self, alert: AlertBody, reason: StopReason) {
         self.issue_state.new_run();
         self.issue_state.stopped = Some((reason, alert.clone()));
         self.device_alert = Some((alert, Some(reason)));
@@ -281,12 +278,12 @@ impl RigWerkApp {
     }
 
     /// The window carries it; the row stays once it is dismissed.
-    fn alert_start_failed(&mut self, reason: &str) {
+    fn alert_start_failed(&mut self, reason: AlertBody) {
         self.issue_state.new_run();
         self.issue_state.stopped = None;
-        self.issue_state.start_failed = Some(reason.to_owned());
+        self.issue_state.start_failed = Some(reason.clone());
         self.device_alert = None;
-        self.start_alert = Some(reason.to_owned());
+        self.start_alert = Some(reason);
     }
 
     /// The mute flag from before any stop this pass.  Recomputing it
@@ -336,11 +333,7 @@ impl RigWerkApp {
         {
             // A callback failure arrives as `device_lost` too.  The device
             // is fine, so do not ask for a reconnect.
-            let reason = self
-                .snapshot
-                .error
-                .clone()
-                .unwrap_or_else(|| "A device used by the bridge was disconnected".to_owned());
+            let detail = self.snapshot.error.clone();
             self.engine.stop();
             self.engine.clear_error();
             self.bridge_signature = 0;
@@ -351,9 +344,7 @@ impl RigWerkApp {
                     LogTone::Red,
                 );
                 self.alert_stopped_bridge(
-                    format!(
-                        "{reason}. The bridge was stopped so the audio engine does not keep a failed callback running."
-                    ),
+                    AlertBody::CallbackStopped(detail),
                     StopReason::Callback(failure),
                 );
             } else {
@@ -361,12 +352,7 @@ impl RigWerkApp {
                     "A bridge device was disconnected — bridge stopped.",
                     LogTone::Red,
                 );
-                self.alert_stopped_bridge(
-                    format!(
-                        "{reason}. The bridge was stopped so the audio engine does not keep an invalid device open. Reconnect the device, then start the bridge again."
-                    ),
-                    StopReason::DeviceLost,
-                );
+                self.alert_stopped_bridge(AlertBody::DeviceStopped(detail), StopReason::DeviceLost);
             }
         }
         self.note_bridge_failure(was_running);
@@ -387,15 +373,16 @@ impl RigWerkApp {
         }
         self.issue_state.new_run();
         self.issue_state.bridge_error = Some(reason.clone());
+        let body = AlertBody::Engine(reason);
         if was_running || self.bridge_signature == 0 {
             self.start_alert = None;
-            self.issue_state.stopped = Some((StopReason::Error, reason.clone()));
-            self.device_alert = Some((reason, Some(StopReason::Error)));
+            self.issue_state.stopped = Some((StopReason::Error, body.clone()));
+            self.device_alert = Some((body, Some(StopReason::Error)));
         } else {
             self.device_alert = None;
             self.issue_state.stopped = None;
-            self.issue_state.start_failed = Some(reason.clone());
-            self.start_alert = Some(reason);
+            self.issue_state.start_failed = Some(body.clone());
+            self.start_alert = Some(body);
         }
     }
 

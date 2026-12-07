@@ -31,8 +31,292 @@ pub(crate) struct DriverActual {
     pub(crate) frames: u32,
     /// One plain explanation per difference from the chosen settings; empty
     /// when the driver runs exactly as asked.
-    pub(crate) notes: Vec<String>,
+    pub(crate) notes: Vec<DriverNote>,
     pub(crate) tone: DriverTone,
+}
+
+/// A driver-line note.  A stand-alone check builds these on its worker, so
+/// the text is chosen when it is shown, not when it is made.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum DriverNote {
+    InputRate {
+        rate: u32,
+        wanted: u32,
+        asio: bool,
+    },
+    InputAsioBlock {
+        wanted: usize,
+        frames: u32,
+        ms: f32,
+    },
+    InputBlocks {
+        frames: u32,
+        ms: f32,
+    },
+    OutputRate {
+        rate: u32,
+        wanted: u32,
+        asio: bool,
+    },
+    OutputFollowsInput {
+        rate: u32,
+        input_rate: u32,
+    },
+    RealStyleHeld {
+        frames: u32,
+        ms: f32,
+    },
+    RealStyleMinimum {
+        ms: f32,
+    },
+    AsioOutputBlock {
+        wanted: usize,
+        frames: u32,
+        ms: f32,
+        refused: Option<ModeRefusal>,
+    },
+    OutputSteps {
+        frames: u32,
+        ms: f32,
+        wanted: usize,
+        refused: Option<ModeRefusal>,
+    },
+    LastReading,
+    #[cfg(target_os = "linux")]
+    PipeWireSink {
+        node: String,
+        frames: u32,
+        ms: f32,
+        rate: u32,
+    },
+    #[cfg(target_os = "linux")]
+    AlsaRange {
+        min: u32,
+        max: u32,
+        frames: u32,
+        ms: f32,
+        rate: u32,
+    },
+    #[cfg(target_os = "linux")]
+    AlsaOpenPeriod {
+        frames: u32,
+        ms: f32,
+        rate: u32,
+    },
+    #[cfg(target_os = "linux")]
+    DirectPcm,
+    #[cfg(target_os = "linux")]
+    VirtualAlsa,
+    #[cfg(target_os = "windows")]
+    WindowsMinStep {
+        ms: f32,
+    },
+    #[cfg(target_os = "windows")]
+    WindowsPassed {
+        ms: f32,
+        frames: u32,
+        default_ms: f32,
+    },
+    /// A note the audio crate wrote; it stays English.
+    #[cfg(any(target_os = "linux", test))]
+    Audio(String),
+}
+
+/// The mode a refused low-latency request fell back from.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ModeRefusal {
+    Exclusive(String),
+    SmallestBuffer(String),
+}
+
+impl ModeRefusal {
+    fn text(&self) -> String {
+        match self {
+            Self::Exclusive(reason) => {
+                t!("app.driver.refused_exclusive", reason = reason).into_owned()
+            }
+            Self::SmallestBuffer(reason) => {
+                t!("app.driver.refused_smallest", reason = reason).into_owned()
+            }
+        }
+    }
+}
+
+impl DriverNote {
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Self::InputRate { rate, wanted, asio } => {
+                let place = if *asio {
+                    t!("app.driver.place_asio")
+                } else if cfg!(windows) {
+                    t!("app.driver.place_system_windows")
+                } else {
+                    t!("app.driver.place_system_other")
+                };
+                t!(
+                    "app.driver.input_rate",
+                    rate = rate_label(*rate),
+                    wanted = rate_label(*wanted),
+                    place = place
+                )
+                .into_owned()
+            }
+            Self::InputAsioBlock { wanted, frames, ms } => t!(
+                "app.driver.input_asio_block",
+                wanted = wanted,
+                frames = frames,
+                ms = format!("{ms:.1}")
+            )
+            .into_owned(),
+            Self::InputBlocks { frames, ms } => {
+                let hint = if cfg!(target_os = "windows") {
+                    t!("app.driver.hint_asio")
+                } else if cfg!(target_os = "linux") {
+                    t!("app.driver.hint_alsa")
+                } else {
+                    t!("app.driver.hint_jack")
+                };
+                t!(
+                    "app.driver.input_blocks",
+                    frames = frames,
+                    ms = format!("{ms:.1}"),
+                    hint = hint
+                )
+                .into_owned()
+            }
+            Self::OutputRate { rate, wanted, asio } => {
+                let who = if *asio {
+                    t!("app.driver.who_asio")
+                } else {
+                    t!("app.driver.who_shared")
+                };
+                t!(
+                    "app.driver.output_rate",
+                    rate = rate_label(*rate),
+                    wanted = rate_label(*wanted),
+                    who = who
+                )
+                .into_owned()
+            }
+            Self::OutputFollowsInput { rate, input_rate } => t!(
+                "app.driver.output_follows_input",
+                rate = rate_label(*rate),
+                input = rate_label(*input_rate),
+                place = if cfg!(windows) {
+                    t!("app.driver.place_system_windows")
+                } else {
+                    t!("app.driver.place_system_other")
+                }
+            )
+            .into_owned(),
+            Self::RealStyleHeld { frames, ms } => t!(
+                "app.driver.real_style_held",
+                frames = frames,
+                ms = format!("{ms:.1}")
+            )
+            .into_owned(),
+            Self::RealStyleMinimum { ms } => {
+                t!("app.driver.real_style_minimum", ms = format!("{ms:.1}")).into_owned()
+            }
+            Self::AsioOutputBlock {
+                wanted,
+                frames,
+                ms,
+                refused,
+            } => {
+                let mut note = t!(
+                    "app.driver.asio_output_block",
+                    wanted = wanted,
+                    frames = frames,
+                    ms = format!("{ms:.1}")
+                )
+                .into_owned();
+                if let Some(refused) = refused {
+                    note.push_str(&refused.text());
+                }
+                note
+            }
+            Self::OutputSteps {
+                frames,
+                ms,
+                wanted,
+                refused,
+            } => {
+                let mut note = t!(
+                    "app.driver.output_steps",
+                    frames = frames,
+                    ms = format!("{ms:.1}"),
+                    wanted = wanted
+                )
+                .into_owned();
+                if let Some(refused) = refused {
+                    note.push_str(&refused.text());
+                }
+                note
+            }
+            Self::LastReading => t!("app.driver.last_reading").into_owned(),
+            #[cfg(target_os = "linux")]
+            Self::PipeWireSink {
+                node,
+                frames,
+                ms,
+                rate,
+            } => t!(
+                "app.driver.pipewire_sink",
+                node = node,
+                frames = frames,
+                ms = format!("{ms:.1}"),
+                rate = rate_label(*rate)
+            )
+            .into_owned(),
+            #[cfg(target_os = "linux")]
+            Self::AlsaRange {
+                min,
+                max,
+                frames,
+                ms,
+                rate,
+            } => t!(
+                "app.driver.alsa_range",
+                min = min,
+                max = max,
+                frames = frames,
+                ms = format!("{ms:.1}"),
+                rate = rate_label(*rate)
+            )
+            .into_owned(),
+            #[cfg(target_os = "linux")]
+            Self::AlsaOpenPeriod { frames, ms, rate } => t!(
+                "app.driver.alsa_open_period",
+                frames = frames,
+                ms = format!("{ms:.1}"),
+                rate = rate_label(*rate)
+            )
+            .into_owned(),
+            #[cfg(target_os = "linux")]
+            Self::DirectPcm => t!("app.driver.direct_pcm").into_owned(),
+            #[cfg(target_os = "linux")]
+            Self::VirtualAlsa => t!("app.driver.virtual_alsa").into_owned(),
+            #[cfg(target_os = "windows")]
+            Self::WindowsMinStep { ms } => {
+                t!("app.driver.windows_min_step", ms = format!("{ms:.1}")).into_owned()
+            }
+            #[cfg(target_os = "windows")]
+            Self::WindowsPassed {
+                ms,
+                frames,
+                default_ms,
+            } => t!(
+                "app.driver.windows_passed",
+                ms = format!("{ms:.1}"),
+                frames = frames,
+                default = format!("{default_ms:.1}")
+            )
+            .into_owned(),
+            #[cfg(any(target_os = "linux", test))]
+            Self::Audio(text) => text.clone(),
+        }
+    }
 }
 
 fn block_ms(frames: u32, rate: u32) -> f32 {
@@ -91,7 +375,9 @@ impl ProbePlan {
     }
 }
 
-/// Where a person changes a device's rate outside RigWerk.
+/// Where a person changes a device's rate outside RigWerk; the tests build
+/// the catalogue's English with it.
+#[cfg(test)]
 fn system_rate_settings() -> &'static str {
     if cfg!(target_os = "windows") {
         "Windows sound settings (device properties › Advanced)"
@@ -305,22 +591,16 @@ impl RigWerkApp {
         {
             let info = self.quantum.as_ref()?;
             if !info.available || info.quantum == 0 {
-                return Some("The PipeWire graph buffer could not be read.".to_owned());
+                return Some(t!("app.driver.graph_unread").into_owned());
             }
             let alsa = if info.alsa_period == 0 {
-                "The ALSA buffer size is not known yet.".to_owned()
+                t!("app.driver.graph_alsa_unknown").into_owned()
             } else if info.fits {
-                format!("The ALSA buffer of {} samples fits it.", info.alsa_period)
+                t!("app.driver.graph_alsa_fits", samples = info.alsa_period).into_owned()
             } else {
-                format!(
-                    "The ALSA buffer of {} samples does not fit it.",
-                    info.alsa_period
-                )
+                t!("app.driver.graph_alsa_not_fits", samples = info.alsa_period).into_owned()
             };
-            Some(format!(
-                "PipeWire graph buffer: {} samples. {alsa}",
-                info.quantum
-            ))
+            Some(t!("app.driver.graph_line", samples = info.quantum, alsa = alsa).into_owned())
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -391,39 +671,24 @@ impl RigWerkApp {
         let asio = self.active_input().asio_clsid.is_some();
         let mut notes = Vec::new();
         if rate != self.sample_rate {
-            notes.push(format!(
-                "The input runs at {} instead of {}. The device or its driver decides the rate; RigWerk converts it for the output. To avoid converting, set {} in {}.",
-                rate_label(rate),
-                rate_label(self.sample_rate),
-                rate_label(self.sample_rate),
-                if asio {
-                    "the ASIO driver's control panel"
-                } else {
-                    system_rate_settings()
-                }
-            ));
+            notes.push(DriverNote::InputRate {
+                rate,
+                wanted: self.sample_rate,
+                asio,
+            });
         }
         if frames as usize != self.buffer_size {
             notes.push(if asio {
-                format!(
-                    "The ASIO driver did not accept {} samples and delivers {} ({:.1} ms). Set the buffer in the driver's own control panel; it lists the sizes it accepts.",
-                    self.buffer_size,
+                DriverNote::InputAsioBlock {
+                    wanted: self.buffer_size,
                     frames,
-                    block_ms(frames, rate)
-                )
+                    ms: block_ms(frames, rate),
+                }
             } else {
-                format!(
-                    "This input delivers blocks of {} samples ({:.1} ms) whatever buffer is asked for: the system's shared mode works in its own steps. For smaller blocks use {}.",
+                DriverNote::InputBlocks {
                     frames,
-                    block_ms(frames, rate),
-                    if cfg!(target_os = "windows") {
-                        "an ASIO driver"
-                    } else if cfg!(target_os = "linux") {
-                        "a direct ALSA hardware input (hw: or plughw:)"
-                    } else {
-                        "JACK"
-                    }
-                )
+                    ms: block_ms(frames, rate),
+                }
             });
         }
         let tone = if notes.is_empty() {
@@ -470,9 +735,7 @@ impl RigWerkApp {
             if let Some((device_id, actual)) = &self.last_output_driver {
                 if device_id == selected {
                     let mut actual = actual.clone();
-                    actual.notes.push(
-                        "This is the last reading from a running bridge. The stand-alone check could not read the output just now.".to_owned(),
-                    );
+                    actual.notes.push(DriverNote::LastReading);
                     return Some(actual);
                 }
             }
@@ -485,23 +748,13 @@ impl RigWerkApp {
 
         let input_rate = self.snapshot.input_rate;
         if self.output_rate > 0 && rate != self.output_rate {
-            notes.push(format!(
-                "The output runs at {} instead of {}. {} RigWerk converts to it.",
-                rate_label(rate),
-                rate_label(self.output_rate),
-                if asio {
-                    "The ASIO driver decides its rate."
-                } else {
-                    "Shared outputs mix at the rate set for the device in the system."
-                }
-            ));
+            notes.push(DriverNote::OutputRate {
+                rate,
+                wanted: self.output_rate,
+                asio,
+            });
         } else if self.output_rate == 0 && input_rate > 0 && rate != input_rate {
-            notes.push(format!(
-                "The output runs at {} while the input runs at {}, so RigWerk converts between them. Setting both devices to the same rate in {} avoids converting.",
-                rate_label(rate),
-                rate_label(input_rate),
-                system_rate_settings()
-            ));
+            notes.push(DriverNote::OutputFollowsInput { rate, input_rate });
         }
 
         if opened == Some(OutputMode::RealStyle) {
@@ -509,16 +762,14 @@ impl RigWerkApp {
             // buffer; only a step above it, or a driver with no smaller step
             // at all, is worth a word.
             if mode.contains("another app holds") {
-                notes.push(format!(
-                    "Shared, smallest buffer is on, but another app holds this device at {} samples ({:.1} ms), above the driver's minimum. Close other audio apps on this device and restart the bridge.",
+                notes.push(DriverNote::RealStyleHeld {
                     frames,
-                    block_ms(frames, rate)
-                ));
+                    ms: block_ms(frames, rate),
+                });
             } else if mode.contains("no smaller step") {
-                notes.push(format!(
-                    "This output offers only {:.1} ms steps in shared mode: that is the driver's own minimum, so nothing can go below it here while other apps share the device. For a smaller step, install Windows' in-box \"High Definition Audio Device\" driver for this output, or choose an ASIO output. The bridge still runs at this minimum instead of a larger buffer.",
-                    block_ms(frames, rate)
-                ));
+                notes.push(DriverNote::RealStyleMinimum {
+                    ms: block_ms(frames, rate),
+                });
             }
         } else if opened == Some(OutputMode::Exclusive) {
             // Exclusive uses the driver's exclusive period, not the chosen
@@ -528,29 +779,30 @@ impl RigWerkApp {
             // Low latency deliberately asks for a different size than the
             // manual output buffer, so a difference is not a surprise here.
         } else if frames as usize != self.output_buffer {
-            let mut note = if asio {
-                format!(
-                    "The ASIO output driver did not accept {} samples and uses {} ({:.1} ms). Set the buffer in the driver's own control panel.",
-                    self.output_buffer,
+            let refused = mode
+                .split("Exclusive refused: ")
+                .nth(1)
+                .map(|reason| ModeRefusal::Exclusive(reason.to_owned()))
+                .or_else(|| {
+                    mode.split("Shared, smallest buffer refused: ")
+                        .nth(1)
+                        .map(|reason| ModeRefusal::SmallestBuffer(reason.to_owned()))
+                });
+            notes.push(if asio {
+                DriverNote::AsioOutputBlock {
+                    wanted: self.output_buffer,
                     frames,
-                    block_ms(frames, rate)
-                )
+                    ms: block_ms(frames, rate),
+                    refused,
+                }
             } else {
-                format!(
-                    "This output works in steps of {} samples ({:.1} ms), not the {} chosen: the system mixes shared outputs in its own steps.",
+                DriverNote::OutputSteps {
                     frames,
-                    block_ms(frames, rate),
-                    self.output_buffer
-                )
-            };
-            if let Some(reason) = mode.split("Exclusive refused: ").nth(1) {
-                note.push_str(&format!(" Exclusive mode was refused: {reason}."));
-            } else if let Some(reason) = mode.split("Shared, smallest buffer refused: ").nth(1) {
-                note.push_str(&format!(
-                    " Shared, smallest buffer could not go lower: {reason}."
-                ));
-            }
-            notes.push(note);
+                    ms: block_ms(frames, rate),
+                    wanted: self.output_buffer,
+                    refused,
+                }
+            });
         }
         let tone = if notes.is_empty() {
             DriverTone::Good
@@ -825,11 +1077,12 @@ fn probe_output(
             rigwerk_audio::node_latency_frames(low_latency, buffer_frames, asked_rate, dsp_active);
         let rate = asked_rate.max(1);
         let node = rigwerk_audio::linux_node_name(id).unwrap_or(id);
-        let mut notes = vec![format!(
-            "This is the PipeWire sink \"{node}\". RigWerk links its own playback node to it and asks that node for {frames} frames ({:.1} ms at {}). The graph stays the clock, so other apps keep playing.",
-            block_ms(frames, rate),
-            rate_label(rate)
-        )];
+        let mut notes = vec![DriverNote::PipeWireSink {
+            node: node.to_owned(),
+            frames,
+            ms: block_ms(frames, rate),
+            rate,
+        }];
         let quantum_device = rigwerk_audio::DeviceItem {
             id: id.to_owned(),
             name: String::new(),
@@ -842,7 +1095,7 @@ fn probe_output(
         let mut tone = DriverTone::Good;
         if let Some(info) = rigwerk_audio::pipewire_check_output(&quantum_device, frames) {
             let low = info.fits && info.low_latency;
-            notes.push(info.note);
+            notes.push(DriverNote::Audio(info.note));
             if !low {
                 tone = DriverTone::Notice;
             }
@@ -872,34 +1125,26 @@ fn probe_output(
     let mut notes = Vec::new();
     match config.buffer_size() {
         cpal::SupportedBufferSize::Range { min, max } => {
-            notes.push(format!(
-                "ALSA reports periods from {} to {} frames. Low latency asks for {} ({:.1} ms at {}); if that is refused, the normal output buffer is used.",
-                min,
-                max,
+            notes.push(DriverNote::AlsaRange {
+                min: *min,
+                max: *max,
                 frames,
-                block_ms(frames, rate),
-                rate_label(rate)
-            ));
+                ms: block_ms(frames, rate),
+                rate,
+            });
         }
         cpal::SupportedBufferSize::Unknown => {
-            notes.push(format!(
-                "This ALSA output leaves its period size open. Low latency asks for {} frames ({:.1} ms at {}); if that is refused, the normal output buffer is used.",
+            notes.push(DriverNote::AlsaOpenPeriod {
                 frames,
-                block_ms(frames, rate),
-                rate_label(rate)
-            ));
+                ms: block_ms(frames, rate),
+                rate,
+            });
         }
     }
     if direct {
-        notes.push(
-            "This is a direct hardware PCM (`hw:` or `plughw:`), so it bypasses the desktop mixer and can hold the card exclusively."
-                .to_owned(),
-        );
+        notes.push(DriverNote::DirectPcm);
     } else {
-        notes.push(
-            "This is a virtual ALSA device (usually the desktop's PipeWire or PulseAudio server). Other apps keep playing, but the server adds its own buffering."
-                .to_owned(),
-        );
+        notes.push(DriverNote::VirtualAlsa);
     }
     let quantum_device = rigwerk_audio::DeviceItem {
         id: id.to_owned(),
@@ -917,7 +1162,7 @@ fn probe_output(
     };
     if let Some(info) = rigwerk_audio::pipewire_check_output(&quantum_device, frames) {
         let low = info.fits && info.low_latency;
-        notes.push(info.note);
+        notes.push(DriverNote::Audio(info.note));
         if !low {
             tone = DriverTone::Notice;
         }
@@ -940,18 +1185,16 @@ fn probe_output(id: &str) -> Result<DriverActual, String> {
     let default = info.default_frames;
     let mut notes = Vec::new();
     let tone = if min >= default {
-        notes.push(format!(
-            "This output's driver offers only {:.1} ms steps in shared mode — its own minimum, so Shared, smallest buffer cannot go below it here. If the device is still on its vendor driver, Windows' in-box \"High Definition Audio Device\" driver often allows about 3 ms; an ASIO output can also go lower.",
-            block_ms(min, rate)
-        ));
+        notes.push(DriverNote::WindowsMinStep {
+            ms: block_ms(min, rate),
+        });
         DriverTone::Notice
     } else {
-        notes.push(format!(
-            "Driver check passed: this driver allows a {:.1} ms step ({} samples), down from its {:.1} ms default. Starting the bridge uses the smaller step.",
-            block_ms(min, rate),
-            min,
-            block_ms(default, rate)
-        ));
+        notes.push(DriverNote::WindowsPassed {
+            ms: block_ms(min, rate),
+            frames: min,
+            default_ms: block_ms(default, rate),
+        });
         DriverTone::Good
     };
     Ok(DriverActual {

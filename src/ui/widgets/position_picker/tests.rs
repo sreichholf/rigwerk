@@ -16,7 +16,7 @@ fn positions() -> [PositionOption; 3] {
     .map(|(placement, label)| PositionOption {
         placement,
         label: label.to_owned(),
-        hint: "What it is for.",
+        hint: "What it is for.".into(),
     })
 }
 

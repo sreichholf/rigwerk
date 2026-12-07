@@ -63,17 +63,9 @@ impl RigWerkApp {
         let open_rate = self.nam_rate_for_sheet();
 
         ui.label(
-            RichText::new(
-                "Neural Amp Modeler profiles (.nam): WaveNet and LSTM captures, \
-                 A1 and A2, including slimmable A2 files.  A profile runs at its \
-                 own sample rate: one capture is played as it was made.  A stack \
-                 of two or more captures that can be oversampled runs them at \
-                 twice the output rate, filtered back down, so the aliases stay \
-                 out of the audio band.  Blocks run in order, and each one is a \
-                 stage of its own: stack a pedal into an amp.",
-            )
-            .font(font(Face::Sans, TypeRole::Secondary))
-            .color(colours.text3),
+            RichText::new(&*t!("sheets.nam.intro"))
+                .font(font(Face::Sans, TypeRole::Secondary))
+                .color(colours.text3),
         );
         ui.add_space(8.0);
 
@@ -120,27 +112,29 @@ impl RigWerkApp {
             ui.set_min_height(CONTROL_H);
             ui.spacing_mut().item_spacing.x = 8.0;
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if OutlineButton::new("Browse")
+                if OutlineButton::new(&t!("common.browse"))
                     .show(ui)
-                    .on_hover_text("Open a folder window.")
+                    .on_hover_text(&*t!("common.open_a_folder_window"))
                     .clicked()
                 {
                     browse_clicked = true;
                 }
-                if OutlineButton::new("Paste")
+                if OutlineButton::new(&t!("common.paste"))
                     .show(ui)
-                    .on_hover_text("Paste a path, or a folder copied in Explorer.")
+                    .on_hover_text(&*t!("common.paste_a_path_or_a_folder_copied_in_explorer"))
                     .clicked()
                 {
                     paste_clicked = true;
                 }
-                let response = TextField::new(&mut folder, "Models folder")
-                    .hint("Path to a folder")
+                let response = TextField::new(&mut folder, &t!("sheets.nam.folder"))
+                    .hint(&t!("common.path_to_a_folder"))
                     .id(edit_id)
                     .show(ui)
-                    .on_hover_text("Type a path, or press Ctrl+V. A copied folder works too.");
+                    .on_hover_text(&*t!(
+                        "common.type_a_path_or_press_ctrl_v_a_copied_folder_works_too"
+                    ));
                 response.context_menu(|ui| {
-                    if ui.button("Paste").clicked() {
+                    if ui.button(&*t!("common.paste")).clicked() {
                         paste_clicked = true;
                         ui.close();
                     }
@@ -187,7 +181,7 @@ impl RigWerkApp {
             .collect();
         let empty = entries
             .is_empty()
-            .then(|| catalog_empty_note(&self.nam_folder, "No .nam files in that folder."));
+            .then(|| catalog_empty_note(&self.nam_folder, &t!("sheets.nam.empty")));
 
         let mut controls = block.as_ref().map(|block| block.controls);
         let mut chosen = None;
@@ -220,28 +214,20 @@ impl RigWerkApp {
             |block| format!("nam-{}", block.controls.id),
         );
 
-        if let Some(CatalogPick::Entry(index)) = catalog_columns(
-            ui,
-            &salt,
-            None,
-            &rows,
-            empty.as_deref(),
-            |ui| {
+        if let Some(CatalogPick::Entry(index)) =
+            catalog_columns(ui, &salt, None, &rows, empty.as_deref(), |ui| {
                 let Some(controls) = controls.as_mut() else {
                     ui.label(
-                        RichText::new(
-                            "No NAM block on this path yet.  Pick a capture to add one, \
-                             or add an empty block and choose its capture here.",
-                        )
-                        .font(font(Face::Sans, TypeRole::Secondary))
-                        .color(colours.text3),
+                        RichText::new(&*t!("sheets.nam.no_block"))
+                            .font(font(Face::Sans, TypeRole::Secondary))
+                            .color(colours.text3),
                     );
                     ui.add_space(8.0);
-                    let button = OutlineButton::new("Add NAM block")
+                    let button = OutlineButton::new(&t!("sheets.nam.add_block"))
                         .enabled(can_add)
-                        .disabled_hint(format!(
-                            "{MAX_NAM_BLOCKS} NAM blocks is the most one path runs"
-                        ))
+                        .disabled_hint(
+                            t!("sheets.nam.max_blocks", max = MAX_NAM_BLOCKS).to_string(),
+                        )
                         .show(ui);
                     if button.clicked() {
                         add = true;
@@ -257,11 +243,15 @@ impl RigWerkApp {
                     }
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new(format!(
-                            "{} of {MAX_NAM_BLOCKS} blocks.  Adding one from the {}th on \
-                             asks first.",
-                            count, NAM_SOFT_LIMIT,
-                        ))
+                        RichText::new(
+                            t!(
+                                "sheets.nam.block_count",
+                                count = count,
+                                max = MAX_NAM_BLOCKS,
+                                from = NAM_SOFT_LIMIT
+                            )
+                            .into_owned(),
+                        )
                         .font(font(Face::Sans, TypeRole::Secondary))
                         .color(colours.text3),
                     );
@@ -269,7 +259,9 @@ impl RigWerkApp {
                 };
 
                 let mut position = usize::from(controls.position == NamPosition::Post);
-                if segmented(ui, &mut position, &["Before effects", "After effects"]).changed() {
+                let labels = [t!("common.before_effects"), t!("common.after_effects")];
+                let labels: Vec<&str> = labels.iter().map(|label| label.as_ref()).collect();
+                if segmented(ui, &mut position, &labels).changed() {
                     controls.position = if position == 0 {
                         NamPosition::Pre
                     } else {
@@ -280,15 +272,15 @@ impl RigWerkApp {
                 ui.add_space(8.0);
                 trim_row(
                     ui,
-                    "Input",
-                    "Gain into the model.",
+                    &t!("common.input"),
+                    &t!("sheets.nam.input_hint"),
                     &mut controls.input_db,
                     colours,
                 );
                 trim_row(
                     ui,
-                    "Output",
-                    "Gain on the model output.",
+                    &t!("common.output"),
+                    &t!("sheets.nam.output_hint"),
                     &mut controls.output_db,
                     colours,
                 );
@@ -300,9 +292,8 @@ impl RigWerkApp {
                 let mut auto = controls.auto_level;
                 let (auto_changed, _) = checkbox_row(
                     ui,
-                    "Auto level",
-                    "Match this block's input to the calibration level of the block before \
-                     it, when both files carry one.",
+                    &t!("sheets.nam.auto_level"),
+                    &t!("sheets.nam.auto_level_hint"),
                     &mut auto,
                     colours,
                 );
@@ -310,10 +301,9 @@ impl RigWerkApp {
                     controls.auto_level = auto;
                 }
                 let note = if calibrated {
-                    "This capture carries calibration levels: the match is the block \
-                     before it, output level to input level."
+                    t!("sheets.nam.calibrated")
                 } else {
-                    "No calibration data in this capture: adjust Input by ear."
+                    t!("sheets.nam.no_calibration")
                 };
                 ui.label(
                     RichText::new(note)
@@ -324,8 +314,8 @@ impl RigWerkApp {
                 ui.add_space(8.0);
                 let loudness = controls
                     .loudness_db
-                    .map(|db| format!("Loudness {} (file)", format_db(db, 1)))
-                    .unwrap_or_else(|| "No loudness in file".to_owned());
+                    .map(|db| t!("sheets.nam.loudness_file", db = format_db(db, 1)).into_owned())
+                    .unwrap_or_else(|| t!("sheets.nam.no_loudness").into_owned());
                 ui.label(
                     RichText::new(loudness)
                         .font(font(Face::Mono, TypeRole::Secondary))
@@ -334,19 +324,23 @@ impl RigWerkApp {
                 let mut normalize = controls.normalize;
                 let enabled = controls.loudness_db.is_some() && is_last_running;
                 let hint = if controls.loudness_db.is_none() {
-                    "This capture has no loudness figure; nothing to normalize.".to_owned()
+                    t!("sheets.nam.normalize_no_loudness")
                 } else if !is_last_running {
                     match &last_running_name {
-                        Some(name) => format!(
-                            "Normalization applies at the last running capture of this group ({name})."
-                        ),
-                        None => "Normalization applies at the last running capture of this group.".to_owned(),
+                        Some(name) => t!("sheets.nam.normalize_last_named", name = name),
+                        None => t!("sheets.nam.normalize_last"),
                     }
                 } else {
-                    "Normalize from the file's RMS figure, not LUFS.  It applies at the last running capture of this group.  Normalization happens before Match: match the path again after changing it.".to_owned()
+                    t!("sheets.nam.normalize_hint")
                 };
                 let response = ui.add_enabled_ui(enabled, |ui| {
-                    checkbox_row(ui, "Normalize", &hint, &mut normalize, colours)
+                    checkbox_row(
+                        ui,
+                        &t!("sheets.nam.normalize"),
+                        &hint,
+                        &mut normalize,
+                        colours,
+                    )
                 });
                 if response.inner.0 {
                     controls.normalize = normalize;
@@ -356,14 +350,14 @@ impl RigWerkApp {
                 if overloaded {
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new(
-                            "The DSP alarm is up: these blocks are the expensive ones.  \
-                             Bypassing the suggested blocks may be enough.",
-                        )
-                        .font(font(Face::Sans, TypeRole::Secondary))
-                        .color(colours.error_text),
+                        RichText::new(&*t!("sheets.nam.dsp_alarm"))
+                            .font(font(Face::Sans, TypeRole::Secondary))
+                            .color(colours.error_text),
                     );
-                    if OutlineButton::new("Bypass suggested").show(ui).clicked() {
+                    if OutlineButton::new(&t!("sheets.nam.bypass_suggested"))
+                        .show(ui)
+                        .clicked()
+                    {
                         bypass_heaviest = true;
                     }
                 }
@@ -372,19 +366,28 @@ impl RigWerkApp {
                 // Both figures are shares of the audio buffer period.  A
                 // bypassed block runs no inference, so its own figure is what
                 // it would cost when on, and the path total leaves it out.
-                let estimated = if measured.1 { "" } else { " (estimated)" };
                 let enabled = block.as_ref().is_some_and(|block| block.controls.enabled);
                 let own = if enabled {
-                    format!("This capture: {}{estimated}", percent(measured.0))
+                    match measured.1 {
+                        true => t!("sheets.nam.load_this", share = percent(measured.0)),
+                        false => t!(
+                            "sheets.nam.load_this_estimated",
+                            share = percent(measured.0)
+                        ),
+                    }
                 } else {
-                    format!(
-                        "Bypassed, costs nothing now (on: {}{estimated})",
-                        percent(measured.0)
-                    )
+                    match measured.1 {
+                        true => t!("sheets.nam.load_bypassed", share = percent(measured.0)),
+                        false => t!(
+                            "sheets.nam.load_bypassed_estimated",
+                            share = percent(measured.0)
+                        ),
+                    }
                 };
-                let load = format!(
-                    "{own} · NAM on this path: {} of the audio buffer",
-                    percent(path_load),
+                let load = t!(
+                    "sheets.nam.load_path",
+                    own = own.as_ref(),
+                    share = percent(path_load)
                 );
                 let response = ui.label(
                     RichText::new(load)
@@ -395,14 +398,26 @@ impl RigWerkApp {
                             colours.text3
                         }),
                 );
-                row_info(&response, egui::Role::Label, true, "NAM load", None, None);
+                row_info(
+                    &response,
+                    egui::Role::Label,
+                    true,
+                    t!("sheets.nam.load"),
+                    None,
+                    None,
+                );
 
                 ui.add_space(8.0);
                 if mismatch {
                     ui.label(
-                        RichText::new(format!(
-                            "This capture is {file_rate} Hz. The output is open at {open_rate} Hz."
-                        ))
+                        RichText::new(
+                            t!(
+                                "sheets.nam.rate_mismatch",
+                                file = file_rate,
+                                open = open_rate
+                            )
+                            .into_owned(),
+                        )
                         .font(font(Face::Sans, TypeRole::Secondary))
                         .color(colours.warn),
                     );
@@ -416,7 +431,10 @@ impl RigWerkApp {
                 }
                 if !name.is_empty() {
                     let caption = match kind {
-                        Some(kind) => format!("{name} · NAM {}", kind.label()),
+                        Some(kind) => {
+                            t!("sheets.nam.caption_kind", name = name, kind = kind.label())
+                                .into_owned()
+                        }
                         None => name.clone(),
                     };
                     ui.label(
@@ -428,11 +446,11 @@ impl RigWerkApp {
 
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    let button = OutlineButton::new("Add block")
+                    let button = OutlineButton::new(&t!("sheets.nam.add"))
                         .enabled(can_add)
-                        .disabled_hint(format!(
-                            "{MAX_NAM_BLOCKS} NAM blocks is the most one path runs"
-                        ))
+                        .disabled_hint(
+                            t!("sheets.nam.max_blocks", max = MAX_NAM_BLOCKS).to_string(),
+                        )
                         .show(ui);
                     if button.clicked() {
                         add = true;
@@ -443,8 +461,8 @@ impl RigWerkApp {
                     {
                         self.hold_confirm();
                     }
-                    if OutlineButton::new("Remove")
-                        .name("Remove block")
+                    if OutlineButton::new(&t!("common.remove"))
+                        .name(&t!("sheets.nam.remove_block"))
                         .show(ui)
                         .clicked()
                     {
@@ -456,24 +474,24 @@ impl RigWerkApp {
                 }
                 ui.horizontal(|ui| {
                     if OutlineButton::new("↑")
-                        .name("Move block up")
+                        .name(&t!("sheets.nam.move_up"))
                         .show(ui)
-                        .on_hover_text("Move this block up its group")
+                        .on_hover_text(&*t!("sheets.nam.move_up_hover"))
                         .clicked()
                     {
                         move_by = -1;
                     }
                     if OutlineButton::new("↓")
-                        .name("Move block down")
+                        .name(&t!("sheets.nam.move_down"))
                         .show(ui)
-                        .on_hover_text("Move this block down its group")
+                        .on_hover_text(&*t!("sheets.nam.move_down_hover"))
                         .clicked()
                     {
                         move_by = 1;
                     }
                 });
-            },
-        ) {
+            })
+        {
             chosen = Some(entries[index].path.clone());
         }
 
@@ -546,21 +564,21 @@ impl RigWerkApp {
 /// landed on one of its buttons, so the caller can keep the confirm.
 fn confirm_row(ui: &mut egui::Ui, colours: &Palette, add: &mut bool, cancel: &mut bool) -> bool {
     ui.label(
-        RichText::new("This is a lot of NAM blocks; check the DSP load.  Add one more?")
+        RichText::new(&*t!("sheets.nam.confirm"))
             .font(font(Face::Sans, TypeRole::Secondary))
             .color(colours.warn),
     );
     let mut held = false;
     ui.horizontal(|ui| {
         let pressed = ui.input(|i| i.pointer.any_pressed());
-        let add_button = OutlineButton::new("Add anyway").show(ui);
+        let add_button = OutlineButton::new(&t!("sheets.nam.add_anyway")).show(ui);
         if pressed && add_button.contains_pointer() {
             held = true;
         }
         if add_button.clicked() {
             *add = true;
         }
-        let cancel_button = OutlineButton::new("Cancel").show(ui);
+        let cancel_button = OutlineButton::new(&t!("common.cancel")).show(ui);
         if pressed && cancel_button.contains_pointer() {
             held = true;
         }
@@ -632,8 +650,8 @@ fn trim_row(ui: &mut egui::Ui, name: &str, hint: &str, value: &mut f32, colours:
 fn width_row(ui: &mut egui::Ui, value: &mut f32, colours: &Palette) {
     slider_row(
         ui,
-        "Width",
-        "Which submodel a slimmable capture runs.",
+        &t!("sheets.nam.width"),
+        &t!("sheets.nam.width_hint"),
         value,
         0.0..=1.0,
         0.01,

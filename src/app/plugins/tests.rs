@@ -1,7 +1,7 @@
 use super::{
     candidate_from_clap, candidates_from_bundle, category_tag, declared_channels, position_phrase,
-    sanitize_effect_ids, visible_effects, EffectFilter, EffectId, PluginBrowser, PluginCandidate,
-    SCAN_GRACE, SCAN_TIMEOUT,
+    sanitize_effect_ids, visible_effects, EffectFilter, EffectId, NoticeTone, PluginBrowser,
+    PluginCandidate, SCAN_GRACE, SCAN_TIMEOUT,
 };
 use rigwerk_audio::vst3::TestBundles;
 use rigwerk_audio::PluginFormat;
@@ -227,8 +227,9 @@ fn a_scan_that_never_answers_stops_waiting_at_the_deadline() {
     assert!(!app.plugin_browser.scanning, "Rescan works again");
     assert!(app.plugin_browser.receiver.is_none());
     assert_eq!(app.plugin_browser.scan_deadline, None);
-    let notice = &app.plugin_browser.notice.as_ref().expect("notice").0;
-    assert!(notice.contains("stopped waiting"), "{notice}");
+    let notice = app.plugin_browser.notice.as_ref().expect("notice");
+    assert_eq!(notice.tone, NoticeTone::Error);
+    assert!(notice.text.contains("stopped waiting"), "{}", notice.text);
     // The hung thread has nowhere to send its result: a late one is dropped.
     assert!(tx.send(vec![listed("Late", "", "Delay")]).is_err());
     app.poll_plugin_scan();
@@ -305,7 +306,11 @@ fn a_result_that_already_arrived_is_applied_past_the_deadline() {
     app.poll_plugin_scan();
     assert_eq!(app.plugin_browser.library.len(), 1, "a slow scan answered");
     assert!(!app.plugin_browser.scanning);
-    let notice = app.plugin_browser.notice.as_ref().map(|notice| &notice.0);
+    let notice = app
+        .plugin_browser
+        .notice
+        .as_ref()
+        .map(|notice| &notice.text);
     assert!(!notice.is_some_and(|notice| notice.contains("not answering")));
 }
 
@@ -340,8 +345,12 @@ fn a_row_that_could_not_be_read_cannot_be_added_or_favourited() {
     let mut broken = listed("Broken", "Rig", "Delay");
     broken.scan_error = Some("Could not read the bundle.".to_owned());
     assert!(!app.add_listed_effect(&broken, false));
-    let notice = &app.plugin_browser.notice.as_ref().expect("notice").0;
-    assert_eq!(notice, "Could not read the bundle.", "the row's own reason");
+    let notice = app.plugin_browser.notice.as_ref().expect("notice");
+    assert_eq!(notice.tone, NoticeTone::Error);
+    assert_eq!(
+        notice.text, "Could not read the bundle.",
+        "the row's own reason"
+    );
     app.toggle_favourite(&broken);
     assert!(app.plugin_browser.favourites.is_empty());
     // A CLAP row with no id has nothing to open, even without an error.
@@ -349,8 +358,9 @@ fn a_row_that_could_not_be_read_cannot_be_added_or_favourited() {
     no_id.format = PluginFormat::Clap;
     no_id.path = PathBuf::from("No id.clap");
     assert!(!app.add_listed_effect(&no_id, false));
-    let notice = &app.plugin_browser.notice.as_ref().expect("notice").0;
-    assert!(notice.contains("no plugin"), "{notice}");
+    let notice = app.plugin_browser.notice.as_ref().expect("notice");
+    assert_eq!(notice.tone, NoticeTone::Error);
+    assert!(notice.text.contains("no plugin"), "{}", notice.text);
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -635,8 +645,9 @@ fn the_browser_adds_at_the_position_and_stays_open() {
     );
     assert_eq!(app.plugin_browser.position, 2);
     assert_eq!(app.plugin_browser.recent.len(), 1);
-    let notice = &app.plugin_browser.notice.as_ref().expect("notice").0;
-    assert!(notice.contains("Added B"), "{notice}");
+    let notice = app.plugin_browser.notice.as_ref().expect("notice");
+    assert_eq!(notice.tone, NoticeTone::Info);
+    assert!(notice.text.contains("Added B"), "{}", notice.text);
 }
 
 #[test]
@@ -647,8 +658,9 @@ fn a_missing_path_does_not_move_the_browser() {
     assert!(!app.add_listed_effect(&listed("Room", "", "Reverb"), false));
     assert_eq!(app.plugin_browser.position, 0);
     assert!(app.plugin_browser.recent.is_empty());
-    let notice = &app.plugin_browser.notice.as_ref().expect("notice").0;
-    assert!(notice.contains("not available"), "{notice}");
+    let notice = app.plugin_browser.notice.as_ref().expect("notice");
+    assert_eq!(notice.tone, NoticeTone::Error);
+    assert!(notice.text.contains("not available"), "{}", notice.text);
 }
 
 #[test]
@@ -656,8 +668,9 @@ fn a_missing_file_reports_that_the_path_does_not_exist() {
     let mut app = crate::app::blank_app();
     app.plugin_browser.path_input = "/no/such/effect.vst3".to_owned();
     app.add_plugin_from_path();
-    let notice = &app.plugin_browser.notice.as_ref().expect("notice").0;
-    assert!(notice.contains("does not exist"), "{notice}");
+    let notice = app.plugin_browser.notice.as_ref().expect("notice");
+    assert_eq!(notice.tone, NoticeTone::Error);
+    assert!(notice.text.contains("does not exist"), "{}", notice.text);
 }
 
 #[test]

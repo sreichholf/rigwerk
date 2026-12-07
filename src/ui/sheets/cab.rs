@@ -20,7 +20,7 @@ use rigwerk_audio::{
 
 fn hz_label(hz: f32) -> String {
     if hz <= 0.0 {
-        "Off".to_owned()
+        t!("common.off").into_owned()
     } else {
         format!("{hz:.0} Hz")
     }
@@ -51,13 +51,9 @@ impl RigWerkApp {
         let mut chosen = None;
 
         ui.label(
-            RichText::new(
-                "The cabinet is after the effects, so the effect list sits between \
-                 the NAM blocks and the speaker.  An impulse response is resampled to the \
-                 clock rate.",
-            )
-            .font(font(Face::Sans, TypeRole::Secondary))
-            .color(colours.text3),
+            RichText::new(&*t!("sheets.cab.intro"))
+                .font(font(Face::Sans, TypeRole::Secondary))
+                .color(colours.text3),
         );
         ui.add_space(8.0);
 
@@ -89,27 +85,29 @@ impl RigWerkApp {
             ui.set_min_height(CONTROL_H);
             ui.spacing_mut().item_spacing.x = 8.0;
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if OutlineButton::new("Browse")
+                if OutlineButton::new(&t!("common.browse"))
                     .show(ui)
-                    .on_hover_text("Open a folder window.")
+                    .on_hover_text(&*t!("common.open_a_folder_window"))
                     .clicked()
                 {
                     browse_clicked = true;
                 }
-                if OutlineButton::new("Paste")
+                if OutlineButton::new(&t!("common.paste"))
                     .show(ui)
-                    .on_hover_text("Paste a path, or a folder copied in Explorer.")
+                    .on_hover_text(&*t!("common.paste_a_path_or_a_folder_copied_in_explorer"))
                     .clicked()
                 {
                     paste_clicked = true;
                 }
-                let response = TextField::new(&mut folder, "Impulses folder")
-                    .hint("Path to a folder")
+                let response = TextField::new(&mut folder, &t!("sheets.cab.folder"))
+                    .hint(&t!("common.path_to_a_folder"))
                     .id(edit_id)
                     .show(ui)
-                    .on_hover_text("Type a path, or press Ctrl+V. A copied folder works too.");
+                    .on_hover_text(&*t!(
+                        "common.type_a_path_or_press_ctrl_v_a_copied_folder_works_too"
+                    ));
                 response.context_menu(|ui| {
-                    if ui.button("Paste").clicked() {
+                    if ui.button(&*t!("common.paste")).clicked() {
                         paste_clicked = true;
                         ui.close();
                     }
@@ -141,13 +139,13 @@ impl RigWerkApp {
             .collect();
         let empty = entries
             .is_empty()
-            .then(|| catalog_empty_note(&self.cab_folder, "No .wav files in that folder."));
+            .then(|| catalog_empty_note(&self.cab_folder, &t!("sheets.cab.empty")));
         let note = cab_note(gear.as_deref(), ir_active);
         match catalog_columns(
             ui,
             "cab",
             Some(CatalogRow {
-                name: "None",
+                name: &t!("sheets.cab.none"),
                 key: "none",
                 selected: file.trim().is_empty(),
                 detail: None,
@@ -166,12 +164,8 @@ impl RigWerkApp {
                 }
                 if let Some(note) = note {
                     let text = match note {
-                        CabNote::NoCabinet => {
-                            "This capture has no cabinet. Choose an impulse response so it does not sound like a DI."
-                        }
-                        CabNote::TwoCabinets => {
-                            "This capture already includes a cabinet. An impulse response here puts two cabinets in series."
-                        }
+                        CabNote::NoCabinet => t!("sheets.cab.no_cabinet"),
+                        CabNote::TwoCabinets => t!("sheets.cab.two_cabinets"),
                     };
                     ui.label(
                         RichText::new(text)
@@ -185,8 +179,8 @@ impl RigWerkApp {
                 }
                 value_slider(
                     ui,
-                    "Level",
-                    "Output trim of the cabinet.",
+                    &t!("common.level"),
+                    &t!("sheets.cab.level_hint"),
                     &mut cab.level_db,
                     CAB_MIN_LEVEL_DB..=CAB_MAX_LEVEL_DB,
                     0.1,
@@ -194,8 +188,8 @@ impl RigWerkApp {
                 );
                 value_slider(
                     ui,
-                    "Low cut",
-                    "High-pass of the impulse. Off leaves the low end alone.",
+                    &t!("sheets.cab.low_cut"),
+                    &t!("sheets.cab.low_cut_hint"),
                     &mut cab.low_cut_hz,
                     0.0..=CAB_MAX_LOW_CUT_HZ,
                     1.0,
@@ -203,8 +197,8 @@ impl RigWerkApp {
                 );
                 value_slider(
                     ui,
-                    "High cut",
-                    "Low-pass of the impulse. Off leaves the high end alone.",
+                    &t!("sheets.cab.high_cut"),
+                    &t!("sheets.cab.high_cut_hint"),
                     &mut cab.high_cut_hz,
                     0.0..=CAB_MAX_HIGH_CUT_HZ,
                     100.0,
@@ -213,7 +207,9 @@ impl RigWerkApp {
 
                 ui.add_space(8.0);
                 let mut polarity = usize::from(cab.polarity);
-                if segmented(ui, &mut polarity, &["Normal", "Invert"]).changed() {
+                let labels = [t!("sheets.cab.normal"), t!("sheets.cab.invert")];
+                let labels: Vec<&str> = labels.iter().map(|label| label.as_ref()).collect();
+                if segmented(ui, &mut polarity, &labels).changed() {
                     cab.polarity = polarity == 1;
                 }
             },

@@ -726,10 +726,17 @@ fn one_missed_scan_does_not_stop_the_bridge() {
         app.issue_state
             .stopped
             .as_ref()
-            .map(|(reason, detail)| (*reason, detail.as_str())),
+            .map(|(reason, body)| (*reason, body.clone())),
         app.device_alert
             .as_ref()
-            .map(|(detail, reason)| (reason.expect("a stopped bridge"), detail.as_str()))
+            .map(|(body, reason)| (reason.expect("a stopped bridge"), body.clone()))
+    );
+    assert_eq!(
+        app.issue_state
+            .stopped
+            .as_ref()
+            .map(|(_, body)| body.text()),
+        Some("Studio was unplugged, so the bridge was stopped. Reconnect the device, then start the bridge again.".to_owned())
     );
 }
 
@@ -914,6 +921,16 @@ fn the_theme_is_saved_with_the_preferences() {
     let (raw, saved) = save_text(&mut app);
     assert_eq!(saved.theme, super::appearance::ThemeChoice::Light);
     assert!(raw.contains("theme:Light"), "{raw}");
+}
+
+#[test]
+fn the_language_choice_is_saved_with_the_preferences() {
+    let mut app = blank_app();
+    let (_, saved) = save_text(&mut app);
+    assert_eq!(saved.language, None);
+    app.set_language("en");
+    let (_, saved) = save_text(&mut app);
+    assert_eq!(saved.language.as_deref(), Some("en"));
 }
 
 #[test]

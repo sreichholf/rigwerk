@@ -55,9 +55,9 @@ impl RigWerkApp {
             })
             .inner
             .on_hover_text(if running {
-                "Stop the metronome. It keeps playing when the rig is muted."
+                t!("menus.metronome.stop_hover").to_string()
             } else {
-                "Start the metronome."
+                t!("menus.metronome.start_hover").to_string()
             });
         if button.clicked() {
             self.set_metronome_running(!running);
@@ -76,7 +76,7 @@ impl RigWerkApp {
                 )
             })
             .inner
-            .on_hover_text("Tempo, rhythm and level");
+            .on_hover_text(t!("menus.metronome.menu_hover").to_string());
         egui::Popup::menu(&arrow)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
@@ -88,8 +88,9 @@ impl RigWerkApp {
     fn metronome_menu(&mut self, ui: &mut egui::Ui) {
         let colours = palette(ui.ctx());
         let mut bpm = self.metronome_bpm;
+        let tempo = t!("menus.metronome.tempo");
         ui.label(
-            RichText::new("Tempo")
+            RichText::new(tempo.clone())
                 .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text3),
         );
@@ -99,7 +100,7 @@ impl RigWerkApp {
             METRONOME_BPM_MIN,
             METRONOME_BPM_MAX,
             0.0,
-            SliderStyle::named(colours.accent, "Tempo")
+            SliderStyle::named(colours.accent, tempo)
                 .format(|value| {
                     if value.fract().abs() < 0.05 {
                         format!("{value:.0} BPM")
@@ -115,7 +116,7 @@ impl RigWerkApp {
             self.set_metronome_bpm(bpm);
         }
         ui.label(
-            RichText::new("Rhythm")
+            RichText::new(t!("menus.metronome.rhythm"))
                 .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text3),
         );
@@ -124,7 +125,9 @@ impl RigWerkApp {
                 let on = self.metronome_rhythm == rhythm;
                 if ui
                     .selectable_label(on, rhythm.label())
-                    .on_hover_text(format!("{} rhythm", rhythm.label()))
+                    .on_hover_text(
+                        t!("menus.metronome.rhythm_hover", rhythm = rhythm.label()).to_string(),
+                    )
                     .clicked()
                 {
                     self.set_metronome_rhythm(rhythm);
@@ -133,7 +136,7 @@ impl RigWerkApp {
         });
         let mut level = self.metronome_level_db;
         ui.label(
-            RichText::new("Level")
+            RichText::new(t!("common.level"))
                 .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text3),
         );
@@ -143,7 +146,7 @@ impl RigWerkApp {
             CLICK_LEVEL_MIN_DB,
             CLICK_LEVEL_MAX_DB,
             0.0,
-            SliderStyle::named(colours.accent, "Click level")
+            SliderStyle::named(colours.accent, t!("menus.metronome.click_level"))
                 .format(|value| format_db(value, 1))
                 .unit(" dB")
                 .width(200.0)

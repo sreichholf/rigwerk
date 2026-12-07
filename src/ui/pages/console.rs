@@ -143,7 +143,11 @@ impl RigWerkApp {
         let add_output_rect = Rect::from_min_size(egui::pos2(x, top), Vec2::new(ADD_W, strip_h));
 
         self.input_group_label(ui, egui::pos2(input_rect.left(), full.top()));
-        let paths_label = format!("Paths · {} of {MAX_PATHS}", slots.len());
+        let paths_label = t!(
+            "common.paths_count_of_max",
+            count = slots.len(),
+            max = MAX_PATHS
+        );
         let label_end = group_label(ui, egui::pos2(paths_left, full.top()), &paths_label);
         if layout_density.scroll.is_some() {
             self.path_label_dots(ui, &slots, egui::pos2(label_end + 8.0, full.top()));
@@ -161,9 +165,9 @@ impl RigWerkApp {
         let mut right = paths_left + paths_visible + ADD_GAP + ADD_W;
 
         let toggle_label = if self.hide_disabled {
-            "Show all"
+            t!("console.paths.show_all")
         } else {
-            "Hide disabled"
+            t!("common.hide_disabled")
         };
         let toggle_w = 76.0;
         let toggle_left = (right - toggle_w).max(after_label);
@@ -172,8 +176,9 @@ impl RigWerkApp {
                 egui::pos2(toggle_left, full.top()),
                 Vec2::new(toggle_w, LABEL_H),
             );
-            let response = header_action(ui, rect, toggle_label, colours)
-                .on_hover_text("Hide stages that are off or bypassed in every path");
+            let response = header_action(ui, rect, &toggle_label, colours).on_hover_text(t!(
+                "common.hide_stages_that_are_off_or_bypassed_in_every_path"
+            ));
             row_info(
                 &response,
                 egui::Role::Button,
@@ -195,23 +200,25 @@ impl RigWerkApp {
             if left + width <= right + 0.5 {
                 let rect =
                     Rect::from_min_size(egui::pos2(left, full.top()), Vec2::new(width, LABEL_H));
-                let response = header_action(ui, rect, "Match paths", colours)
-                    .on_hover_text("Measure every path and set one loudness trim per path");
-                row_info(
-                    &response,
-                    egui::Role::Button,
-                    true,
-                    "Match paths",
-                    None,
-                    None,
-                );
+                let match_label = t!("common.match_paths");
+                let response = header_action(ui, rect, &match_label, colours)
+                    .on_hover_text(t!("console.paths.match_hover"));
+                row_info(&response, egui::Role::Button, true, match_label, None, None);
                 if response.clicked() {
                     self.open_match_paths();
                 }
             }
         }
-        group_label(ui, egui::pos2(master_rect.left(), full.top()), "Master");
-        group_label(ui, egui::pos2(outputs_left, full.top()), "Outputs");
+        group_label(
+            ui,
+            egui::pos2(master_rect.left(), full.top()),
+            &t!("common.master"),
+        );
+        group_label(
+            ui,
+            egui::pos2(outputs_left, full.top()),
+            &t!("console.outputs.title"),
+        );
 
         self.input_strip(ui, input_rect, layout);
 
@@ -329,7 +336,7 @@ impl RigWerkApp {
             let Some(path) = self.paths[slot].as_ref() else {
                 continue;
             };
-            let name = format!("Show {}", path.name);
+            let name = t!("console.paths.show", name = path.name);
             if path_dot(&mut dots, path.colour, true, &name)
                 .on_hover_text(&path.name)
                 .clicked()
@@ -340,15 +347,23 @@ impl RigWerkApp {
     }
 
     fn add_path_column(&mut self, ui: &mut egui::Ui, rect: Rect) {
-        let blocked = self.add_path_blocker().map(console_reason);
-        let response = add_column(ui, rect, blocked, "Add path", false);
+        let blocked = self
+            .add_path_blocker()
+            .map(|blocker| blocker.text().into_owned());
+        let response = add_column(
+            ui,
+            rect,
+            blocked.as_deref(),
+            &t!("console.paths.add"),
+            false,
+        );
         self.add_path_menu(ui, response);
     }
 
     pub(crate) fn layout_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("Apply layout ▸", |ui| {
+        ui.menu_button(t!("console.paths.apply_layout"), |ui| {
             for layout in crate::app::layouts::PathLayout::ALL {
-                if menu_entry(ui, layout.label()) {
+                if menu_entry(ui, &layout.menu_label()) {
                     if !self.apply_layout(layout) {
                         self.push_log(
                             format!("{}: no free path slot yet, try again.", layout.label()),
@@ -362,20 +377,38 @@ impl RigWerkApp {
     }
 
     fn add_output_column(&mut self, ui: &mut egui::Ui, rect: Rect) {
-        let blocked = self.add_output_disabled_reason().map(console_reason);
-        let response = add_column(ui, rect, blocked, "Add output", false);
+        let blocked = self
+            .add_output_disabled_reason()
+            .map(|blocker| blocker.text().into_owned());
+        let response = add_column(
+            ui,
+            rect,
+            blocked.as_deref(),
+            &t!("console.outputs.add"),
+            false,
+        );
         popover(ui, &response, |ui| self.add_output_list(ui));
     }
 
     pub(super) fn add_path_bar(&mut self, ui: &mut egui::Ui, rect: Rect) {
-        let blocked = self.add_path_blocker().map(console_reason);
-        let response = add_column(ui, rect, blocked, "Add path", true);
+        let blocked = self
+            .add_path_blocker()
+            .map(|blocker| blocker.text().into_owned());
+        let response = add_column(ui, rect, blocked.as_deref(), &t!("console.paths.add"), true);
         self.add_path_menu(ui, response);
     }
 
     pub(super) fn add_output_bar(&mut self, ui: &mut egui::Ui, rect: Rect) {
-        let blocked = self.add_output_disabled_reason().map(console_reason);
-        let response = add_column(ui, rect, blocked, "Add output", true);
+        let blocked = self
+            .add_output_disabled_reason()
+            .map(|blocker| blocker.text().into_owned());
+        let response = add_column(
+            ui,
+            rect,
+            blocked.as_deref(),
+            &t!("console.outputs.add"),
+            true,
+        );
         popover(ui, &response, |ui| self.add_output_list(ui));
     }
 
@@ -389,15 +422,15 @@ impl RigWerkApp {
             })
             .collect();
         popover(ui, &response, |ui| {
-            if menu_entry(ui, "Empty path") {
+            if menu_entry(ui, &t!("console.paths.empty")) {
                 let _ = self.add_path();
                 ui.close();
             }
-            if menu_entry(ui, "Effects return") {
+            if menu_entry(ui, &t!("console.paths.return")) {
                 let _ = self.add_return();
                 ui.close();
             }
-            ui.menu_button("Duplicate ▸", |ui| {
+            ui.menu_button(t!("console.paths.duplicate"), |ui| {
                 for (slot, name, _) in &names {
                     if menu_entry(ui, name) {
                         let _ = self.duplicate_path(*slot);
@@ -405,7 +438,7 @@ impl RigWerkApp {
                     }
                 }
             });
-            ui.menu_button("Duplicate as double ▸", |ui| {
+            ui.menu_button(t!("console.paths.duplicate_double"), |ui| {
                 // A return has no Double stage.
                 for (slot, name, _) in names.iter().filter(|(_, _, ret)| !ret) {
                     if menu_entry(ui, name) {
@@ -416,18 +449,6 @@ impl RigWerkApp {
             });
             self.layout_menu(ui);
         });
-    }
-}
-
-fn console_reason(reason: &'static str) -> &'static str {
-    if reason.starts_with("Four paths") {
-        "Four paths is the most"
-    } else if reason.starts_with("A removed path") {
-        "A removed path is still fading out"
-    } else if reason.contains("not available") {
-        "Extra outputs are not available on this platform"
-    } else {
-        "Four extra outputs is the most"
     }
 }
 
@@ -712,7 +733,7 @@ fn level_block(ui: &mut egui::Ui, layout: StripLayout, block: &LevelBlock<'_>) -
         &mut value,
         block.range,
         layout.fader_h,
-        &format!("{} level", block.name),
+        &t!("common.name_level", name = block.name),
     )
     .changed()
     {
@@ -727,7 +748,7 @@ fn level_block(ui: &mut egui::Ui, layout: StripLayout, block: &LevelBlock<'_>) -
         &mut state,
         meter_rect.height(),
         show_scale,
-        &format!("{} meter", block.name),
+        &t!("common.name_meter", name = block.name),
     );
     ui.data_mut(|data| data.insert_temp(block.id, state));
 
@@ -780,19 +801,33 @@ fn level_block(ui: &mut egui::Ui, layout: StripLayout, block: &LevelBlock<'_>) -
     toggle_ui.add_space(((toggles.width() - used) / 2.0).max(0.0));
     toggle_ui.spacing_mut().item_spacing.x = 4.0;
     if let Some(on) = block.mute {
-        if toggle(&mut toggle_ui, on, "M", &format!("Mute {}", block.name)).clicked() {
+        if toggle(
+            &mut toggle_ui,
+            on,
+            "M",
+            &t!("common.mute_name", name = block.name),
+        )
+        .clicked()
+        {
             events.mute = true;
         }
     }
     if let Some(on) = block.solo {
-        if toggle(&mut toggle_ui, on, "S", &format!("Solo {}", block.name)).clicked() {
+        if toggle(
+            &mut toggle_ui,
+            on,
+            "S",
+            &t!("common.solo_name", name = block.name),
+        )
+        .clicked()
+        {
             events.solo = true;
         }
     }
     if let Some(mut pan) = block.pan {
         let colours = palette(ui.ctx());
         toggle_ui.add_space(2.0);
-        let name = format!("{} pan", block.name);
+        let name = t!("common.name_pan", name = block.name);
         if pan_slider(&mut toggle_ui, &mut pan, pan_w, colours.accent, &name).changed() {
             events.pan = Some(pan);
         }

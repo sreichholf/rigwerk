@@ -6,9 +6,6 @@ use egui::Color32;
 
 use crate::ui::widgets::{styled_slider, SliderStyle};
 
-pub(crate) const PAN_HINT: &str =
-    "Where this path sits between left and right. Double-click for the centre.";
-
 /// `C`, `L40`, `R80`: the pan in hundredths of a side.
 pub(crate) fn format_pan(pan: f32) -> String {
     let hundredths = (pan * 100.0).round() as i32;
@@ -35,7 +32,7 @@ pub(crate) fn pan_slider(
         *pan = 0.0;
         response.mark_changed();
     }
-    response.on_hover_text(PAN_HINT)
+    response.on_hover_text(t!("widgets.pan.hint"))
 }
 
 #[cfg(test)]

@@ -1,0 +1,4 @@
+# `cargo update` must not pick a dependency that needs a newer Rust than the
+# pinned toolchain (fontique's parlance 0.1.2 wants 1.96; 0.1.1 works).
+[resolver]
+incompatible-rust-versions = "fallback"

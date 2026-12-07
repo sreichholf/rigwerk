@@ -1,7 +1,5 @@
 use super::{
-    body_note, control_row, control_value, editor_button, state_word, FAILED_CONTROLS,
-    FILTER_MIN_CONTROLS, NOT_LOADED, NO_CONTROLS, OWN_CONTROLS, STATE_ACTIVE, STATE_BYPASSED,
-    STATE_NOT_LOADED,
+    body_note, control_row, control_value, editor_button, state_word, FILTER_MIN_CONTROLS,
 };
 use crate::app::{blank_app, RigWerkApp};
 use crate::ui::theme;
@@ -43,13 +41,13 @@ fn view_of(
 
 #[test]
 fn the_state_word_names_a_failed_or_unopened_effect_first() {
-    assert_eq!(state_word(false, false, true), STATE_ACTIVE);
-    assert_eq!(state_word(true, false, true), STATE_BYPASSED);
+    assert_eq!(state_word(false, false, true), "Active");
+    assert_eq!(state_word(true, false, true), "Bypassed");
     assert_eq!(state_word(false, true, true), "Didn't load");
     assert_eq!(state_word(true, true, true), "Didn't load");
-    assert_eq!(state_word(false, false, false), STATE_NOT_LOADED);
+    assert_eq!(state_word(false, false, false), "Not loaded");
     assert_eq!(state_word(false, true, false), "Didn't load");
-    assert_eq!(state_word(true, false, false), STATE_NOT_LOADED);
+    assert_eq!(state_word(true, false, false), "Not loaded");
 }
 
 #[test]
@@ -91,8 +89,8 @@ fn a_read_only_switch_says_so() {
 
 #[test]
 fn the_effect_body_texts_name_what_it_shows() {
-    assert!(NO_CONTROLS.contains("no controls"));
-    assert!(OWN_CONTROLS.contains("draws its own"));
+    assert!(body_note(&view(true, false, None)).contains("no controls"));
+    assert!(body_note(&view(true, true, None)).contains("draws its own"));
 }
 
 fn missing(path: &str) -> PluginPref {
@@ -231,39 +229,51 @@ fn the_control_filter_belongs_to_the_plugin_that_showed_it() {
 fn an_unopened_effect_offers_the_button_that_loads_it() {
     // Its editor is unknown until the plugin loads, so the button loads it
     // on the way instead of claiming the effect has none.
-    assert_eq!(editor_button(&view(false, false, None)), ("Editor", true));
+    let (label, enabled) = editor_button(&view(false, false, None));
+    assert_eq!(label, "Editor");
+    assert!(enabled);
     // LV2 never has an editor here, but its unopened slot still needs a way
     // to load and show its controls.
-    assert_eq!(
-        editor_button(&view_of(PluginFormat::Lv2, false, false, None)),
-        ("Controls", true)
-    );
-    assert_eq!(editor_button(&view(true, true, None)), ("Editor", true));
+    let (label, enabled) = editor_button(&view_of(PluginFormat::Lv2, false, false, None));
+    assert_eq!(label, "Controls");
+    assert!(enabled);
+    let (label, enabled) = editor_button(&view(true, true, None));
+    assert_eq!(label, "Editor");
+    assert!(enabled);
     // Once loaded, no editor means the controls button, disabled.
-    assert_eq!(editor_button(&view(true, false, None)), ("Controls", false));
+    let (label, enabled) = editor_button(&view(true, false, None));
+    assert_eq!(label, "Controls");
+    assert!(!enabled);
     // A failed load never opens an editor.
-    assert_eq!(
-        editor_button(&view(false, false, Some("no such file"))),
-        ("Controls", false)
-    );
+    let (label, enabled) = editor_button(&view(false, false, Some("no such file")));
+    assert_eq!(label, "Controls");
+    assert!(!enabled);
     // A processing failure keeps the editor label, but disables it.
-    assert_eq!(
-        editor_button(&view(true, true, Some("processing failed"))),
-        ("Editor", false)
-    );
+    let (label, enabled) = editor_button(&view(true, true, Some("processing failed")));
+    assert_eq!(label, "Editor");
+    assert!(!enabled);
 }
 
 #[test]
 fn the_body_tells_an_unloaded_effect_from_one_without_controls() {
-    assert_eq!(body_note(&view(false, false, None)), NOT_LOADED);
-    assert_eq!(body_note(&view(true, true, None)), OWN_CONTROLS);
-    assert_eq!(body_note(&view(true, false, None)), NO_CONTROLS);
+    assert_eq!(
+        body_note(&view(false, false, None)),
+        "This effect is not loaded yet."
+    );
+    assert_eq!(
+        body_note(&view(true, true, None)),
+        "This effect draws its own controls."
+    );
+    assert_eq!(
+        body_note(&view(true, false, None)),
+        "This effect reports no controls."
+    );
     assert_eq!(
         body_note(&view(false, false, Some("no such file"))),
-        FAILED_CONTROLS
+        "This effect did not load."
     );
     assert_eq!(
         body_note(&view(true, false, Some("processing failed"))),
-        FAILED_CONTROLS
+        "This effect did not load."
     );
 }

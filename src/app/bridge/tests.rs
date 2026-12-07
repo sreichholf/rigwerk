@@ -241,14 +241,14 @@ fn a_requested_native_start_is_not_reported_until_the_graph_measures_it() {
         app.latency_budget()
             .parts
             .into_iter()
-            .find(|part| part.label == "Output buffer")
+            .find(|part| part.label == crate::app::budget::BudgetLabel::OutputBuffer)
             .expect("an output step part")
     };
     assert_eq!(
         step(&app).source,
         crate::app::budget::LatencySource::Planned
     );
-    assert!(step(&app).detail.ends_with("(planned)"));
+    assert!(step(&app).detail.word().ends_with("(planned)"));
 
     // The capture's format handler, the playback node's first block and the
     // playback format handler make them readings.
@@ -262,7 +262,7 @@ fn a_requested_native_start_is_not_reported_until_the_graph_measures_it() {
         step(&app).source,
         crate::app::budget::LatencySource::Reported
     );
-    assert!(!step(&app).detail.contains("(planned)"));
+    assert!(!step(&app).detail.word().contains("(planned)"));
 }
 
 #[test]
@@ -284,10 +284,10 @@ fn a_measured_output_step_over_an_unread_rate_stays_planned() {
         .latency_budget()
         .parts
         .into_iter()
-        .find(|part| part.label == "Output buffer")
+        .find(|part| part.label == crate::app::budget::BudgetLabel::OutputBuffer)
         .expect("an output step part");
     assert_eq!(step.source, crate::app::budget::LatencySource::Planned);
-    assert!(step.detail.ends_with("(planned)"));
+    assert!(step.detail.word().ends_with("(planned)"));
 
     app.snapshot.output_rate_reported = true;
     assert!(app.latency_parts().output_read());
@@ -340,7 +340,7 @@ fn heard_estimate_adds_the_pipewire_path_delay() {
     let after = heard
         .parts
         .iter()
-        .find(|part| part.label == "After RigWerk")
+        .find(|part| part.kind == crate::app::budget::HeardPartKind::AfterRigWerk)
         .expect("an after-node part");
     assert_eq!(after.ms, Some(147.5));
     app.snapshot.path_delay_ms = None;
@@ -357,14 +357,14 @@ fn path_delay_is_ignored_while_stopped() {
     let after = budget
         .parts
         .iter()
-        .find(|part| part.label == "After playback node")
+        .find(|part| part.label == crate::app::budget::BudgetLabel::AfterPlaybackNode)
         .expect("an after-node part");
     assert_eq!(after.ms, None);
     let heard = app.heard_estimate();
     let after = heard
         .parts
         .iter()
-        .find(|part| part.label == "After RigWerk")
+        .find(|part| part.kind == crate::app::budget::HeardPartKind::AfterRigWerk)
         .expect("an after-node part");
     assert_eq!(after.ms, None);
 }

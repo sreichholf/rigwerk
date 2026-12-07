@@ -31,7 +31,7 @@ pub(crate) fn driver_line(
     let colours = palette(ui.ctx());
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("Driver")
+            RichText::new(&*t!("setup.driver.label"))
                 .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text3),
         );
@@ -41,22 +41,26 @@ pub(crate) fn driver_line(
                 DriverTone::Notice => colours.text2,
             };
             let mut hover = if actual.notes.is_empty() {
-                "The driver runs exactly as chosen.".to_owned()
+                t!("setup.driver.exact").into_owned()
             } else {
-                actual.notes.join("\n\n")
+                actual
+                    .notes
+                    .iter()
+                    .map(|note| note.text())
+                    .collect::<Vec<_>>()
+                    .join("\n\n")
             };
             if stopped {
-                hover = format!(
-                    "Checked while the bridge is stopped: no audio is being played.\n\n{hover}"
-                );
+                hover = t!("setup.driver.stopped", detail = hover).into_owned();
             }
             if checking.is_some() {
-                hover.push_str("\n\nClick to check the driver again.");
+                hover.push_str("\n\n");
+                hover.push_str(&t!("setup.driver.recheck"));
             }
             let reading = format!("{} · {} smp", rate_label(actual.rate), actual.frames);
             (
                 if stopped {
-                    format!("last check: {reading}")
+                    t!("setup.driver.last_check", reading = reading).into_owned()
                 } else {
                     reading
                 },
@@ -65,8 +69,7 @@ pub(crate) fn driver_line(
             )
         } else {
             let hover = if stopped && checking.is_some() {
-                "No reading yet. Click to ask the sound system which rate and step this output allows; it opens no audio and does not start the bridge."
-                    .to_owned()
+                t!("setup.driver.unchecked_hover").into_owned()
             } else {
                 String::new()
             };
@@ -96,7 +99,7 @@ pub(crate) fn driver_line(
         }
         if checking == Some(true) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(reading("checking driver…", colours.text2));
+                ui.label(reading(&*t!("setup.driver.checking"), colours.text2));
             });
         }
     });

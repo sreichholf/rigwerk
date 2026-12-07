@@ -3,6 +3,13 @@
 // Outside tests it cannot be overruled.  The table denies it everywhere.
 #![cfg_attr(not(test), forbid(dead_code))]
 
+// The catalogue is compiled into the binary; `t!` reads the locale set at
+// startup.
+#[macro_use]
+extern crate rust_i18n;
+
+rust_i18n::i18n!("locales", fallback = "en");
+
 mod app;
 mod ui;
 

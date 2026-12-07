@@ -12,6 +12,7 @@ pub(crate) mod diagnostics;
 pub(crate) mod driver_check;
 pub(crate) mod file_input;
 pub(crate) mod issues;
+pub(crate) mod language;
 pub(crate) mod latency;
 pub(crate) mod layouts;
 pub(crate) mod match_paths;
@@ -165,6 +166,11 @@ pub struct RigWerkApp {
     pub(crate) metronome_rhythm: rigwerk_audio::ClickRhythm,
     pub(crate) metronome_level_db: f32,
     pub(crate) theme: appearance::ThemeChoice,
+    /// One of [`language::LOCALES`]; `apply_preferences` resolves it.
+    pub(crate) language: &'static str,
+    /// What `save` writes.  `None` follows the platform, so a run override
+    /// and the resolved platform language are not stored as a choice.
+    pub(crate) language_choice: Option<&'static str>,
     pub(crate) ui_size: f32,
     pub(crate) effect_double_click: settings::EffectOpen,
     /// Hide stages that are off or bypassed in every path's chain.
@@ -267,9 +273,9 @@ pub struct RigWerkApp {
     pub(crate) bridge_restart_pending: bool,
     pub(crate) driver_checked: bool,
     /// `None` as the reason is a device that went away while no bridge ran.
-    pub(crate) device_alert: Option<(String, Option<issues::StopReason>)>,
+    pub(crate) device_alert: Option<(issues::AlertBody, Option<issues::StopReason>)>,
     /// The reason the last start did not open the bridge, until dismissed.
-    pub(crate) start_alert: Option<String>,
+    pub(crate) start_alert: Option<issues::AlertBody>,
     pub(crate) driver_probe: Option<driver_check::DriverCheck>,
     pub(crate) driver_probe_job: Option<mpsc::Receiver<driver_check::DriverCheck>>,
     /// So the DRIVER line still shows the true step after Stop.
@@ -436,6 +442,7 @@ impl RigWerkApp {
             metronome_rhythm: self.metronome_rhythm,
             metronome_level_db: self.metronome_level_db,
             theme: self.theme,
+            language: self.language_choice.map(str::to_owned),
             ui_size: self.ui_size,
             effect_double_click: self.effect_double_click,
             effect_favourites: self.plugin_browser.favourites.clone(),
@@ -478,6 +485,8 @@ impl RigWerkApp {
             metronome_rhythm: rigwerk_audio::ClickRhythm::FourFour,
             metronome_level_db: rigwerk_audio::CLICK_LEVEL_DEFAULT_DB,
             theme: appearance::ThemeChoice::System,
+            language: "en",
+            language_choice: None,
             ui_size: appearance::UI_SIZE_DEFAULT,
             effect_double_click: settings::EffectOpen::Editor,
             hide_disabled: false,
@@ -647,6 +656,7 @@ impl RigWerkApp {
             metronome_rhythm: _,
             metronome_level_db: _,
             theme: _,
+            language: saved_language,
             ui_size: _,
             effect_favourites: _effect_favourites,
             effect_recent: _effect_recent,
@@ -654,6 +664,14 @@ impl RigWerkApp {
             effect_double_click: _,
             last_click_mask: _,
         } = preferences;
+        let (locale, choice) = language::selection(
+            saved_language.as_deref(),
+            language::run_override(),
+            language::system_locale().as_deref(),
+        );
+        self.language = locale;
+        self.language_choice = choice;
+        language::apply(locale);
         let screenshot = self.screenshot.is_some();
         let page_key = std::env::var("RIGWERK_PAGE").ok();
         let overlay_requested = std::env::var_os("RIGWERK_SHEET").is_some()

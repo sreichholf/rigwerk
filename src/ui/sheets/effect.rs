@@ -4,6 +4,7 @@
 
 use eframe::egui;
 use egui::{Align, CornerRadius, Layout, RichText, Sense, Stroke, Vec2};
+use std::borrow::Cow;
 
 use crate::app::paths::EffectKey;
 use crate::app::screen::format_ms;
@@ -25,59 +26,45 @@ const FILTER_MIN_CONTROLS: usize = 8;
 /// The wet/dry default: the effect's own output.
 const WET_DEFAULT: f32 = 100.0;
 
-pub(crate) const STATE_ACTIVE: &str = "Active";
-pub(crate) const STATE_BYPASSED: &str = "Bypassed";
-pub(crate) const STATE_FAILED: &str = "Didn't load";
-pub(crate) const STATE_NOT_LOADED: &str = "Not loaded";
-
-pub(crate) const NO_CONTROLS: &str = "This effect reports no controls.";
-pub(crate) const OWN_CONTROLS: &str = "This effect draws its own controls.";
-pub(crate) const FAILED_CONTROLS: &str = "This effect did not load.";
-pub(crate) const NOT_LOADED: &str = "This effect is not loaded yet.";
-
-pub(crate) const WET_HINT: &str = "How much of the effect you hear. Its default is 100 %.";
-pub(crate) const RESET_HINT: &str = "Put every control back to the plugin's own default.";
-pub(crate) const REMOVE_HINT: &str = "Take this effect out of the chain. Its controls are lost.";
-
 /// The state word: a failed effect first, then one that was never opened.
-pub(crate) fn state_word(bypass: bool, failed: bool, loaded: bool) -> &'static str {
+pub(crate) fn state_word(bypass: bool, failed: bool, loaded: bool) -> Cow<'static, str> {
     if failed {
-        STATE_FAILED
+        t!("common.didn_t_load")
     } else if !loaded {
-        STATE_NOT_LOADED
+        t!("sheets.effect.state_not_loaded")
     } else if bypass {
-        STATE_BYPASSED
+        t!("common.bypassed")
     } else {
-        STATE_ACTIVE
+        t!("sheets.effect.state_active")
     }
 }
 
 /// Only a loaded plugin knows whether it has an editor, so an
 /// editor-capable format loads on the way.  LV2 has no editor here, so
 /// its unopened slot loads for the controls instead.
-pub(crate) fn editor_button(view: &PluginView) -> (&'static str, bool) {
+pub(crate) fn editor_button(view: &PluginView) -> (Cow<'static, str>, bool) {
     let failed = view.error.is_some();
     if view.has_editor {
-        ("Editor", !failed)
+        (t!("common.editor"), !failed)
     } else if view.loaded() || failed {
-        ("Controls", false)
+        (t!("common.controls"), false)
     } else if view.format.has_editor_support() {
-        ("Editor", true)
+        (t!("common.editor"), true)
     } else {
-        ("Controls", true)
+        (t!("common.controls"), true)
     }
 }
 
 /// The body's note when the effect reports no controls to list.
-pub(crate) fn body_note(view: &PluginView) -> &'static str {
+pub(crate) fn body_note(view: &PluginView) -> Cow<'static, str> {
     if view.error.is_some() {
-        FAILED_CONTROLS
+        t!("sheets.effect.failed_controls")
     } else if !view.loaded() {
-        NOT_LOADED
+        t!("sheets.effect.not_loaded")
     } else if view.has_editor {
-        OWN_CONTROLS
+        t!("sheets.effect.own_controls")
     } else {
-        NO_CONTROLS
+        t!("sheets.effect.no_controls")
     }
 }
 
@@ -137,45 +124,46 @@ impl RigWerkApp {
         ui.horizontal(|ui| {
             ui.set_min_height(CONTROL_H);
             ui.spacing_mut().item_spacing.x = 8.0;
+            // The plugin's format, maker and category are its own words.
             ui.label(
                 RichText::new(format!("{format} · {vendor} · {category}"))
                     .font(font(Face::Sans, TypeRole::Secondary))
                     .color(colours.text3),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if OutlineButton::new("Remove")
+                if OutlineButton::new(&t!("common.remove"))
                     .show(ui)
-                    .on_hover_text(REMOVE_HINT)
+                    .on_hover_text(&*t!("sheets.effect.remove_hint"))
                     .clicked()
                 {
                     remove = true;
                 }
-                if OutlineButton::new("Reset to defaults")
+                if OutlineButton::new(&t!("sheets.effect.reset"))
                     .enabled(!parameters.is_empty())
-                    .disabled_hint("This effect reports no controls to reset")
+                    .disabled_hint(t!("sheets.effect.reset_disabled").to_string())
                     .show(ui)
-                    .on_hover_text(RESET_HINT)
+                    .on_hover_text(&*t!("sheets.effect.reset_hint"))
                     .clicked()
                 {
                     reset = true;
                 }
                 let (label, editor_enabled) = editor_button(view);
                 let editor_hint = if error.is_some() {
-                    "This effect did not load"
+                    t!("sheets.effect.editor_failed")
                 } else if !loaded && format_can_have_editor {
-                    "Open the effect's editor; the effect loads first"
+                    t!("sheets.effect.editor_load_first")
                 } else if !loaded {
-                    "Load the effect to show its controls"
+                    t!("sheets.effect.controls_load")
                 } else if has_editor {
-                    "Open the editor the plugin draws itself"
+                    t!("sheets.effect.editor_open")
                 } else {
-                    "This effect has no editor of its own"
+                    t!("sheets.effect.no_editor")
                 };
-                if OutlineButton::new(label)
+                if OutlineButton::new(&label)
                     .enabled(editor_enabled)
-                    .disabled_hint(editor_hint)
+                    .disabled_hint(editor_hint.to_string())
                     .show(ui)
-                    .on_hover_text(editor_hint)
+                    .on_hover_text(&*editor_hint)
                     .clicked()
                 {
                     editor = true;
@@ -194,26 +182,25 @@ impl RigWerkApp {
                 colours.accent_text
             };
             ui.label(
-                RichText::new(state)
+                RichText::new(&*state)
                     .font(font(Face::SansMedium, TypeRole::Body))
                     .color(ink),
             );
             let latency = if latency == 0 {
-                "No latency".to_owned()
+                t!("sheets.effect.no_latency").into_owned()
             } else {
-                format!(
-                    "Latency {}",
-                    format_ms(latency as f32 * 1000.0 / rate as f32)
+                t!(
+                    "sheets.effect.latency",
+                    time = format_ms(latency as f32 * 1000.0 / rate as f32)
                 )
+                .into_owned()
             };
             ui.label(
                 RichText::new(latency)
                     .font(font(Face::Mono, TypeRole::Secondary))
                     .color(colours.text2),
             )
-            .on_hover_text(
-                "Added delay while the effect processes, in samples and at the current rate",
-            );
+            .on_hover_text(&*t!("sheets.effect.latency_hover"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
                     RichText::new(format!("{mix:.0} %"))
@@ -236,11 +223,11 @@ impl RigWerkApp {
             0.0,
             100.0,
             1.0,
-            SliderStyle::named(colours.accent, "Wet")
+            SliderStyle::named(colours.accent, t!("common.wet"))
                 .value(wet_text)
                 .width(slider_w),
         )
-        .on_hover_text(WET_HINT);
+        .on_hover_text(&*t!("sheets.effect.wet_hint"));
         mix = wet;
 
         if let Some(error) = &error {
@@ -250,14 +237,14 @@ impl RigWerkApp {
                     .font(font(Face::Sans, TypeRole::Body))
                     .color(colours.error_text),
             )
-            .on_hover_text("The plugin reported this while it was loading");
+            .on_hover_text(&*t!("sheets.effect.plugin_error_hover"));
         }
 
         ui.add_space(10.0);
         if parameters.is_empty() {
             ui.add_space(6.0);
             ui.label(
-                RichText::new(body_note(view))
+                RichText::new(&*body_note(view))
                     .font(font(Face::SansMedium, TypeRole::Body))
                     .color(if error.is_some() {
                         colours.error_text
@@ -283,10 +270,13 @@ impl RigWerkApp {
             ui.add_space(4.0);
             if shown.is_empty() {
                 ui.label(
-                    RichText::new(format!(
-                        "No control matches “{}”.",
-                        self.plugin_param_filter.trim()
-                    ))
+                    RichText::new(
+                        t!(
+                            "sheets.effect.no_match",
+                            name = self.plugin_param_filter.trim()
+                        )
+                        .into_owned(),
+                    )
                     .font(font(Face::Sans, TypeRole::Body))
                     .color(colours.text3),
                 );
@@ -345,14 +335,14 @@ fn clear_filter_for_other_effect(ui: &egui::Ui, plugin: (&str, Option<&str>), fi
 fn controls_header(ui: &mut egui::Ui, count: usize, filter: &mut String, colours: &Palette) {
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new(format!("Controls {count}"))
+            RichText::new(t!("sheets.effect.controls_count", count = count).into_owned())
                 .font(font(Face::SansMedium, TypeRole::Secondary))
                 .color(colours.text3),
         );
         if count >= FILTER_MIN_CONTROLS {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                TextField::new(filter, "Find a control")
-                    .hint("Find a control…")
+                TextField::new(filter, &t!("sheets.effect.find"))
+                    .hint(&t!("sheets.effect.find_hint"))
                     .width(220.0)
                     .show(ui);
             });
@@ -420,10 +410,15 @@ fn control_row(ui: &mut egui::Ui, parameter: &PluginParamView, colours: &Palette
                     Stroke::new(1.0, stroke),
                     egui::StrokeKind::Inside,
                 );
+                let switch = if on {
+                    t!("common.on")
+                } else {
+                    t!("common.off")
+                };
                 ui.painter().text(
                     rect.center(),
                     egui::Align2::CENTER_CENTER,
-                    if on { "On" } else { "Off" },
+                    switch.as_ref(),
                     font(Face::SansMedium, TypeRole::Body),
                     ink,
                 );
@@ -438,7 +433,7 @@ fn control_row(ui: &mut egui::Ui, parameter: &PluginParamView, colours: &Palette
                 let response = if enabled {
                     response
                 } else {
-                    disabled_reason(response, "This control is read-only")
+                    disabled_reason(response, &t!("sheets.effect.read_only"))
                 };
                 if response.clicked() && enabled {
                     changed = Some(if on { 0.0 } else { 1.0 });
@@ -466,7 +461,7 @@ fn control_row(ui: &mut egui::Ui, parameter: &PluginParamView, colours: &Palette
                     })
                     .inner;
                 let response = if parameter.read_only {
-                    disabled_reason(response, "This control is read-only")
+                    disabled_reason(response, &t!("sheets.effect.read_only"))
                 } else {
                     response
                 };
@@ -492,10 +487,14 @@ fn control_row(ui: &mut egui::Ui, parameter: &PluginParamView, colours: &Palette
                         )
                         .truncate(),
                     )
-                    .on_hover_text(format!(
-                        "{shown}\nDefault {:.0} %",
-                        parameter.default * 100.0
-                    ));
+                    .on_hover_text(
+                        t!(
+                            "sheets.effect.default_value",
+                            shown = shown,
+                            default = format!("{:.0}", parameter.default * 100.0)
+                        )
+                        .into_owned(),
+                    );
                 },
             );
         },

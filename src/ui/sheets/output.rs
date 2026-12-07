@@ -68,17 +68,19 @@ impl RigWerkApp {
             ui.spacing_mut().item_spacing.x = 8.0;
             badge_word(ui, badge, colours);
             ui.label(
-                RichText::new(format!("{} ch · {}", row.channels, row.backend))
-                    .font(font(Face::Sans, TypeRole::Secondary))
-                    .color(colours.text3),
+                RichText::new(t!(
+                    "sheets.output.channels",
+                    channels = row.channels,
+                    backend = row.backend
+                ))
+                .font(font(Face::Sans, TypeRole::Secondary))
+                .color(colours.text3),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if row.extra_output_index.is_some()
-                    && OutlineButton::new("Remove")
+                    && OutlineButton::new(&t!("common.remove"))
                         .show(ui)
-                        .on_hover_text(
-                            "Removes the output from the session. The others keep playing.",
-                        )
+                        .on_hover_text(t!("sheets.output.remove_hint"))
                         .clicked()
                 {
                     remove = true;
@@ -89,10 +91,10 @@ impl RigWerkApp {
                         if asio_panel_chip(
                             ui,
                             ready,
-                            "Driver panel",
+                            &t!("common.driver_panel"),
                             false,
-                            "The driver panel is available once the bridge is running on that ASIO driver.",
-                            "Open the ASIO driver panel.",
+                            &t!("sheets.output.driver_panel_off"),
+                            &t!("sheets.output.driver_panel_hover"),
                         ) {
                             self.request_asio_panel(side);
                         }
@@ -107,11 +109,9 @@ impl RigWerkApp {
         );
         if row.missing {
             ui.label(
-                RichText::new(
-                    "Device not found. The bridge runs without it; it stays in the session and is retried.",
-                )
-                .font(font(Face::SansMedium, TypeRole::Body))
-                .color(colours.warn),
+                RichText::new(t!("sheets.output.missing"))
+                    .font(font(Face::SansMedium, TypeRole::Body))
+                    .color(colours.warn),
             );
         }
         ui.add_space(8.0);
@@ -134,14 +134,12 @@ impl RigWerkApp {
                             DEVICE_LEVEL_MIN_DB,
                             DEVICE_LEVEL_MAX_DB,
                             colours.accent,
-                            "This output's level, after the master",
+                            &t!("sheets.output.level_hint"),
                             colours,
                         );
                         ui.add_space(4.0);
-                        if chip(ui, &mut mute, "Mute")
-                            .on_hover_text(
-                                "Silence this output only; the master and the bridge keep running",
-                            )
+                        if chip(ui, &mut mute, &t!("common.mute"))
+                            .on_hover_text(t!("sheets.output.mute_hint"))
                             .changed()
                         {
                             self.set_output_mute(device, mute);
@@ -174,12 +172,12 @@ impl RigWerkApp {
                 DEVICE_LEVEL_MIN_DB,
                 DEVICE_LEVEL_MAX_DB,
                 colours.accent,
-                "This output's level, after the master",
+                &t!("sheets.output.level_hint"),
                 colours,
             );
             ui.add_space(4.0);
-            if chip(ui, &mut mute, "Mute")
-                .on_hover_text("Silence this output only; the master and the bridge keep running")
+            if chip(ui, &mut mute, &t!("common.mute"))
+                .on_hover_text(t!("sheets.output.mute_hint"))
                 .changed()
             {
                 self.set_output_mute(device, mute);
@@ -218,14 +216,14 @@ impl RigWerkApp {
 
     fn loudness_section(&mut self, ui: &mut egui::Ui, device: usize, row: &OutputDeviceRow) {
         let colours = palette(ui.ctx());
-        heading(ui, "Loudness", colours);
+        heading(ui, &t!("sheets.output.loudness"), colours);
         let reading = row.loudness;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             for (name, value) in [
-                ("Short-term", reading.short_term_lufs),
-                ("Momentary", reading.momentary_lufs),
-                ("Integrated", reading.integrated_lufs),
+                (t!("sheets.output.short_term"), reading.short_term_lufs),
+                (t!("sheets.output.momentary"), reading.momentary_lufs),
+                (t!("sheets.output.integrated"), reading.integrated_lufs),
             ] {
                 ui.label(
                     RichText::new(name)
@@ -259,13 +257,11 @@ impl RigWerkApp {
                 rigwerk_audio::LOUDNESS_TARGET_MIN_LUFS,
                 rigwerk_audio::LOUDNESS_TARGET_MAX_LUFS,
                 0.5,
-                SliderStyle::named(colours.accent, "Loudness target")
+                SliderStyle::named(colours.accent, t!("sheets.output.loudness_target"))
                     .value(target_text)
                     .width(slider_w),
             )
-            .on_hover_text(
-                "The output Learn target. Learn sets the trim so this output reaches it with the level fader at 0 dB.",
-            );
+            .on_hover_text(t!("sheets.output.loudness_target_hint"));
             if response.changed() {
                 self.set_output_loudness_target(device, target);
             }
@@ -285,7 +281,7 @@ impl RigWerkApp {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             ui.label(
-                RichText::new("Output trim")
+                RichText::new(t!("sheets.output.output_trim"))
                     .font(font(Face::Sans, TypeRole::Secondary))
                     .color(colours.text2),
             );
@@ -293,14 +289,16 @@ impl RigWerkApp {
             let response = ui.add(
                 egui::DragValue::new(&mut trim)
                     .speed(0.1)
-                    .range(-rigwerk_audio::LOUDNESS_TRIM_MAX_DB..=rigwerk_audio::LOUDNESS_TRIM_MAX_DB)
+                    .range(
+                        -rigwerk_audio::LOUDNESS_TRIM_MAX_DB..=rigwerk_audio::LOUDNESS_TRIM_MAX_DB,
+                    )
                     .custom_formatter(|value, _| format_db(value as f32, 1)),
             );
             row_info(
                 &response,
                 egui::Role::Slider,
                 true,
-                "Output trim",
+                t!("sheets.output.output_trim"),
                 None,
                 Some(format_db(trim, 1)),
             );
@@ -314,30 +312,28 @@ impl RigWerkApp {
             }
             if self.is_learning_loudness(device) {
                 ui.label(
-                    RichText::new("Learning…")
+                    RichText::new(t!("sheets.output.learning"))
                         .font(font(Face::Sans, TypeRole::Secondary))
                         .color(colours.warn),
                 );
-            } else if OutlineButton::new("Learn")
+            } else if OutlineButton::new(&t!("sheets.output.learn"))
                 .show(ui)
-                .on_hover_text(
-                    "Measure this output for eight seconds and save a trim so it reaches the target with the level fader at 0 dB. Nothing moves on its own.",
-                )
+                .on_hover_text(t!("sheets.output.learn_hint"))
                 .clicked()
             {
                 self.start_output_learn(device);
             }
             if row.settings.loudness.trim_db.abs() >= 0.05
-                && OutlineButton::new("Clear")
+                && OutlineButton::new(&t!("common.clear"))
                     .show(ui)
-                    .on_hover_text("Ramp this output's trim back to unity")
+                    .on_hover_text(t!("sheets.output.clear_hint"))
                     .clicked()
             {
                 self.clear_output_learn(device);
             }
-            if OutlineButton::new("Reset")
+            if OutlineButton::new(&t!("common.reset"))
                 .show(ui)
-                .on_hover_text("Clear the loudness readings only; the trim stays")
+                .on_hover_text(t!("sheets.output.reset_hint"))
                 .clicked()
             {
                 self.reset_output_loudness(device);
@@ -345,14 +341,16 @@ impl RigWerkApp {
         });
         let trim = row.settings.loudness.trim_db;
         let note = if trim.abs() < 0.05 {
-            "No trim".to_owned()
+            t!("sheets.output.no_trim")
         } else {
             match self.output_trim_origin(device) {
                 crate::app::output_devices::OutputTrimOrigin::Learned { lufs } => {
-                    format!("Learned at {lufs:.1} LUFS")
+                    t!("sheets.output.learned_at", lufs = format!("{lufs:.1}"))
                 }
                 crate::app::output_devices::OutputTrimOrigin::None
-                | crate::app::output_devices::OutputTrimOrigin::Hand => "Set by hand".to_owned(),
+                | crate::app::output_devices::OutputTrimOrigin::Hand => {
+                    t!("sheets.output.set_by_hand")
+                }
             }
         };
         ui.label(
@@ -378,10 +376,10 @@ impl RigWerkApp {
             .map(|info| info.slot)
             .collect();
         let alignment = self.device_alignment(device);
-        heading(ui, "Paths here", colours);
+        heading(ui, &t!("sheets.output.paths_here"), colours);
         if reaching.is_empty() {
             ui.label(
-                RichText::new("Nothing plays here. Pick paths in the map above.")
+                RichText::new(t!("sheets.output.nothing_plays"))
                     .font(font(Face::SansMedium, TypeRole::Body))
                     .color(colours.warn),
             );
@@ -415,8 +413,8 @@ impl RigWerkApp {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
                         RichText::new(match arriving {
-                            Some(ms) => format!("arrives {}", format_ms(ms)),
-                            None => "not aligned".to_owned(),
+                            Some(ms) => t!("sheets.output.arrives", time = format_ms(ms)),
+                            None => t!("sheets.output.not_aligned"),
                         })
                         .font(font(Face::Mono, TypeRole::GridHeader))
                         .color(match arriving {
@@ -424,7 +422,7 @@ impl RigWerkApp {
                             None => colours.warn,
                         }),
                     )
-                    .on_hover_text("The path's chain latency plus its wait on this output");
+                    .on_hover_text(t!("sheets.output.arrival_hint"));
                 });
             });
             ui.horizontal(|ui| {
@@ -440,7 +438,11 @@ impl RigWerkApp {
                     &response,
                     egui::Role::Slider,
                     true,
-                    format!("{} level on {}", info.name, row.name),
+                    t!(
+                        "sheets.output.path_level",
+                        path = info.name,
+                        output = row.name
+                    ),
                     None,
                     Some(format_db(level_db, 1)),
                 );
@@ -452,8 +454,8 @@ impl RigWerkApp {
                     });
                 }
                 let mut invert = entry.invert;
-                if chip(ui, &mut invert, "Polarity")
-                    .on_hover_text("Flip this path's polarity on this output only")
+                if chip(ui, &mut invert, &t!("sheets.output.polarity"))
+                    .on_hover_text(t!("sheets.output.polarity_hint"))
                     .changed()
                 {
                     edits.push(MapEdit::Invert {
@@ -472,7 +474,11 @@ impl RigWerkApp {
                     &response,
                     egui::Role::Slider,
                     true,
-                    format!("{} trim on {}", info.name, row.name),
+                    t!(
+                        "sheets.output.path_trim",
+                        path = info.name,
+                        output = row.name
+                    ),
                     None,
                     Some(format!("{trim_ms:+.1} ms")),
                 );
@@ -488,7 +494,9 @@ impl RigWerkApp {
         ui.add_space(8.0);
         let align = settings.align;
         let mut choice = usize::from(!align);
-        let response = segmented(ui, &mut choice, &["Align on", "Align off"]);
+        let align_on = t!("sheets.output.align_on");
+        let align_off = t!("sheets.output.align_off");
+        let response = segmented(ui, &mut choice, &[&align_on, &align_off]);
         if response.changed() {
             edits.push(MapEdit::Align(choice == 0));
         }
@@ -497,13 +505,16 @@ impl RigWerkApp {
                 Some(slot) => infos
                     .iter()
                     .find(|info| info.slot == slot)
-                    .map(|info| format!("Every path here waits for {}", info.name)),
-                None => Some("Every path here already arrives together".to_owned()),
+                    .map(|info| t!("sheets.output.waits_for", path = info.name).to_string()),
+                None => Some(t!("sheets.output.arrives_together").to_string()),
             },
-            (Some(alignment), false) if !reaching.is_empty() => Some(format!(
-                "Off: each path plays when its chain finishes, {:.1} ms apart",
-                alignment.added_ms
-            )),
+            (Some(alignment), false) if !reaching.is_empty() => Some(
+                t!(
+                    "sheets.output.align_off_summary",
+                    ms = format!("{:.1}", alignment.added_ms)
+                )
+                .to_string(),
+            ),
             _ => None,
         };
         if let Some(summary) = summary {
@@ -533,7 +544,7 @@ impl RigWerkApp {
                 Some((slot, path.name.clone(), path.colour))
             })
             .collect();
-        heading(ui, "Channel map", colours);
+        heading(ui, &t!("sheets.output.channel_map"), colours);
         let mut click_edit: Option<(usize, bool)> = None;
         egui::Grid::new(("output_sheet_map", device))
             .spacing(Vec2::new(4.0, 4.0))
@@ -563,7 +574,13 @@ impl RigWerkApp {
                         );
                         for channel in 0..channels {
                             let on = entry.map.routes(side, channel);
-                            let cell_name = format!("{name} {letter} to out {}", channel + 1);
+                            let cell_name = t!(
+                                "sheets.output.map_cell",
+                                path = name,
+                                side = letter,
+                                channel = channel + 1
+                            )
+                            .to_string();
                             let response = map_cell(ui, on, &cell_name, colours);
                             if response.on_hover_text(cell_name).clicked() {
                                 edits.push(MapEdit::Cell {
@@ -578,13 +595,14 @@ impl RigWerkApp {
                     }
                 }
                 ui.label(
-                    RichText::new("Click")
+                    RichText::new(t!("sheets.output.click_row"))
                         .font(font(Face::Sans, TypeRole::GridHeader))
                         .color(colours.warn),
                 );
                 for channel in 0..channels {
                     let on = settings.click_mask & (1 << channel) != 0;
-                    let cell_name = format!("Metronome on out {}", channel + 1);
+                    let cell_name =
+                        t!("sheets.output.metronome_cell", channel = channel + 1).to_string();
                     let response = map_cell(ui, on, &cell_name, colours);
                     if response.on_hover_text(cell_name).clicked() {
                         click_edit = Some((channel, !on));
@@ -593,13 +611,13 @@ impl RigWerkApp {
                 ui.end_row();
             });
         ui.label(
-            RichText::new("One column per output channel; L and R are each path's own sides.")
+            RichText::new(t!("sheets.output.map_caption"))
                 .font(font(Face::Sans, TypeRole::GridHeader))
                 .color(colours.text3),
         );
 
         ui.add_space(8.0);
-        heading(ui, "Map presets", colours);
+        heading(ui, &t!("sheets.output.map_presets"), colours);
         let mut preset_path = self
             .routing_preset_path
             .filter(|slot| slots.iter().any(|(have, _, _)| have == slot))
@@ -610,7 +628,7 @@ impl RigWerkApp {
             for (slot, name, _) in &slots {
                 let mut on = *slot == preset_path;
                 if chip(ui, &mut on, name)
-                    .on_hover_text("The path these presets set")
+                    .on_hover_text(t!("sheets.output.preset_path_hint"))
                     .changed()
                 {
                     preset_path = *slot;
@@ -635,19 +653,19 @@ impl RigWerkApp {
             });
         }
         if channels >= 4
-            && OutlineButton::new("Metronome on 3/4")
+            && OutlineButton::new(&t!("sheets.output.metronome_on_34"))
                 .show(ui)
-                .on_hover_text("Music on 1 and 2, the click alone on 3 and 4")
+                .on_hover_text(t!("sheets.output.metronome_on_34_hint"))
                 .clicked()
         {
             self.apply_click_pair(device);
         }
 
         ui.add_space(8.0);
-        heading(ui, "Channels nothing plays", colours);
+        heading(ui, &t!("sheets.output.channels_nothing_plays"), colours);
         let mut unused = settings.unused == UnusedChannels::MonoCopy;
-        if chip(ui, &mut unused, "Mono copy")
-            .on_hover_text("A mono device plays (L + R) / 2 of whatever is mapped")
+        if chip(ui, &mut unused, &t!("sheets.output.mono_copy"))
+            .on_hover_text(t!("sheets.output.mono_copy_hint"))
             .changed()
         {
             edits.push(MapEdit::Unused(if unused {
@@ -668,14 +686,12 @@ impl RigWerkApp {
         enable_virtual: &mut Option<bool>,
     ) {
         let colours = palette(ui.ctx());
-        heading(ui, "Output", colours);
+        heading(ui, &t!("common.output"), colours);
         if row.clock {
             ui.label(
-                RichText::new(
-                    "The clock output's rate, buffer and mode are in Setup › Clock output.",
-                )
-                .font(font(Face::Sans, TypeRole::Secondary))
-                .color(colours.text3),
+                RichText::new(t!("sheets.output.clock_in_setup"))
+                    .font(font(Face::Sans, TypeRole::Secondary))
+                    .color(colours.text3),
             );
             return;
         }
@@ -688,14 +704,16 @@ impl RigWerkApp {
                 .get(index)
                 .is_some_and(|pref| pref.virtual_output_on);
             let mut choice = usize::from(!on);
-            if segmented(ui, &mut choice, &["On", "Off"]).changed() {
+            let on_label = t!("common.on");
+            let off_label = t!("common.off");
+            if segmented(ui, &mut choice, &[&on_label, &off_label]).changed() {
                 *enable_virtual = Some(choice == 0);
             }
             ui.label(
                 RichText::new(if self.pipewire_extra_outputs_enabled() {
-                    "RigWerk Out: other apps can record the master while the bridge runs."
+                    t!("sheets.output.virtual_pipewire")
                 } else {
-                    "Plays into VB-Cable; other apps record CABLE Output."
+                    t!("sheets.output.virtual_vb")
                 })
                 .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text3),
@@ -704,7 +722,7 @@ impl RigWerkApp {
         }
         if self.pipewire_extra_outputs_enabled() {
             ui.label(
-                RichText::new("In the PipeWire graph: no bridge buffer needed.")
+                RichText::new(t!("sheets.output.in_graph"))
                     .font(font(Face::Sans, TypeRole::Secondary))
                     .color(colours.text3),
             );
@@ -721,7 +739,10 @@ impl RigWerkApp {
             BufferMode::Fixed => 2,
         };
         let mut chosen_mode = None;
-        if segmented(ui, &mut choice, &["Auto", "Minimum", "Fixed"]).changed() {
+        let auto = t!("common.auto");
+        let minimum = t!("common.minimum");
+        let fixed = t!("common.fixed");
+        if segmented(ui, &mut choice, &[&auto, &minimum, &fixed]).changed() {
             mode = match choice {
                 0 => BufferMode::Auto,
                 1 => BufferMode::Minimum,
@@ -737,7 +758,7 @@ impl RigWerkApp {
                 BRIDGE_BUFFER_MS_MIN,
                 BRIDGE_BUFFER_MS_MAX,
                 0.0,
-                SliderStyle::named(colours.accent, "Bridge buffer")
+                SliderStyle::named(colours.accent, t!("common.bridge_buffer"))
                     .format(|value| format!("{value:.1} ms"))
                     .unit(" ms")
                     .editable(),
@@ -753,11 +774,9 @@ impl RigWerkApp {
             self.set_extra_output_bridge_buffer_ms(index, ms);
         }
         ui.label(
-            RichText::new(
-                "Own bridge buffer between the mix and this output; clock drift is absorbed here.",
-            )
-            .font(font(Face::Sans, TypeRole::Secondary))
-            .color(colours.text3),
+            RichText::new(t!("sheets.output.bridge_buffer_note"))
+                .font(font(Face::Sans, TypeRole::Secondary))
+                .color(colours.text3),
         );
     }
 }
@@ -768,7 +787,10 @@ fn badge_word(ui: &mut egui::Ui, badge: OutputBadge, colours: &Palette) {
     } else {
         colours.text2
     };
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(64.0, 20.0), Sense::hover());
+    let label = badge.label();
+    let text_font = font(Face::SansMedium, TypeRole::GridHeader);
+    let width = crate::ui::widgets::text_width(ui, &label, &text_font).max(52.0) + 12.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 20.0), Sense::hover());
     ui.painter()
         .rect_filled(rect, CornerRadius::same(3), colours.slot);
     if badge.warns() {
@@ -782,8 +804,8 @@ fn badge_word(ui: &mut egui::Ui, badge: OutputBadge, colours: &Palette) {
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
-        badge.label(),
-        font(Face::SansMedium, TypeRole::GridHeader),
+        &label,
+        text_font,
         ink,
     );
     row_info(
@@ -797,7 +819,7 @@ fn badge_word(ui: &mut egui::Ui, badge: OutputBadge, colours: &Palette) {
 }
 
 fn meters(ui: &mut egui::Ui, levels: &[f32], channels: usize, device: &str, colours: &Palette) {
-    heading(ui, "Meters", colours);
+    heading(ui, &t!("sheets.output.meters"), colours);
     for channel in 0..channels.min(MAX_OUTPUT_CHANNELS) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -807,7 +829,15 @@ fn meters(ui: &mut egui::Ui, levels: &[f32], channels: usize, device: &str, colo
                     .color(colours.text3),
             );
             let level = levels.get(channel).copied().unwrap_or(0.0);
-            horizontal_meter(ui, level, &format!("{device} channel {}", channel + 1));
+            horizontal_meter(
+                ui,
+                level,
+                &t!(
+                    "sheets.output.meter",
+                    device = device,
+                    channel = channel + 1
+                ),
+            );
         });
     }
 }
@@ -830,11 +860,14 @@ fn limiter(ui: &mut egui::Ui, reduction_db: f32, colours: &Palette) {
         &response,
         egui::Role::Meter,
         true,
-        "Limiter reduction",
+        t!("common.limiter_reduction"),
         None,
         Some(format!("{reduction:.1} dB")),
     );
-    let _ = response.on_hover_text(format!("Limiter reduction: {reduction:.1} dB"));
+    let _ = response.on_hover_text(t!(
+        "sheets.output.limiter_hover",
+        value = format!("{reduction:.1}")
+    ));
 }
 
 fn map_cell(ui: &mut egui::Ui, on: bool, name: &str, colours: &Palette) -> egui::Response {

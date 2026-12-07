@@ -1,6 +1,8 @@
 //! One chain row.  A switched row is on or off, not bypassed, but the event
 //! is still [`ChainEvent::Bypass`].  Moving an effect closes its open editor.
 
+use std::borrow::Cow;
+
 use eframe::egui;
 use egui::{CornerRadius, Rect, Sense, Stroke, Vec2};
 
@@ -124,9 +126,12 @@ pub(crate) fn chain_row(ui: &mut egui::Ui, row: &ChainRow<'_>) -> egui::Response
         Vec2::splat(14.0),
     );
     let (led_name, led_toggled) = if row.switched() {
-        (format!("{} on", row.name), row.on)
+        (t!("common.name_on", name = row.name).into_owned(), row.on)
     } else {
-        (format!("Bypass {}", row.name), !row.on)
+        (
+            t!("common.bypass_name", name = row.name).into_owned(),
+            !row.on,
+        )
     };
     paint(
         ui,
@@ -140,7 +145,7 @@ pub(crate) fn chain_row(ui: &mut egui::Ui, row: &ChainRow<'_>) -> egui::Response
         let grip = Rect::from_min_size(rect.left_top(), Vec2::new(6.0, rect.height()));
         let _ = ui
             .interact(grip, response.id.with("grip"), Sense::hover())
-            .on_hover_text("Moving an effect closes its open editor");
+            .on_hover_text(t!("widgets.chain.drag_hover"));
     }
     let enabled = ui.is_enabled();
     // A child UI keeps the LED's allocation from pulling the row's cursor
@@ -182,17 +187,23 @@ pub(crate) fn chain_row(ui: &mut egui::Ui, row: &ChainRow<'_>) -> egui::Response
     row_menu(&response, row.menu, row.on, &mut event);
 
     let value = if row.failed {
-        "Didn't load"
+        t!("common.didn_t_load")
     } else if row.paused {
-        "Paused"
+        t!("common.paused")
     } else if row.switched() {
         // A switched row shows its mark, such as a delay or a shift, which
         // must not read as "On".
-        mark_text(row).unwrap_or(if row.on { "On" } else { "Off" })
+        mark_text(row).unwrap_or_else(|| {
+            if row.on {
+                t!("common.on")
+            } else {
+                t!("common.off")
+            }
+        })
     } else if row.on {
-        "On"
+        t!("common.on")
     } else {
-        "Bypassed"
+        t!("common.bypassed")
     };
     row_info(
         &response,
@@ -200,7 +211,7 @@ pub(crate) fn chain_row(ui: &mut egui::Ui, row: &ChainRow<'_>) -> egui::Response
         ui.is_enabled(),
         row.name,
         Some(row.selected),
-        Some(value.to_owned()),
+        Some(value.into_owned()),
     );
     if let (Some(shown), false) = (row.shown, row.failed) {
         // The text may be shortened; the whole of it is on hover.
@@ -262,10 +273,10 @@ pub(crate) fn row_menu(
             response.clone().context_menu(|ui| {
                 ui.set_min_width(MENU_MIN_W);
                 for (label, item) in [
-                    ("Bypass", ChainEvent::Bypass),
-                    ("Remove", ChainEvent::Remove),
+                    (t!("common.bypass"), ChainEvent::Bypass),
+                    (t!("common.remove"), ChainEvent::Remove),
                 ] {
-                    if menu_item(ui, label) {
+                    if menu_item(ui, &label) {
                         *event = Some(item);
                         ui.close();
                     }
@@ -275,11 +286,16 @@ pub(crate) fn row_menu(
         RowMenu::Switch => {
             response.clone().context_menu(|ui| {
                 ui.set_min_width(MENU_MIN_W);
+                let switch = if on {
+                    t!("widgets.chain.menu.turn_off")
+                } else {
+                    t!("widgets.chain.menu.turn_on")
+                };
                 for (label, item) in [
-                    (if on { "Turn off" } else { "Turn on" }, ChainEvent::Bypass),
-                    ("Remove", ChainEvent::Remove),
+                    (switch, ChainEvent::Bypass),
+                    (t!("common.remove"), ChainEvent::Remove),
                 ] {
-                    if menu_item(ui, label) {
+                    if menu_item(ui, &label) {
                         *event = Some(item);
                         ui.close();
                     }
@@ -322,12 +338,12 @@ pub(crate) fn arrows(ui: &egui::Ui, response: &egui::Response) -> Option<ChainEv
 fn nam_menu(ui: &mut egui::Ui, event: &mut Option<ChainEvent>) {
     ui.set_min_width(MENU_MIN_W);
     for (label, item) in [
-        ("Bypass", ChainEvent::Bypass),
-        ("Move up", ChainEvent::MoveUp),
-        ("Move down", ChainEvent::MoveDown),
-        ("Remove", ChainEvent::Remove),
+        (t!("common.bypass"), ChainEvent::Bypass),
+        (t!("widgets.chain.menu.move_up"), ChainEvent::MoveUp),
+        (t!("widgets.chain.menu.move_down"), ChainEvent::MoveDown),
+        (t!("common.remove"), ChainEvent::Remove),
     ] {
-        if menu_item(ui, label) {
+        if menu_item(ui, &label) {
             *event = Some(item);
             ui.close();
         }
@@ -337,14 +353,14 @@ fn nam_menu(ui: &mut egui::Ui, event: &mut Option<ChainEvent>) {
 fn effect_menu(ui: &mut egui::Ui, event: &mut Option<ChainEvent>) {
     ui.set_min_width(MENU_MIN_W);
     for (label, item) in [
-        ("Editor", ChainEvent::Editor),
-        ("Controls", ChainEvent::Controls),
-        ("Bypass", ChainEvent::Bypass),
-        ("Move up", ChainEvent::MoveUp),
-        ("Move down", ChainEvent::MoveDown),
-        ("Remove", ChainEvent::Remove),
+        (t!("common.editor"), ChainEvent::Editor),
+        (t!("common.controls"), ChainEvent::Controls),
+        (t!("common.bypass"), ChainEvent::Bypass),
+        (t!("widgets.chain.menu.move_up"), ChainEvent::MoveUp),
+        (t!("widgets.chain.menu.move_down"), ChainEvent::MoveDown),
+        (t!("common.remove"), ChainEvent::Remove),
     ] {
-        if menu_item(ui, label) {
+        if menu_item(ui, &label) {
             *event = Some(item);
             ui.close();
         }
@@ -448,12 +464,16 @@ fn paint(
 const MARK_MAX_W: f32 = 96.0;
 
 /// The text mark as drawn, before it is fitted: a failed row says so.
-fn mark_text<'a>(row: &ChainRow<'a>) -> Option<&'a str> {
+fn mark_text<'a>(row: &ChainRow<'a>) -> Option<Cow<'a, str>> {
     match row.mark {
         ChainMark::Threshold(text) | ChainMark::Latency(text) | ChainMark::Label(text)
             if !text.is_empty() =>
         {
-            Some(if row.failed { "Didn't load" } else { text })
+            Some(if row.failed {
+                t!("common.didn_t_load")
+            } else {
+                Cow::Borrowed(text)
+            })
         }
         _ => None,
     }
@@ -462,7 +482,7 @@ fn mark_text<'a>(row: &ChainRow<'a>) -> Option<&'a str> {
 fn mark_width(ui: &egui::Ui, row: &ChainRow<'_>) -> f32 {
     match (row.mark, mark_text(row)) {
         (ChainMark::Eq(_), _) if row.show_curve => 44.0,
-        (_, Some(text)) => measure(ui, text).min(MARK_MAX_W),
+        (_, Some(text)) => measure(ui, &text).min(MARK_MAX_W),
         _ => 0.0,
     }
 }
@@ -493,17 +513,13 @@ fn paint_mark(ui: &egui::Ui, row: &ChainRow<'_>, rect: Rect, colours: &crate::ui
                 Stroke::new(1.0, ink),
             ));
         }
-        ChainMark::Threshold(_) | ChainMark::Latency(_) | ChainMark::Label(_)
-            if mark_text(row).is_some() =>
-        {
+        ChainMark::Threshold(_) | ChainMark::Latency(_) | ChainMark::Label(_) => {
+            let Some(text) = mark_text(row) else {
+                return;
+            };
             let mark_font = font(Face::Mono, TypeRole::Secondary);
             // `measure` pads by 4: the text gets what is left of the width.
-            let shown = super::fit_text(
-                ui,
-                mark_text(row).unwrap_or_default(),
-                &mark_font,
-                mark_width(ui, row) - 4.0,
-            );
+            let shown = super::fit_text(ui, &text, &mark_font, mark_width(ui, row) - 4.0);
             let colour = if row.failed {
                 colours.error_text
             } else if row.warn {
@@ -519,10 +535,7 @@ fn paint_mark(ui: &egui::Ui, row: &ChainRow<'_>, rect: Rect, colours: &crate::ui
                 colour,
             );
         }
-        ChainMark::Eq(_)
-        | ChainMark::Threshold(_)
-        | ChainMark::Latency(_)
-        | ChainMark::Label(_) => {}
+        ChainMark::Eq(_) => {}
     }
 }
 
@@ -566,7 +579,7 @@ fn paint_pause(painter: &egui::Painter, centre: egui::Pos2, colour: egui::Color3
 
 /// *Bypass all*.  Lit with the accent while `on`.
 pub(crate) fn bypass_all(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
-    super::chip::chip(ui, on, "Bypass all")
+    super::chip::chip(ui, on, &t!("widgets.chain.bypass_all"))
 }
 
 /// The effects heading: *Effects n*, the group's latency, and [`bypass_all`].
@@ -577,9 +590,10 @@ pub(crate) fn effects_header(
     bypassed: &mut bool,
 ) -> egui::Response {
     let colours = palette(ui.ctx());
+    let heading_text = t!("widgets.chain.effects", count = count).into_owned();
     ui.horizontal(|ui| {
         let heading = ui.label(
-            egui::RichText::new(format!("Effects {count}"))
+            egui::RichText::new(heading_text.clone())
                 .font(font(Face::Sans, TypeRole::Body))
                 .color(colours.text),
         );
@@ -587,7 +601,7 @@ pub(crate) fn effects_header(
             &heading,
             egui::Role::Heading,
             true,
-            format!("Effects {count}"),
+            heading_text,
             None,
             Some(latency.to_owned()),
         );
@@ -617,6 +631,7 @@ pub(crate) fn add_effect_row(ui: &mut egui::Ui, enabled: bool) -> egui::Response
     };
     let rect = Rect::from_min_size(ui.next_widget_position(), Vec2::new(width, CHAIN_ROW_H));
     let colours = palette(ui.ctx());
+    let label = t!("widgets.chain.add_effect").into_owned();
     let hovered = ui.rect_contains_pointer(rect);
     if enabled && hovered {
         ui.painter()
@@ -630,7 +645,7 @@ pub(crate) fn add_effect_row(ui: &mut egui::Ui, enabled: bool) -> egui::Response
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
-        "+ Add effect",
+        &label,
         font(Face::Sans, TypeRole::Body),
         match (enabled, hovered) {
             (false, _) => colours.text3,
@@ -638,19 +653,17 @@ pub(crate) fn add_effect_row(ui: &mut egui::Ui, enabled: bool) -> egui::Response
             (true, true) => colours.text,
         },
     );
-    let response = clickable_surface(
-        ui,
-        rect,
-        egui::Role::Button,
-        enabled,
-        "+ Add effect",
-        None,
-        None,
-    );
+    let response = clickable_surface(ui, rect, egui::Role::Button, enabled, label, None, None);
     if enabled {
         response
     } else {
-        disabled_reason(response, "32 effects is the most")
+        disabled_reason(
+            response,
+            &t!(
+                "common.count_effects_is_the_most",
+                count = rigwerk_audio::MAX_EFFECTS
+            ),
+        )
     }
 }
 

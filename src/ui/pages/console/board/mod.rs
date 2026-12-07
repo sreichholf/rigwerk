@@ -191,11 +191,14 @@ impl RigWerkApp {
         let end = super::group_label(
             ui,
             pos2(path_left, full.top()),
-            &format!("Paths · {paths} of {MAX_PATHS}"),
+            &t!("common.paths_count_of_max", count = paths, max = MAX_PATHS),
         );
         let mut x = end + 12.0;
-        for (label, expand) in [("Expand all", true), ("Collapse all", false)] {
-            let (response, width) = header_button(ui, colours, x, full.top(), label);
+        for (label, expand) in [
+            (t!("console.board.header.expand_all"), true),
+            (t!("console.board.header.collapse_all"), false),
+        ] {
+            let (response, width) = header_button(ui, colours, x, full.top(), &label);
             if response.clicked() {
                 if expand {
                     self.expand_all_paths();
@@ -206,18 +209,24 @@ impl RigWerkApp {
             x += width + 6.0;
         }
         let label = if self.hide_disabled {
-            "Show all"
+            t!("console.board.header.show_all")
         } else {
-            "Hide disabled"
+            t!("common.hide_disabled")
         };
-        let (response, _) = header_button(ui, colours, x, full.top(), label);
+        let (response, _) = header_button(ui, colours, x, full.top(), &label);
         if response
-            .on_hover_text("Hide stages that are off or bypassed in every path")
+            .on_hover_text(t!(
+                "common.hide_stages_that_are_off_or_bypassed_in_every_path"
+            ))
             .clicked()
         {
             self.toggle_hide_disabled();
         }
-        super::group_label(ui, pos2(side_left + 8.0, full.top()), "Master · Outputs");
+        super::group_label(
+            ui,
+            pos2(side_left + 8.0, full.top()),
+            &t!("console.board.header.master_outputs"),
+        );
     }
 
     fn path_snap(&self, slot: usize, context: &SnapContext<'_>, scroll: f32) -> Option<PathSnap> {
@@ -330,12 +339,12 @@ impl RigWerkApp {
                                 block.name.clone()
                             },
                             if block.model.trim().is_empty() {
-                                "Off".to_owned()
+                                t!("common.off").to_string()
                             } else {
                                 format!("{:.0} %", block.load_share(context.rate) * 100.0)
                             },
                         ),
-                        None => ("NAM".to_owned(), "Off".to_owned()),
+                        None => ("NAM".to_owned(), t!("common.off").to_string()),
                     };
                     StageSnap {
                         stage,
@@ -361,8 +370,14 @@ impl RigWerkApp {
                     StageSnap {
                         stage,
                         colour: path.colour,
-                        name: view.map_or_else(|| "Effect".to_owned(), |view| view.name.clone()),
-                        title: view.map_or_else(|| "Effect".to_owned(), |view| view.name.clone()),
+                        name: view.map_or_else(
+                            || t!("common.effect").to_string(),
+                            |view| view.name.clone(),
+                        ),
+                        title: view.map_or_else(
+                            || t!("common.effect").to_string(),
+                            |view| view.name.clone(),
+                        ),
                         readout: format_ms(latency),
                         on: view.is_some_and(|view| !view.bypass),
                         off: false,
@@ -382,7 +397,7 @@ impl RigWerkApp {
                         name: "Cab".to_owned(),
                         title: "Cab".to_owned(),
                         readout: if none {
-                            "Off".to_owned()
+                            t!("common.off").to_string()
                         } else if path.cab_name.is_empty() {
                             "…".to_owned()
                         } else {
@@ -732,7 +747,8 @@ impl RigWerkApp {
         let source_w = text_w(&snap.source, Face::SansMedium, TypeRole::Control) + SOURCE_PAD + gap;
         let wants_bypass = !snap.collapsed && snap.effects > 0;
         let bypass_w = if wants_bypass {
-            text_w("Bypass all", Face::Sans, TypeRole::Control) + 20.0 + gap
+            let bypass = t!("widgets.chain.bypass_all");
+            text_w(&bypass, Face::Sans, TypeRole::Control) + 20.0 + gap
         } else {
             0.0
         };
@@ -807,18 +823,28 @@ impl RigWerkApp {
             &mut pan,
             pan_w,
             colours.accent,
-            &format!("{} pan", snap.name),
+            &t!("common.name_pan", name = &snap.name),
         )
         .changed()
         {
             self.set_path_pan(snap.slot, pan);
         }
         if !snap.is_return
-            && header_toggle(&mut hui, snap.solo, "S", &format!("Solo {}", snap.name))
+            && header_toggle(
+                &mut hui,
+                snap.solo,
+                "S",
+                &t!("common.solo_name", name = &snap.name),
+            )
         {
             self.set_path_solo(snap.slot, !snap.solo);
         }
-        if header_toggle(&mut hui, snap.mute, "M", &format!("Mute {}", snap.name)) {
+        if header_toggle(
+            &mut hui,
+            snap.mute,
+            "M",
+            &t!("common.mute_name", name = &snap.name),
+        ) {
             self.set_path_mute(snap.slot, !snap.mute);
         }
         if show_readout {
@@ -840,9 +866,12 @@ impl RigWerkApp {
             rigwerk_audio::PATH_LEVEL_MIN_DB,
             rigwerk_audio::PATH_LEVEL_MAX_DB,
             0.1,
-            SliderStyle::named(colours.meter, format!("{} level", snap.name))
-                .value(shown)
-                .width(level_w),
+            SliderStyle::named(
+                colours.meter,
+                t!("common.name_level", name = &snap.name).to_string(),
+            )
+            .value(shown)
+            .width(level_w),
         )
         .changed()
         {
@@ -853,7 +882,7 @@ impl RigWerkApp {
                 Vec2::new(HEADER_METER_W, 10.0),
                 Layout::left_to_right(Align::Center),
                 |ui| {
-                    horizontal_meter(ui, snap.meter, &format!("{} meter", snap.name));
+                    horizontal_meter(ui, snap.meter, &t!("common.name_meter", name = &snap.name));
                 },
             );
         }
@@ -865,7 +894,7 @@ impl RigWerkApp {
                 .font(font(Face::Mono, TypeRole::Secondary))
                 .color(colours.text2),
         )
-        .on_hover_text("The chain's latency");
+        .on_hover_text(t!("common.the_chain_s_latency"));
 
         if show_bypass {
             let mut bypassed = snap.chain_bypass;
@@ -881,11 +910,14 @@ impl RigWerkApp {
                 Vec2::new(width, content.height()),
                 Layout::left_to_right(Align::Center),
                 |ui| {
+                    let name = t!("common.source");
                     let button = OutlineButton::new(&snap.source)
-                        .name("Source")
+                        .name(&name)
                         .full_width()
                         .show(ui)
-                        .on_hover_text("Which input channels feed this path, and stereo or mono");
+                        .on_hover_text(t!(
+                            "common.which_input_channels_feed_this_path_and_stereo_or_mono"
+                        ));
                     popover(ui, &button, |ui| self.source_popover(ui, snap.slot));
                 },
             );
@@ -1000,11 +1032,13 @@ fn dsp_label(ui: &mut egui::Ui, colours: &Palette, snap: &PathSnap, width: f32) 
         None => "DSP –".to_owned(),
     };
     let detail = match (snap.dsp_load, snap.dsp_peak) {
-        (Some(share), Some(peak)) => format!(
-            "This path's share of the buffer time: {share:.0} % on average, \
-             {peak:.0} % at its worst in the last two seconds"
-        ),
-        _ => "This path's share of the buffer time".to_owned(),
+        (Some(share), Some(peak)) => t!(
+            "console.board.path.dsp_detail",
+            avg = share : {:.0},
+            peak = peak : {:.0},
+        )
+        .to_string(),
+        _ => t!("common.this_path_s_share_of_the_buffer_time").to_string(),
     };
     let text = if snap.dsp_marker {
         format!("▲ {load_text}")
@@ -1024,8 +1058,9 @@ fn dsp_label(ui: &mut egui::Ui, colours: &Palette, snap: &PathSnap, width: f32) 
         },
     );
     if snap.dsp_marker {
-        response.on_hover_text(format!(
-            "The paths need more of the buffer than it has; this path takes the most.  {detail}"
+        response.on_hover_text(t!(
+            "common.the_paths_need_more_of_the_buffer_than_it_has_this_path_takes_the_most_detail",
+            detail = detail
         ));
     } else {
         response.on_hover_text(detail);
@@ -1051,7 +1086,11 @@ fn chevron(ui: &mut egui::Ui, expanded: bool, name: &str) -> egui::Response {
         font(Face::SansMedium, TypeRole::Control),
         colours.text2,
     );
-    let label = format!("{} {name}", if expanded { "Collapse" } else { "Expand" });
+    let label = if expanded {
+        t!("console.board.label.collapse", name = name).to_string()
+    } else {
+        t!("console.board.label.expand", name = name).to_string()
+    };
     row_info(
         &response,
         egui::Role::Button,
@@ -1105,7 +1144,7 @@ fn group_tags(ui: &egui::Ui, row: &PathRow) {
     if let Some((left, _)) =
         span(|kind| matches!(kind, geom::PedalKind::Stage(ChainStage::Effect(_))))
     {
-        paint::group_tag(ui, pos2(left + 2.0, top), "Effects");
+        paint::group_tag(ui, pos2(left + 2.0, top), &t!("common.effects"));
     }
 }
 

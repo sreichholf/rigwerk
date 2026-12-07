@@ -2,10 +2,7 @@ use eframe::egui;
 use egui::accesskit::Toggled;
 use egui::{pos2, Event, Modifiers, Pos2};
 
-use super::{
-    format_cents, format_semitones, reset_pitch, row_mark, state_index, with_state, STATES,
-    USE_HINT,
-};
+use super::{format_cents, format_semitones, reset_pitch, row_mark, state_index, with_state};
 use crate::app::screen::format_ms;
 use crate::app::screen::Sheet;
 use crate::app::{blank_app, RigWerkApp};
@@ -119,7 +116,7 @@ fn the_two_states_round_trip_and_keep_the_shift() {
         semitones: 5,
         ..PitchSettings::default()
     };
-    for index in 0..STATES.len() {
+    for index in 0..super::states().len() {
         assert_eq!(state_index(with_state(base, index)), index);
         assert_eq!(with_state(base, index).semitones, 5, "only the state moves");
     }
@@ -169,13 +166,10 @@ fn every_control_has_a_name_and_the_sheet_shows_the_latency() {
     assert_eq!(node_named(&tree, "Delay").value(), Some("4 ms"));
     let latency = format_ms(app.pitch_latency_ms(pitch(&app)));
     assert!(
-        drawn(
-            &tree,
-            &format!("After Double · sums a stereo source to mono · the path waits {latency}")
-        ),
+        drawn(&tree, &super::summary(&latency)),
         "the summary with {latency}"
     );
-    assert!(drawn(&tree, USE_HINT), "what the shifter is for");
+    assert!(drawn(&tree, &super::use_hint()), "what the shifter is for");
 }
 
 #[test]
@@ -316,9 +310,10 @@ fn each_mode_card_rates_held_notes_palm_mutes_and_feel() {
             .platform_output
             .accesskit_update
             .expect("accesskit tree");
-        assert!(drawn(&tree, super::MODE_USES[index]), "{index}: the use");
-        for (name, rating) in super::RATING_NAMES.iter().zip(ratings) {
-            assert!(drawn(&tree, name), "{index}: {name}");
+        assert!(drawn(&tree, &super::mode_use(index)), "{index}: the use");
+        for (rating_index, &rating) in ratings.iter().enumerate() {
+            let name = super::rating_name(rating_index);
+            assert!(drawn(&tree, &name), "{index}: {name}");
             assert!(drawn(&tree, &format!("{rating} of 5")), "{index}: {name}");
         }
     }

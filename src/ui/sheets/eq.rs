@@ -5,6 +5,7 @@
 use eframe::egui;
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{Align, Align2, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, Vec2};
+use std::borrow::Cow;
 
 use crate::app::{LogTone, RigWerkApp};
 use crate::ui::fonts::Face;
@@ -73,40 +74,58 @@ pub(crate) fn slot_title(slot: EqSlot) -> &'static str {
     }
 }
 
-pub(crate) fn slot_hint(slot: EqSlot) -> &'static str {
+pub(crate) fn slot_hint(slot: EqSlot) -> Cow<'static, str> {
     match slot {
-        EqSlot::Pre => {
-            "Before the plugin effects: shapes what the plugins receive, e.g. tighten the low end before an amp sim."
-        }
-        EqSlot::Post => {
-            "After the plugin effects: shapes what the plugins produce, e.g. tame fizz after an amp sim."
-        }
+        EqSlot::Pre => t!("sheets.eq.hint_pre"),
+        EqSlot::Post => t!("sheets.eq.hint_post"),
     }
 }
 
-pub(crate) fn kind_label(kind: BandKind) -> &'static str {
+pub(crate) fn kind_label(kind: BandKind) -> Cow<'static, str> {
     match kind {
-        BandKind::LowShelf => "Low shelf",
-        BandKind::HighShelf => "High shelf",
-        BandKind::Bell => "Bell",
+        BandKind::LowShelf => t!("sheets.eq.kind_low_shelf"),
+        BandKind::HighShelf => t!("sheets.eq.kind_high_shelf"),
+        BandKind::Bell => t!("sheets.eq.kind_bell"),
+    }
+}
+
+/// The band's name.  The audio crate names it for its own use; the sheet
+/// reads it in the interface language.
+pub(crate) fn band_name(index: usize) -> Cow<'static, str> {
+    match index {
+        0 => t!("sheets.eq.band_low"),
+        1 => t!("sheets.eq.band_low_mid"),
+        2 => t!("sheets.eq.band_mid"),
+        3 => t!("sheets.eq.band_high_mid"),
+        _ => t!("sheets.eq.band_high"),
+    }
+}
+
+fn band_role(index: usize) -> Cow<'static, str> {
+    match index {
+        0 => t!("sheets.eq.role_low"),
+        1 => t!("sheets.eq.role_low_mid"),
+        2 => t!("sheets.eq.role_mid"),
+        3 => t!("sheets.eq.role_high_mid"),
+        _ => t!("sheets.eq.role_high"),
     }
 }
 
 /// What band `index` is and what it does on guitar.
 pub(crate) fn band_hint(index: usize) -> String {
-    let spec = &EQ_BANDS[index];
-    format!("{}. {}", kind_label(spec.kind), spec.role)
+    t!(
+        "sheets.eq.band_hint",
+        kind = kind_label(EQ_BANDS[index].kind),
+        role = band_role(index)
+    )
+    .into_owned()
 }
 
 /// How Q behaves on this kind of band.
-pub(crate) fn q_hint(kind: BandKind) -> &'static str {
+pub(crate) fn q_hint(kind: BandKind) -> Cow<'static, str> {
     match kind {
-        BandKind::Bell => {
-            "Width: low Q is broad and musical, high Q is narrow for taming one spot."
-        }
-        BandKind::LowShelf | BandKind::HighShelf => {
-            "Shelf width: low Q is a gentle slope, high Q is steeper with a resonant bump before the corner and a dip after it."
-        }
+        BandKind::Bell => t!("sheets.eq.q_hint_bell"),
+        BandKind::LowShelf | BandKind::HighShelf => t!("sheets.eq.q_hint_shelf"),
     }
 }
 
@@ -303,15 +322,15 @@ impl Edit<'_> {
         ui.horizontal(|ui| {
             ui.set_min_height(CONTROL_H);
             ui.label(
-                RichText::new("5 bands · no added latency")
+                RichText::new(t!("sheets.eq.summary"))
                     .font(font(Face::Sans, TypeRole::Secondary))
                     .color(colours.text3),
             )
-            .on_hover_text(slot_hint(slot));
+            .on_hover_text(&*slot_hint(slot));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if OutlineButton::new("Flat")
+                if OutlineButton::new(&t!("sheets.eq.flat"))
                     .show(ui)
-                    .on_hover_text("Reset every band to its default, 0 dB.")
+                    .on_hover_text(&*t!("sheets.eq.flat_hover"))
                     .clicked()
                 {
                     *self.eq = self.eq.flat();
@@ -328,9 +347,9 @@ impl Edit<'_> {
             &area,
             egui::Role::Image,
             true,
-            "EQ curve",
+            t!("sheets.eq.curve"),
             None,
-            Some(format!("{} bands", EQ_BANDS.len())),
+            Some(t!("sheets.eq.bands", count = EQ_BANDS.len()).to_string()),
         );
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, CornerRadius::same(4), colours.bg);
@@ -390,7 +409,6 @@ impl Edit<'_> {
     /// Band `index`'s handle: drag for frequency and gain, double-click to
     /// reset.  True while the pointer is over it.
     fn handle(&mut self, ui: &mut egui::Ui, plot: Plot, index: usize) -> bool {
-        let spec = &EQ_BANDS[index];
         let center = plot.handle(&self.eq.bands[index]);
         let id = self.ids.with(("handle", index));
         let response = ui.interact(
@@ -427,21 +445,21 @@ impl Edit<'_> {
             &response,
             egui::Role::Slider,
             true,
-            format!("Band {}", index + 1),
+            t!("sheets.eq.band_n", number = index + 1),
             Some(index == *self.selected),
-            Some(format!(
-                "{}, {}, {}, Q {:.2}",
-                spec.name,
-                hz_label(band.hz),
-                format_db(band.gain_db, 1),
-                band.q
-            )),
+            Some(
+                t!(
+                    "sheets.eq.handle_value",
+                    name = band_name(index),
+                    hz = hz_label(band.hz),
+                    gain = format_db(band.gain_db, 1),
+                    q = format!("{:.2}", band.q)
+                )
+                .into_owned(),
+            ),
         );
         let hovered = response.hovered();
-        response.on_hover_text(format!(
-            "{}\nDrag for frequency and gain, scroll for Q, double-click to reset.",
-            band_hint(index)
-        ));
+        response.on_hover_text(t!("sheets.eq.handle_hover", hint = band_hint(index)).into_owned());
         hovered
     }
 
@@ -482,13 +500,19 @@ impl Edit<'_> {
                 ui.set_width(table_width());
                 ui.spacing_mut().item_spacing = Vec2::new(COLUMN_GAP, ROW_GAP);
                 ui.horizontal(|ui| {
-                    for (label, width) in ["", "Band", "Type", "Frequency", "Gain", "Q", "On"]
-                        .into_iter()
-                        .zip(COLUMNS)
-                    {
+                    let headers = [
+                        Cow::Borrowed(""),
+                        t!("sheets.eq.col_band"),
+                        t!("sheets.eq.col_type"),
+                        t!("sheets.eq.col_frequency"),
+                        t!("sheets.eq.col_gain"),
+                        t!("sheets.eq.col_q"),
+                        t!("common.on_2"),
+                    ];
+                    for (label, width) in headers.iter().zip(COLUMNS) {
                         cell(ui, width, HEADER_H, |ui| {
                             ui.label(
-                                RichText::new(label)
+                                RichText::new(label.as_ref())
                                     .font(font(Face::Sans, TypeRole::GridHeader))
                                     .color(colours.text3),
                             );
@@ -535,7 +559,7 @@ impl Edit<'_> {
                     &badge,
                     egui::Role::Button,
                     true,
-                    format!("Select band {}", index + 1),
+                    t!("sheets.eq.select_band", number = index + 1),
                     Some(selected),
                     None,
                 );
@@ -545,7 +569,7 @@ impl Edit<'_> {
                 let name = ui
                     .add(
                         egui::Label::new(
-                            RichText::new(spec.name)
+                            RichText::new(band_name(index))
                                 .font(font(Face::SansMedium, TypeRole::Body))
                                 .color(if selected { colours.accent_text } else { ink }),
                         )
@@ -574,16 +598,19 @@ impl Edit<'_> {
                             .custom_formatter(|value, _| hz_label(value as f32))
                             .custom_parser(parse_value),
                     )
-                    .on_hover_text(format!(
-                        "{} to {}.",
-                        hz_label(spec.min_hz),
-                        hz_label(spec.max_hz)
-                    ));
+                    .on_hover_text(
+                        t!(
+                            "sheets.eq.range",
+                            min = hz_label(spec.min_hz),
+                            max = hz_label(spec.max_hz)
+                        )
+                        .into_owned(),
+                    );
                 row_info(
                     &response,
                     egui::Role::SpinButton,
                     true,
-                    format!("{} frequency", spec.name),
+                    t!("sheets.eq.frequency_n", name = band_name(index)),
                     None,
                     Some(hz_label(hz)),
                 );
@@ -604,12 +631,12 @@ impl Edit<'_> {
                             .custom_formatter(|value, _| format_db(value as f32, 1))
                             .custom_parser(parse_value),
                     )
-                    .on_hover_text("Boost or cut, ±12 dB in 0.1 dB steps.");
+                    .on_hover_text(&*t!("sheets.eq.gain_hover"));
                 row_info(
                     &response,
                     egui::Role::SpinButton,
                     true,
-                    format!("{} gain", spec.name),
+                    t!("sheets.eq.gain_n", name = band_name(index)),
                     None,
                     Some(format_db(gain, 1)),
                 );
@@ -629,12 +656,12 @@ impl Edit<'_> {
                             .fixed_decimals(2)
                             .custom_parser(parse_value),
                     )
-                    .on_hover_text(q_hint(spec.kind));
+                    .on_hover_text(&*q_hint(spec.kind));
                 row_info(
                     &response,
                     egui::Role::SpinButton,
                     true,
-                    format!("{} Q", spec.name),
+                    t!("sheets.eq.q_n", name = band_name(index)),
                     None,
                     Some(format!("{q:.2}")),
                 );
@@ -645,12 +672,13 @@ impl Edit<'_> {
             });
             cell(ui, COLUMNS[6], ROW_H, |ui| {
                 let mut on = band.on;
-                let response = chip(ui, &mut on, "On").on_hover_text("Switch this band on or off.");
+                let response = chip(ui, &mut on, &t!("common.on_2"))
+                    .on_hover_text(&*t!("sheets.eq.band_on_hover"));
                 row_info(
                     &response,
                     egui::Role::CheckBox,
                     true,
-                    format!("{} on", spec.name),
+                    t!("common.name_on", name = band_name(index)),
                     Some(on),
                     None,
                 );

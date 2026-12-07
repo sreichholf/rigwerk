@@ -2,6 +2,7 @@
 //! moves its chain row.
 
 use eframe::egui;
+use std::borrow::Cow;
 
 use crate::app::chain::placement_spot;
 use crate::app::presence::StagePresence;
@@ -20,90 +21,87 @@ use rigwerk_audio::{
 /// The reduction bar's full scale, dB.
 const METER_FULL_DB: f32 = 24.0;
 
-pub(crate) const RESET_HINT: &str =
-    "Restore threshold, ratio, timing, knee, makeup and position to the defaults. On/off is kept.";
-
-pub(crate) const SUMMARY: &str = "Causal · no added latency · the first transient can pass";
-
 /// The chain row's readout.
 pub(crate) fn row_mark(compressor: CompressorSettings) -> String {
     ratio_label(compressor.ratio)
 }
 
 /// Threshold, ratio, attack, release, knee and makeup, in that order.
-pub(crate) const COMP_CONTROLS: [StageControl<CompressorSettings>; 6] = [
-    StageControl {
-        name: "Threshold",
-        hint: "Level above which the compressor turns the path down.",
-        min: COMP_MIN_THRESHOLD_DB,
-        max: COMP_MAX_THRESHOLD_DB,
-        step: 0.5,
-        unit: StageUnit::Db,
-        logarithmic: false,
-        field: |compressor| &mut compressor.threshold_db,
-    },
-    StageControl {
-        name: "Ratio",
-        hint: "How far the signal above the threshold is turned down: 4:1 takes 4 dB down to 1 dB.",
-        min: COMP_MIN_RATIO,
-        max: COMP_MAX_RATIO,
-        step: 0.1,
-        unit: StageUnit::Ratio,
-        logarithmic: false,
-        field: |compressor| &mut compressor.ratio,
-    },
-    StageControl {
-        name: "Attack",
-        hint: "Gain time constant while turning down (~63% of the remaining gap).",
-        min: COMP_MIN_ATTACK_MS,
-        max: COMP_MAX_ATTACK_MS,
-        step: 0.1,
-        unit: StageUnit::Ms,
-        logarithmic: true,
-        field: |compressor| &mut compressor.attack_ms,
-    },
-    StageControl {
-        name: "Release",
-        hint: "Gain time constant while coming back up.",
-        min: COMP_MIN_RELEASE_MS,
-        max: COMP_MAX_RELEASE_MS,
-        step: 1.0,
-        unit: StageUnit::Ms,
-        logarithmic: true,
-        field: |compressor| &mut compressor.release_ms,
-    },
-    StageControl {
-        name: "Knee",
-        hint: "Width of the soft bend around the threshold. 0 dB is a hard corner.",
-        min: COMP_MIN_KNEE_DB,
-        max: COMP_MAX_KNEE_DB,
-        step: 0.5,
-        unit: StageUnit::Db,
-        logarithmic: false,
-        field: |compressor| &mut compressor.knee_db,
-    },
-    StageControl {
-        name: "Makeup",
-        hint: "Level added back after the compressor. The path fader stays your own balance.",
-        min: COMP_MIN_MAKEUP_DB,
-        max: COMP_MAX_MAKEUP_DB,
-        step: 0.5,
-        unit: StageUnit::Db,
-        logarithmic: false,
-        field: |compressor| &mut compressor.makeup_db,
-    },
-];
+pub(crate) fn comp_controls() -> [StageControl<CompressorSettings>; 6] {
+    [
+        StageControl {
+            name: t!("common.threshold"),
+            hint: t!("sheets.comp.threshold_hint"),
+            min: COMP_MIN_THRESHOLD_DB,
+            max: COMP_MAX_THRESHOLD_DB,
+            step: 0.5,
+            unit: StageUnit::Db,
+            logarithmic: false,
+            field: |compressor| &mut compressor.threshold_db,
+        },
+        StageControl {
+            name: t!("sheets.comp.ratio"),
+            hint: t!("sheets.comp.ratio_hint"),
+            min: COMP_MIN_RATIO,
+            max: COMP_MAX_RATIO,
+            step: 0.1,
+            unit: StageUnit::Ratio,
+            logarithmic: false,
+            field: |compressor| &mut compressor.ratio,
+        },
+        StageControl {
+            name: t!("common.attack"),
+            hint: t!("sheets.comp.attack_hint"),
+            min: COMP_MIN_ATTACK_MS,
+            max: COMP_MAX_ATTACK_MS,
+            step: 0.1,
+            unit: StageUnit::Ms,
+            logarithmic: true,
+            field: |compressor| &mut compressor.attack_ms,
+        },
+        StageControl {
+            name: t!("common.release"),
+            hint: t!("sheets.comp.release_hint"),
+            min: COMP_MIN_RELEASE_MS,
+            max: COMP_MAX_RELEASE_MS,
+            step: 1.0,
+            unit: StageUnit::Ms,
+            logarithmic: true,
+            field: |compressor| &mut compressor.release_ms,
+        },
+        StageControl {
+            name: t!("sheets.comp.knee"),
+            hint: t!("sheets.comp.knee_hint"),
+            min: COMP_MIN_KNEE_DB,
+            max: COMP_MAX_KNEE_DB,
+            step: 0.5,
+            unit: StageUnit::Db,
+            logarithmic: false,
+            field: |compressor| &mut compressor.knee_db,
+        },
+        StageControl {
+            name: t!("sheets.comp.makeup"),
+            hint: t!("sheets.comp.makeup_hint"),
+            min: COMP_MIN_MAKEUP_DB,
+            max: COMP_MAX_MAKEUP_DB,
+            step: 0.5,
+            unit: StageUnit::Db,
+            logarithmic: false,
+            field: |compressor| &mut compressor.makeup_db,
+        },
+    ]
+}
 
 /// What each position is for.  True wherever the gate sits and whichever
 /// stages the path shows.
-pub(crate) fn compressor_position_hint(slot: StagePlacement) -> &'static str {
+pub(crate) fn compressor_position_hint(slot: StagePlacement) -> Cow<'static, str> {
     match slot {
         // Sanitized compressor settings never hold the second.
         StagePlacement::Input | StagePlacement::BeforeEffects => {
-            "Evens the level the rest of the chain sees."
+            t!("sheets.comp.position_before")
         }
-        StagePlacement::AfterEffects => "Levels what the effects put out.",
-        StagePlacement::Output => "Tames the finished sound.",
+        StagePlacement::AfterEffects => t!("sheets.comp.position_after_effects"),
+        StagePlacement::Output => t!("sheets.comp.position_output"),
     }
 }
 
@@ -147,11 +145,15 @@ impl RigWerkApp {
             0.0
         };
         let mut compressor = current;
-        let reset = stage_header(ui, SUMMARY, RESET_HINT);
+        let reset = stage_header(
+            ui,
+            &t!("sheets.comp.summary"),
+            &t!("sheets.comp.reset_hint"),
+        );
         if reset {
             compressor = reset_compressor(compressor);
         }
-        stage_body(ui, &mut compressor, &COMP_CONTROLS, |ui, compressor| {
+        stage_body(ui, &mut compressor, &comp_controls(), |ui, compressor| {
             stage_position(
                 ui,
                 &mut compressor.slot,
@@ -159,12 +161,7 @@ impl RigWerkApp {
                 compressor_position_hint,
             );
             ui.add_space(16.0);
-            reduction_meter(
-                ui,
-                reduction,
-                METER_FULL_DB,
-                "How much the compressor is turning the path down right now.",
-            );
+            reduction_meter(ui, reduction, METER_FULL_DB, &t!("sheets.comp.meter_hint"));
         });
 
         if compressor != current {

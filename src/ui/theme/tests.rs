@@ -2,9 +2,9 @@ use eframe::egui;
 use egui::Color32;
 
 use super::{
-    control_face, dash_colour, focus_ring, font, hex, hover_cursor, led_colour, palette, row_fill,
-    type_size, Face, Palette, TypeRole, DARK, FOCUS_RING_RADIUS, FOCUS_RING_WIDTH, LIGHT,
-    PATH_COLOUR_NAMES,
+    control_face, dash_colour, focus_ring, font, hex, hover_cursor, led_colour, palette,
+    path_colour_names, row_fill, type_size, Face, Palette, TypeRole, DARK, FOCUS_RING_RADIUS,
+    FOCUS_RING_WIDTH, LIGHT,
 };
 
 fn channel(c: u8) -> f64 {
@@ -127,7 +127,7 @@ fn every_token_is_the_value_the_spec_prints() {
         assert_eq!(DARK.path[index], hex(dark), "dark path `{name}`");
         assert_eq!(LIGHT.path[index], hex(light), "light path `{name}`");
     }
-    assert_eq!(PATH_COLOUR_NAMES, paths.map(|(name, _, _)| name));
+    assert_eq!(path_colour_names(), paths.map(|(name, _, _)| name));
 }
 
 #[test]
@@ -292,11 +292,11 @@ fn path_colour_name(colour: Color32) -> &'static str {
 #[test]
 fn every_path_colour_has_its_name_in_order() {
     for (theme, p) in palettes() {
-        assert_eq!(PATH_COLOUR_NAMES.len(), p.path.len(), "{theme}");
+        assert_eq!(path_colour_names().len(), p.path.len(), "{theme}");
         for (index, colour) in p.path.iter().enumerate() {
             assert_eq!(
                 path_colour_name(*colour),
-                PATH_COLOUR_NAMES[index],
+                path_colour_names()[index],
                 "{theme}: path colour {index} reads as the wrong name"
             );
         }

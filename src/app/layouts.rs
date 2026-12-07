@@ -4,6 +4,8 @@
 //! A return keeps its own maps.  Blend and Dual-amp sum on every channel
 //! and rely on alignment, so a latent amp does not comb-filter.
 
+use std::borrow::Cow;
+
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
 use rigwerk_audio::{ChannelMap, PathMapSettings};
@@ -30,6 +32,7 @@ impl PathLayout {
         PathLayout::PerDevice,
     ];
 
+    /// The log's name, in English.
     pub(crate) fn label(self) -> &'static str {
         match self {
             PathLayout::Single => "Single path",
@@ -37,6 +40,16 @@ impl PathLayout {
             PathLayout::Blend => "Blend clean",
             PathLayout::DualAmp => "Dual-amp",
             PathLayout::PerDevice => "Per-device mixes",
+        }
+    }
+
+    pub(crate) fn menu_label(self) -> Cow<'static, str> {
+        match self {
+            PathLayout::Single => t!("app.layouts.single"),
+            PathLayout::DryWet => t!("app.layouts.dry_wet"),
+            PathLayout::Blend => t!("app.layouts.blend"),
+            PathLayout::DualAmp => t!("app.layouts.dual_amp"),
+            PathLayout::PerDevice => t!("app.layouts.per_device"),
         }
     }
 
@@ -51,13 +64,13 @@ impl PathLayout {
         }
     }
 
-    pub(crate) fn caption(self) -> &'static str {
+    pub(crate) fn caption(self) -> Cow<'static, str> {
         match self {
-            PathLayout::Single => "today · one chain",
-            PathLayout::DryWet => "split · no sum",
-            PathLayout::Blend => "sum · clean under drive",
-            PathLayout::DualAmp => "sum · two amps",
-            PathLayout::PerDevice => "each device own path",
+            PathLayout::Single => t!("app.layouts.caption_single"),
+            PathLayout::DryWet => t!("app.layouts.caption_dry_wet"),
+            PathLayout::Blend => t!("app.layouts.caption_blend"),
+            PathLayout::DualAmp => t!("app.layouts.caption_dual_amp"),
+            PathLayout::PerDevice => t!("app.layouts.caption_per_device"),
         }
     }
 
@@ -101,8 +114,8 @@ impl PathLayout {
 
 pub(crate) fn custom_label(last: Option<PathLayout>) -> String {
     match last {
-        Some(layout) => format!("Custom · edited from {}", layout.label()),
-        None => "Custom".to_owned(),
+        Some(layout) => t!("app.layouts.custom_from", layout = layout.menu_label()).into_owned(),
+        None => t!("app.layouts.custom").into_owned(),
     }
 }
 

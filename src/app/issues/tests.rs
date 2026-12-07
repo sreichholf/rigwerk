@@ -4,8 +4,9 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "linux")]
 use super::silence::{SILENCE_RAISE_ALONE, SILENCE_RAISE_WITH_DROPOUTS};
 use super::{
-    Anchor, DropoutWatch, DspAlarm, HeldFlag, IssueAction, IssueFilter, IssueKey, IssueSeverity,
-    StopReason, DRIFT_CLEAR_AFTER, DRIFT_RAISE_AFTER, DROPOUT_BURST_WINDOW, DROPOUT_QUIET,
+    AlertBody, Anchor, DropoutWatch, DspAlarm, HeldFlag, IssueAction, IssueFilter, IssueKey,
+    IssueSeverity, StopReason, DRIFT_CLEAR_AFTER, DRIFT_RAISE_AFTER, DROPOUT_BURST_WINDOW,
+    DROPOUT_QUIET,
 };
 use crate::app::driver_check::{DriverActual, DriverCheck, DriverTone};
 use crate::app::layouts::PathLayout;
@@ -496,6 +497,47 @@ fn a_dropout_error_stays_in_the_drawer() {
 }
 
 #[test]
+fn an_alert_body_names_one_device_or_several() {
+    let names = |names: &[&str], stopped| AlertBody::Unplugged {
+        names: names.iter().map(|name| (*name).to_owned()).collect(),
+        stopped,
+    };
+    assert_eq!(
+        names(&["Scarlett 2i2"], false).text(),
+        "Scarlett 2i2 was unplugged. Choose another device before starting the bridge."
+    );
+    assert_eq!(
+        names(&["Scarlett 2i2", "Studio"], false).text(),
+        "Scarlett 2i2 and Studio were unplugged. Choose another device before starting the bridge."
+    );
+    assert_eq!(
+        names(&["Scarlett 2i2"], true).text(),
+        "Scarlett 2i2 was unplugged, so the bridge was stopped. Reconnect the device, then start \
+         the bridge again."
+    );
+    assert_eq!(
+        names(&["Scarlett 2i2", "Studio"], true).text(),
+        "Scarlett 2i2 and Studio were unplugged, so the bridge was stopped. Reconnect the device, \
+         then start the bridge again."
+    );
+    assert_eq!(
+        AlertBody::Releasing.text(),
+        "The previous bridge is still releasing its audio device. Start again once it has \
+         finished."
+    );
+    assert_eq!(
+        AlertBody::CallbackStopped(None).text(),
+        "A device used by the bridge was disconnected. The bridge was stopped so the audio engine \
+         does not keep a failed callback running."
+    );
+    assert_eq!(
+        AlertBody::DeviceStopped(Some("Output device disconnected".to_owned())).text(),
+        "Output device disconnected. The bridge was stopped so the audio engine does not keep an \
+         invalid device open. Reconnect the device, then start the bridge again."
+    );
+}
+
+#[test]
 fn a_lost_device_leaves_an_error_row_once_the_alert_is_dismissed() {
     let mut app = blank_app();
     app.issue_state.dsp = DspAlarm {
@@ -503,7 +545,10 @@ fn a_lost_device_leaves_an_error_row_once_the_alert_is_dismissed() {
         error: false,
     };
     app.alert_stopped_bridge(
-        "Scarlett 2i2 was unplugged, so the bridge was stopped.".to_owned(),
+        AlertBody::Unplugged {
+            names: vec!["Scarlett 2i2".to_owned()],
+            stopped: true,
+        },
         StopReason::DeviceLost,
     );
     assert_eq!(app.issue_state.dsp, DspAlarm::default(), "the run ended");
@@ -522,7 +567,8 @@ fn a_lost_device_leaves_an_error_row_once_the_alert_is_dismissed() {
     assert_eq!(issue.title, "The bridge stopped: a device was disconnected");
     assert_eq!(
         issue.detail,
-        "Scarlett 2i2 was unplugged, so the bridge was stopped."
+        "Scarlett 2i2 was unplugged, so the bridge was stopped. Reconnect the device, then start \
+         the bridge again."
     );
     assert_eq!(issue.action, IssueAction::OpenDevices);
     assert_eq!(issue.action.label(), "Open Setup");
@@ -557,10 +603,9 @@ fn a_lost_device_leaves_an_error_row_once_the_alert_is_dismissed() {
 #[test]
 fn a_failed_callback_leaves_a_callback_row_not_a_device_row() {
     let mut app = blank_app();
-    let detail = "A real-time audio callback panicked (most likely inside a plugin). The bridge \
-                  was stopped so the audio engine does not keep a failed callback running.";
+    let detail = "A real-time audio callback panicked (most likely inside a plugin)";
     app.alert_stopped_bridge(
-        detail.to_owned(),
+        AlertBody::CallbackStopped(Some(detail.to_owned())),
         StopReason::Callback(CallbackFailure::Panic),
     );
     app.device_alert = None;
@@ -576,7 +621,10 @@ fn a_failed_callback_leaves_a_callback_row_not_a_device_row() {
     assert_eq!(issues[0].action.label(), "Open diagnostics");
     assert_eq!(
         issues[0].detail,
-        format!("{detail} Disable the plugin that failed, then start the bridge again.")
+        format!(
+            "{detail}. The bridge was stopped so the audio engine does not keep a failed callback \
+             running.\n\nDisable the plugin that failed, then start the bridge again."
+        )
     );
 }
 
@@ -593,8 +641,9 @@ fn a_caught_callback_failure_alerts_as_a_callback() {
         .note_callback_failure(CallbackFailure::Panic);
     app.publish_engine();
 
-    let (reason, detail) = app.issue_state.stopped.as_ref().expect("an alert");
+    let (reason, body) = app.issue_state.stopped.as_ref().expect("an alert");
     assert_eq!(*reason, StopReason::Callback(CallbackFailure::Panic));
+    let detail = body.text();
     assert!(detail.contains("panicked"), "{detail}");
     assert!(!detail.contains("Reconnect"), "{detail}");
 
@@ -621,7 +670,7 @@ fn a_caught_callback_failure_alerts_as_a_callback() {
 fn a_malformed_block_row_does_not_blame_a_plugin() {
     let mut app = blank_app();
     app.alert_stopped_bridge(
-        "A real-time audio callback received a malformed block.".to_owned(),
+        AlertBody::Engine("A real-time audio callback received a malformed block.".to_owned()),
         StopReason::Callback(CallbackFailure::BadBlock),
     );
     app.device_alert = None;
@@ -631,7 +680,7 @@ fn a_malformed_block_row_does_not_blame_a_plugin() {
     assert_eq!(rows[0].action, IssueAction::OpenDiagnostics);
     assert!(
         rows[0].detail.ends_with(
-            "Start the bridge again; if it comes back, the device is handing over blocks that do \
+            "Start the bridge again; if it comes back, the device is handing over buffers that do \
              not line up."
         ),
         "{}",
@@ -656,8 +705,9 @@ fn a_lost_device_alerts_as_a_device() {
         .note_callback_failure(CallbackFailure::Panic);
     app.publish_engine();
 
-    let (reason, detail) = app.issue_state.stopped.as_ref().expect("an alert");
+    let (reason, body) = app.issue_state.stopped.as_ref().expect("an alert");
     assert_eq!(*reason, StopReason::DeviceLost);
+    let detail = body.text();
     assert!(detail.contains("Reconnect"), "{detail}");
     assert!(detail.contains("Output device disconnected"), "{detail}");
 }
@@ -671,7 +721,10 @@ fn a_start_error_raises_the_alert_with_its_reason() {
     app.engine.shared.set_error(reason);
     app.publish_engine();
 
-    assert_eq!(app.start_alert.as_deref(), Some(reason));
+    assert_eq!(
+        app.start_alert.as_ref().map(AlertBody::text).as_deref(),
+        Some(reason)
+    );
     assert!(app.device_alert.is_none());
     assert!(
         app.live_issues().is_empty(),
@@ -702,9 +755,9 @@ fn an_error_that_ends_a_running_bridge_raises_the_alert_with_its_reason() {
     app.publish_engine();
 
     assert!(app.start_alert.is_none());
-    let (detail, stop) = app.device_alert.as_ref().expect("the alert");
+    let (body, stop) = app.device_alert.as_ref().expect("the alert");
     assert_eq!(*stop, Some(StopReason::Error));
-    assert_eq!(detail, reason);
+    assert_eq!(body.text(), reason);
 
     app.dismiss_bridge_alert();
     let rows = app.live_issues();
@@ -719,12 +772,19 @@ fn a_start_while_the_old_bridge_releases_the_device_alerts() {
     let mut app = blank_app();
     app.engine.state = EngineState::Stopping;
     app.start_bridge();
-    let reason = app.start_alert.as_deref().expect("the alert");
+    let reason = app.start_alert.as_ref().expect("the alert").text();
     assert!(
         reason.contains("still releasing its audio device"),
         "{reason}"
     );
-    assert_eq!(app.issue_state.start_failed.as_deref(), Some(reason));
+    assert_eq!(
+        app.issue_state
+            .start_failed
+            .as_ref()
+            .map(AlertBody::text)
+            .as_deref(),
+        Some(reason.as_str())
+    );
 }
 
 /// An app with one warning: an unmuted second path routed nowhere.
@@ -782,6 +842,17 @@ fn issues_carry_a_stable_key_and_their_anchor() {
 }
 
 #[test]
+fn the_drawer_renders_a_stored_row_again() {
+    let (mut app, _) = with_unrouted_path();
+    app.refresh_issues();
+    app.issue_state.current[0].title = "stale".to_owned();
+    app.issue_state.current[0].place = "stale".to_owned();
+    let view = app.issue_view();
+    assert_eq!(view.visible[0].title, "Path 2 is routed nowhere");
+    assert_eq!(view.visible[0].place, "Path 2");
+}
+
+#[test]
 fn a_filter_lists_its_rows() {
     let (mut app, _) = with_unrouted_path();
     app.issue_state.dsp = DspAlarm {
@@ -801,7 +872,7 @@ fn a_filter_lists_its_rows() {
         .collect();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].key, IssueKey::Dsp);
-    assert_eq!(IssueFilter::Errors.empty_note(), "No errors");
+    assert_eq!(IssueFilter::Errors.empty_note(), "No errors right now.");
 }
 
 #[test]
