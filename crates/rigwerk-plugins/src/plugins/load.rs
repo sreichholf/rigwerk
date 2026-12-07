@@ -19,9 +19,6 @@ pub struct ParamChange {
     pub display: Option<String>,
 }
 
-/// Applies editor edits to the cached views and saved values.  Returns
-/// false when an id is missing from the views (the plugin added or
-/// renamed a control), so the caller does a full read.
 pub fn apply_parameter_changes(
     parameters: &mut [PluginParamView],
     saved: &mut Vec<PluginParamPref>,

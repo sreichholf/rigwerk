@@ -1,15 +1,9 @@
 # Plugin host validation and fix plan
 
-Validated 2026-12-06 against `8c9a2a5c` on `docs/plugin-host-review`.
-The branch adds only [the review](plugin-host-review.md) over the local
-`origin/master` reference. The plugin crate matches the review snapshot;
-the app layer has intervening changes, so claims were checked against HEAD.
-No fetch or base change was made because this task targets this branch.
-
-This is a proposed scope, not a record of prior agreement: none was available
-in the review or this conversation. Include the confirmed defects below;
-defer the channel-layout policy choice. Preserve the review as a snapshot.
-`open-items.md` remains the live limitations list.
+Initial validation: 2026-12-06 at `8c9a2a5c` on `docs/plugin-host-review`.
+[The review](plugin-host-review.md) remains a snapshot; the execution record
+and dispositions below track the fixes. `open-items.md` is the live
+limitations list. The original validation table is retained for context.
 
 ## Execution
 
@@ -39,12 +33,27 @@ defer the channel-layout policy choice. Preserve the review as a snapshot.
   tests and the real ZamEQ2/Xvfb editor and title check; fake floating
   visibility passed in a pure-Wayland environment. No usable native Wayland
   fixture or Linux VST3 bundles were available.
-- Phase 5: not started. It starts only after the previous phase's
-  implementation, review fixes, repository checks and full-phase review finish.
+- Phase 5: complete on `plugins/close-host-review`, stacked on Phase 4.
+  No reachable missing-view defect was found in the VST3 edit path; the
+  inaccurate promises are removed from the helper and its test. Channel
+  handling is retained, and remaining limits are recorded in `open-items.md`.
+  Implementation and full-phase reviews settled. Formatting, full clippy
+  and full tests passed (2,221 passed, four hardware tests ignored); 34
+  VST3 controller consumer tests and both channel-selection checks passed.
 - Open one PR per completed phase; dependent phases use stacked branches.
-- Current instruction: finish Phase 4 and open its PR, then stop before Phase 5.
 
-## Claim validation
+## Final dispositions
+
+| Findings | Disposition | Evidence |
+| --- | --- | --- |
+| 4, 9, 11 | Addressed in [Phase 1](https://github.com/sreichholf/rigwerk/pull/177) | Metadata containment and budgets; validated CLAP parameter tables; bounded LV2 worker passes. One native callback can still fail to return. |
+| 1, 10 | Addressed in [Phase 2](https://github.com/sreichholf/rigwerk/pull/178) | Refused VST3 state falls back to saved controls; transient save failures retain the previous blob; preference values are sanitized. |
+| 2, 3, 6 | Addressed in [Phase 3](https://github.com/sreichholf/rigwerk/pull/180) | Requested and flagged CLAP work reaches processing, including skipped effects; activation-time restart requests are settled. |
+| 5, 7 | Addressed in [Phase 4](https://github.com/sreichholf/rigwerk/pull/181) | Editor teardown and callback generations, floating visibility and native format titles. |
+| 8 | Documentation corrected in Phase 5; no refresh path added | Views and transfers share the fixed ID table. Unknown edits are rejected; changed IDs request reload. Existing consumer tests cover edit delivery, value refresh and changed-ID reload. |
+| 12 | Compatibility policy retained | VST3 requires mono/stereo main buses; CLAP and LV2 adapt to the first two main channels. Wider-layout rejection or browser labeling requires a separate compatibility decision. |
+
+## Initial claim validation
 
 Paths below are relative to `crates/rigwerk-plugins/src/` unless prefixed
 with `src/app/`. Confirmed means source-checked, not reproduced with a real

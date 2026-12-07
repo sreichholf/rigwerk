@@ -4,8 +4,12 @@ Review snapshot at `8aa00dbb` (`master`, 2026-12-06). Read-only; no code changed
 File and line references are at this commit and will drift. This is not the
 live open-items list; `docs/open-items.md` remains that list.
 
-Follow-up: [claim validation and phased fix plan](plugin-host-fix-plan.md).
-It corrects several recommendations below; this review remains the snapshot.
+Follow-up: [validation, fixes and final dispositions](plugin-host-fix-plan.md).
+Findings 1–7 and 9–11 were addressed in Phases 1–4. Finding 8 was a
+documentation mismatch; Phase 5 removes the inaccurate full-read promise.
+The channel-layout policy in finding 12 is retained and recorded in
+[the live known limits](open-items.md#known-limits). The findings below
+describe the original snapshot, not the current defects.
 
 Scope: `crates/rigwerk-plugins` and the plugin-facing app layer
 (`src/app/plugin_gui.rs`, `src/app/plugins.rs`,

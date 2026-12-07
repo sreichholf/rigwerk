@@ -312,8 +312,6 @@ pub fn reported_changes_update_only_the_controls_they_name() {
             display: None,
         },
     ];
-    // One id in this batch is not a control the plugin lists, so the call is
-    // asked for a full read, even though it applies the known ones.
     assert!(!apply_parameter_changes(
         &mut parameters,
         &mut saved,
