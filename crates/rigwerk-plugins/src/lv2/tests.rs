@@ -4804,7 +4804,7 @@ pub fn a_default_state_restores_as_atoms() {
                 )
             })
     };
-    let mut path = super::ttl::bundle_root(&bundle)
+    let mut path = lexical(&bundle)
         .join("click.wav")
         .to_string_lossy()
         .into_owned()
@@ -5090,4 +5090,340 @@ pub fn unregister_stops_a_worker_exchange_that_never_ends() {
         TEARDOWN_ROUNDS as u32 + 1,
         "the teardown did not stop after its rounds"
     );
+}
+
+#[test]
+fn metadata_cannot_read_outside_the_bundle() {
+    let base = std::env::temp_dir().join(format!("rigwerk-lv2-metadata-{}", std::process::id()));
+    let bundle = base.join("inside.lv2");
+    std::fs::create_dir_all(&bundle).expect("bundle");
+    std::fs::write(
+        base.join("outside.ttl"),
+        "<urn:test> <urn:name> \"outside\" .",
+    )
+    .expect("outside metadata");
+    std::fs::write(bundle.join("manifest.ttl"),
+        "<urn:test> a <http://lv2plug.in/ns/lv2core#Plugin> ; <http://www.w3.org/2000/01/rdf-schema#seeAlso> <../outside.ttl> .")
+        .expect("manifest");
+    let error = read_bundle(&bundle)
+        .err()
+        .expect("outside metadata rejected");
+    assert!(error.contains("outside"), "{error}");
+    std::fs::remove_dir_all(&base).expect("remove fixture");
+}
+
+struct ReschedulingWork {
+    schedule: LV2_Worker_Schedule,
+    calls: AtomicUsize,
+    max_calls: usize,
+}
+
+unsafe extern "C" fn rescheduling_work(
+    handle: LV2_Handle,
+    _respond: LV2_Worker_Respond_Function,
+    _response_handle: LV2_Worker_Respond_Handle,
+    _size: u32,
+    _data: *const c_void,
+) -> LV2_Worker_Status {
+    let plugin = unsafe { &*(handle as *const ReschedulingWork) };
+    if plugin.calls.fetch_add(1, Ordering::SeqCst) + 1 < plugin.max_calls {
+        unsafe {
+            plugin.schedule.schedule_work.expect("schedule")(
+                plugin.schedule.handle,
+                0,
+                ptr::null(),
+            );
+        }
+    }
+    LV2_WORKER_SUCCESS
+}
+
+#[test]
+fn a_worker_drain_yields_with_self_scheduled_requests_pending() {
+    let rings = Arc::new(WorkerRings::new());
+    rings.accept_requests();
+    let plugin = ReschedulingWork {
+        schedule: schedule_struct(&rings),
+        calls: AtomicUsize::new(0),
+        max_calls: 256,
+    };
+    let interface = LV2_Worker_Interface {
+        work: Some(rescheduling_work),
+        work_response: None,
+        end_run: None,
+    };
+    let mut request = vec![0; RING_BYTES];
+    assert!(rings.push_request(&[]));
+    unsafe {
+        super::worker::drain_requests(
+            &plugin as *const ReschedulingWork as LV2_Handle,
+            &interface,
+            &rings,
+            &mut request,
+            &AtomicBool::new(false),
+        );
+    }
+    assert_eq!(plugin.calls.load(Ordering::SeqCst), 64);
+    assert!(rings.request_pending());
+}
+
+#[test]
+fn unregister_bounds_work_that_directly_reschedules_without_responding() {
+    let _serial = worker_tests();
+    let rings = Arc::new(WorkerRings::new());
+    rings.accept_requests();
+    let plugin = Box::new(ReschedulingWork {
+        schedule: schedule_struct(&rings),
+        calls: AtomicUsize::new(0),
+        max_calls: 10_000,
+    });
+    let interface = LV2_Worker_Interface {
+        work: Some(rescheduling_work),
+        work_response: None,
+        end_run: None,
+    };
+    let instance = register(
+        &*plugin as *const ReschedulingWork as LV2_Handle,
+        &interface,
+        Arc::clone(&rings),
+    )
+    .expect("register");
+    let gate = hold_gate(&instance);
+    assert!(rings.push_request(&[]));
+    let removing = {
+        let instance = Arc::clone(&instance);
+        std::thread::spawn(move || unregister(&instance))
+    };
+    while registered_for_test() != 0 {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    drop(gate);
+    removing.join().expect("unregister");
+    assert_eq!(
+        plugin.calls.load(Ordering::SeqCst),
+        (TEARDOWN_ROUNDS + 1) * super::worker::DRAIN_REQUESTS
+    );
+    assert!(rings.request_pending());
+}
+
+unsafe extern "C" fn observe_rescheduling_work(
+    handle: LV2_Handle,
+    respond: LV2_Worker_Respond_Function,
+    response_handle: LV2_Worker_Respond_Handle,
+    _size: u32,
+    _data: *const c_void,
+) -> LV2_Worker_Status {
+    let plugin = unsafe { &*(handle as *const ReschedulingWork) };
+    let calls = plugin.calls.load(Ordering::SeqCst).to_ne_bytes();
+    unsafe {
+        respond.expect("response")(response_handle, calls.len() as u32, calls.as_ptr().cast())
+    }
+}
+
+#[test]
+fn a_self_scheduling_worker_yields_to_another_instance() {
+    let _serial = worker_tests();
+    let rings = Arc::new(WorkerRings::new());
+    rings.accept_requests();
+    let other_rings = Arc::new(WorkerRings::new());
+    let plugin = Box::new(ReschedulingWork {
+        schedule: schedule_struct(&rings),
+        calls: AtomicUsize::new(0),
+        max_calls: 10_000,
+    });
+    let interface = LV2_Worker_Interface {
+        work: Some(rescheduling_work),
+        work_response: None,
+        end_run: None,
+    };
+    let other_interface = LV2_Worker_Interface {
+        work: Some(observe_rescheduling_work),
+        work_response: None,
+        end_run: None,
+    };
+    let handle = &*plugin as *const ReschedulingWork as LV2_Handle;
+    let instance = register(handle, &interface, Arc::clone(&rings)).expect("first worker");
+    let gate = hold_gate(&instance);
+    let other = register(handle, &other_interface, Arc::clone(&other_rings)).expect("other worker");
+    assert!(rings.push_request(&[]));
+    assert!(other_rings.push_request(&[]));
+    drop(gate);
+    let mut response = vec![0; RING_BYTES];
+    let size = wait_for_response(&other_rings, &mut response);
+    let calls = usize::from_ne_bytes(response[..size].try_into().expect("call count"));
+    unregister(&other);
+    unregister(&instance);
+    assert!(
+        calls <= super::worker::DRAIN_REQUESTS * 2,
+        "other instance waited for {calls} requests"
+    );
+}
+
+static LOAD_WORK_CLEANUP: AtomicUsize = AtomicUsize::new(0);
+
+unsafe extern "C" fn rescheduling_instantiate(
+    descriptor: *const LV2_Descriptor,
+    rate: f64,
+    bundle_path: *const std::ffi::c_char,
+    features: *const *const LV2_Feature,
+) -> LV2_Handle {
+    unsafe {
+        schedule_keeping_instantiate(descriptor, rate, bundle_path, features);
+    }
+    let schedule = SCHEDULE_FEATURE.load(Ordering::SeqCst) as *const LV2_Worker_Schedule;
+    Box::into_raw(Box::new(ReschedulingWork {
+        schedule: unsafe { *schedule },
+        calls: AtomicUsize::new(0),
+        max_calls: 10_000,
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn rescheduling_cleanup(handle: LV2_Handle) {
+    let plugin = unsafe { Box::from_raw(handle as *mut ReschedulingWork) };
+    LOAD_WORK_CLEANUP.store(plugin.calls.load(Ordering::SeqCst), Ordering::SeqCst);
+}
+
+static RESCHEDULING_INTERFACE: LV2_Worker_Interface = LV2_Worker_Interface {
+    work: Some(rescheduling_work),
+    work_response: None,
+    end_run: None,
+};
+
+unsafe extern "C" fn rescheduling_extension(uri: *const std::ffi::c_char) -> *const c_void {
+    let uri = unsafe { CStr::from_ptr(uri) };
+    if uri == c"http://lv2plug.in/ns/ext/worker#interface" {
+        (&RESCHEDULING_INTERFACE as *const LV2_Worker_Interface).cast()
+    } else if uri == c"http://lv2plug.in/ns/ext/state#interface" {
+        (&RESTORE_STATE_INTERFACE as *const LV2_State_Interface).cast()
+    } else {
+        ptr::null()
+    }
+}
+
+#[test]
+fn a_load_rejects_work_that_keeps_scheduling_before_activation() {
+    let _serial = worker_tests();
+    LOAD_WORK_CLEANUP.store(0, Ordering::SeqCst);
+    let descriptor = LV2_Descriptor {
+        instantiate: Some(rescheduling_instantiate),
+        cleanup: Some(rescheduling_cleanup),
+        extension_data: Some(rescheduling_extension),
+        ..scheduling_descriptor(None)
+    };
+    let pref = PluginPref {
+        state: Some(PluginState::capture(&empty_state_blob(), &[])),
+        ..PluginPref::default()
+    };
+    let result = Lv2Instance::load_descriptor(
+        &params_bundle(),
+        params_table(),
+        &descriptor,
+        None,
+        None,
+        48_000.0,
+        64,
+        &Restore::from_pref(&pref),
+        &Arc::new(PluginShared::new(0)),
+    );
+    assert!(result
+        .err()
+        .expect("load rejected")
+        .contains("worker request limit"));
+    assert_eq!(
+        LOAD_WORK_CLEANUP.load(Ordering::SeqCst),
+        super::worker::DRAIN_REQUESTS
+    );
+    assert_eq!(registered_for_test(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn metadata_symlinks_cannot_escape_the_bundle() {
+    let base =
+        std::env::temp_dir().join(format!("rigwerk-lv2-metadata-links-{}", std::process::id()));
+    let bundle = base.join("inside.lv2");
+    std::fs::create_dir_all(&bundle).expect("bundle");
+    let outside = base.join("outside.ttl");
+    std::fs::write(
+        &outside,
+        "<urn:test> a <http://lv2plug.in/ns/lv2core#Plugin> .",
+    )
+    .expect("outside file");
+    std::os::unix::fs::symlink(&outside, bundle.join("manifest.ttl")).expect("manifest symlink");
+    assert!(read_bundle(&bundle)
+        .err()
+        .expect("manifest escape")
+        .contains("outside"));
+    std::fs::remove_file(bundle.join("manifest.ttl")).expect("remove manifest link");
+    std::fs::write(bundle.join("manifest.ttl"),
+        "<urn:test> a <http://lv2plug.in/ns/lv2core#Plugin> ; <http://www.w3.org/2000/01/rdf-schema#seeAlso> <linked.ttl> .").expect("manifest");
+    std::os::unix::fs::symlink(&outside, bundle.join("linked.ttl")).expect("linked symlink");
+    assert!(read_bundle(&bundle)
+        .err()
+        .expect("linked escape")
+        .contains("outside"));
+    std::fs::remove_dir_all(&base).expect("remove fixture");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_binary_symlink_cannot_escape_the_bundle() {
+    let base = std::env::temp_dir().join(format!("rigwerk-lv2-binary-link-{}", std::process::id()));
+    let bundle = base.join("inside.lv2");
+    std::fs::create_dir_all(&bundle).expect("bundle");
+    let name = format!("plugin.{}", super::scan::PLATFORM_BINARY_EXTENSION);
+    let outside = base.join(&name);
+    std::fs::write(&outside, b"").expect("outside binary");
+    std::os::unix::fs::symlink(&outside, bundle.join(&name)).expect("binary symlink");
+    std::fs::write(
+        bundle.join("manifest.ttl"),
+        format!("<urn:test> <{LV2_BINARY}> <{name}> ."),
+    )
+    .expect("manifest");
+    let mut store = TtlStore::new();
+    store
+        .load_file(&bundle.join("manifest.ttl"))
+        .expect("manifest");
+    assert!(native_binary(&store, "urn:test", &bundle).is_err());
+    std::fs::remove_dir_all(&base).expect("remove fixture");
+}
+
+#[test]
+fn excessive_port_links_are_rejected_before_port_metadata_is_read() {
+    let base = std::env::temp_dir().join(format!("rigwerk-lv2-early-ports-{}", std::process::id()));
+    for duplicate in [false, true] {
+        let bundle = base.join(if duplicate {
+            "duplicate.lv2"
+        } else {
+            "distinct.lv2"
+        });
+        std::fs::create_dir_all(&bundle).expect("bundle");
+        let binary = format!("plugin.{}", super::scan::PLATFORM_BINARY_EXTENSION);
+        std::fs::write(bundle.join(&binary), b"").expect("binary");
+        for count in [512, 513] {
+            let nodes = (0..count)
+                .map(|index| format!("<urn:port:{}>", if duplicate { 0 } else { index }))
+                .collect::<Vec<_>>()
+                .join(", ");
+            std::fs::write(
+                bundle.join("manifest.ttl"),
+                format!(
+                "<urn:test> a <{LV2_PLUGIN}> ; <{LV2_BINARY}> <{binary}> ; <{LV2_PORT}> {nodes} ."
+            ),
+            )
+            .expect("manifest");
+            let error = fix_b_load_error(&bundle, "urn:test");
+            if count == 512 {
+                assert!(error.contains("no valid lv2:index"), "{error}");
+            } else {
+                assert_eq!(error, "This LV2 plugin declares more than 512 ports.");
+                let listed = scan_bundle(&bundle).expect("scan rejected layout");
+                assert_eq!(listed.len(), 1);
+                assert_eq!(listed[0].channels, None);
+                assert_eq!(listed[0].scan_error.as_deref(), Some(error.as_str()));
+            }
+        }
+    }
+    std::fs::remove_dir_all(&base).expect("remove fixture");
 }

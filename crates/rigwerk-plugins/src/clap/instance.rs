@@ -7,6 +7,7 @@
 //! the last drops.  This half deactivates on drop: processing was already
 //! stopped, and the editor is closed first.
 
+use std::collections::HashSet;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::Path;
 use std::ptr;
@@ -25,6 +26,7 @@ use clap_sys::ext::posix_fd_support::{clap_plugin_posix_fd_support, CLAP_EXT_POS
 use clap_sys::ext::state::{clap_plugin_state, CLAP_EXT_STATE};
 use clap_sys::ext::timer_support::{clap_plugin_timer_support, CLAP_EXT_TIMER_SUPPORT};
 use clap_sys::host::clap_host;
+use clap_sys::id::CLAP_INVALID_ID;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::string_sizes::CLAP_NAME_SIZE;
 use clap_sys::version::CLAP_VERSION;
@@ -55,6 +57,7 @@ use crate::plugins::log::PluginLog;
 /// Plugins are set up at this size, so it must stay one fixed-buffer
 /// effects can handle.  Longer bridge blocks are split.
 pub(super) const MAX_BLOCK: usize = 512;
+pub(super) const MAX_PARAMS: u32 = 16_384;
 
 #[derive(Clone, Debug)]
 pub(super) struct ClapParam {
@@ -241,14 +244,14 @@ impl ClapInstance {
         // While still inactive: `state.load` is main-thread, and so is
         // `params.flush` until activation, so both land before the first
         // block.
-        instance.scan_parameters();
+        instance.cached_params = instance.scan_parameters()?;
         let state_loaded = restore
             .state
             .as_deref()
             .is_some_and(|bytes| instance.load_state(bytes));
         if state_loaded {
             // The state may bring a different parameter set.
-            instance.scan_parameters();
+            instance.cached_params = instance.scan_parameters()?;
         }
         let ranges: Arc<[ClapRange]> = instance
             .cached_params
@@ -501,17 +504,23 @@ impl ClapInstance {
         if !self.core.host.params_rescan.swap(false, Ordering::Relaxed) {
             return None;
         }
-        let previous = std::mem::take(&mut self.cached_params);
-        self.scan_parameters();
-        let same = self.cached_params.len() == self.ranges.len()
-            && self
-                .cached_params
+        let fresh = match self.scan_parameters() {
+            Ok(fresh) => fresh,
+            Err(error) => {
+                eprintln!("[plugins] invalid CLAP parameter list: {error}");
+                self.shared.want_reload();
+                return Some(self.parameters());
+            }
+        };
+        let same = fresh.len() == self.ranges.len()
+            && fresh
                 .iter()
                 .zip(self.ranges.iter())
                 .all(|(param, range)| param.range() == *range);
-        if !same {
+        if same {
+            self.cached_params = fresh;
+        } else {
             eprintln!("[plugins] a CLAP plugin changed its parameter list; reloading it");
-            self.cached_params = previous;
             self.shared.want_reload();
         }
         Some(self.parameters())
@@ -567,26 +576,50 @@ impl ClapInstance {
         }
     }
 
-    pub(super) fn scan_parameters(&mut self) {
-        self.cached_params.clear();
+    fn scan_parameters(&self) -> Result<Vec<ClapParam>, String> {
         let Some(params) = (unsafe { self.params_ext.as_ref() }) else {
-            return;
+            return Ok(Vec::new());
         };
         let (Some(count), Some(get_info)) = (params.count, params.get_info) else {
-            return;
+            return Err("The CLAP plugin cannot describe its parameters.".to_owned());
         };
         let count = unsafe { count(self.plugin) };
+        if count > MAX_PARAMS {
+            return Err(format!(
+                "The CLAP plugin declares more than {MAX_PARAMS} parameters."
+            ));
+        }
         let mut cached = Vec::new();
+        let mut ids = HashSet::new();
         for index in 0..count {
             let mut info: clap_param_info = unsafe { std::mem::zeroed() };
             if !unsafe { get_info(self.plugin, index, &mut info) } {
-                continue;
+                return Err(format!(
+                    "The CLAP plugin cannot describe parameter {index}."
+                ));
+            }
+            let min = info.min_value;
+            let max = info.max_value;
+            if info.id == CLAP_INVALID_ID || !ids.insert(info.id) {
+                return Err(
+                    "The CLAP plugin declares an invalid or repeated parameter id.".to_owned(),
+                );
+            }
+            if !min.is_finite()
+                || !max.is_finite()
+                || min > max
+                || !(max - min).is_finite()
+                || !info.default_value.is_finite()
+                || !(min..=max).contains(&info.default_value)
+            {
+                return Err(format!(
+                    "The CLAP plugin declares an invalid range or default for parameter {}.",
+                    info.id
+                ));
             }
             if info.flags & CLAP_PARAM_IS_HIDDEN != 0 {
                 continue;
             }
-            let min = info.min_value;
-            let max = info.max_value;
             let stepped = info.flags & (CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_ENUM) != 0;
             let step_count = if stepped {
                 (max - min).round().max(0.0) as i32
@@ -603,7 +636,7 @@ impl ClapInstance {
                 read_only: info.flags & CLAP_PARAM_IS_READONLY != 0,
             });
         }
-        self.cached_params = cached;
+        Ok(cached)
     }
 
     pub(super) fn value_text(&self, id: u32, value: f64) -> String {

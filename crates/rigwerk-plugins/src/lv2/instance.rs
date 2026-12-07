@@ -361,11 +361,8 @@ impl Lv2Instance {
                 );
             }
         }
-        // Before activate and before registration: no audio thread is inside
-        // `run`, and the worker thread does not know this instance.  `work`
-        // may schedule another request, so the drain runs until the ring is
-        // empty.  Responses wait for `run_zero`.  A request `run(0)`
-        // schedules later stays queued.
+        // Before registration, no other thread can call the instance.
+        // A self-scheduling worker must not keep the load on the UI thread.
         if has_work && core._rings.request_pending() {
             let mut request = vec![0u8; worker::RING_BYTES];
             let failed = AtomicBool::new(false);
@@ -378,6 +375,12 @@ impl Lv2Instance {
                     &core._rings,
                     &mut request,
                     &failed,
+                );
+            }
+            if core._rings.request_pending() {
+                let _ = core.retired.set(buffers);
+                return Err(
+                    "The LV2 plugin exceeded its load-time worker request limit.".to_owned(),
                 );
             }
         }

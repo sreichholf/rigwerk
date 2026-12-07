@@ -36,6 +36,11 @@ pub(super) struct ClapRange {
 
 impl ClapRange {
     pub(super) fn normalise(&self, native: f64) -> f64 {
+        let native = if native.is_finite() {
+            native.clamp(self.min, self.max)
+        } else {
+            self.min
+        };
         if self.max > self.min {
             ((native - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
         } else {
@@ -45,7 +50,7 @@ impl ClapRange {
 
     pub(super) fn denormalise(&self, value: f64) -> f64 {
         let value = value.clamp(0.0, 1.0);
-        let native = self.min + value * (self.max - self.min);
+        let native = (self.min + value * (self.max - self.min)).clamp(self.min, self.max);
         if self.stepped {
             native.round().clamp(self.min, self.max)
         } else {

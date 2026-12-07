@@ -23,6 +23,7 @@
 //! `connect_port` never move, so connecting once is enough, and nothing
 //! here allocates after construction.
 
+use std::collections::HashSet;
 use std::ffi::c_void;
 #[cfg(any(test, feature = "test-support"))]
 use std::path::Path;
@@ -104,6 +105,31 @@ const MAX_ATOM_BYTES: u64 = 16 * 1024 * 1024;
 
 /// A broken description must not size buffers without bound.
 const MAX_PORTS: usize = 512;
+const MAX_SCALE_POINTS: usize = 4096;
+const MAX_PARAMETER_STRING_BYTES: usize = 4 * 1024 * 1024;
+
+struct ParameterBudget {
+    points: usize,
+    bytes: usize,
+}
+
+impl Default for ParameterBudget {
+    fn default() -> Self {
+        Self {
+            points: MAX_SCALE_POINTS,
+            bytes: MAX_PARAMETER_STRING_BYTES,
+        }
+    }
+}
+
+impl ParameterBudget {
+    fn string(&mut self, value: &str) -> Result<String, String> {
+        self.bytes = self.bytes.checked_sub(value.len()).ok_or_else(|| {
+            "The LV2 parameter metadata exceeds its string byte limit.".to_owned()
+        })?;
+        Ok(value.to_owned())
+    }
+}
 
 const NO_DEFAULT_STATE: &str =
     "The LV2 plugin requires state:loadDefaultState, but its bundle has no state:state to restore.";
@@ -279,6 +305,7 @@ impl PortTable {
         plugin_uri: &str,
         sample_rate: u32,
     ) -> Result<Self, String> {
+        store.check_deadline()?;
         if !plugins.iter().any(|plugin| plugin == plugin_uri) {
             return Err(format!("The LV2 bundle does not declare {plugin_uri}."));
         }
@@ -295,6 +322,7 @@ impl PortTable {
         {
             reasons.push(NO_DEFAULT_STATE.to_owned());
         }
+        store.check_deadline()?;
         match Self::read_table(store, plugin_uri, sample_rate) {
             Ok(table) if reasons.is_empty() => Ok(table),
             Ok(_) => Err(reasons.join("; ")),
@@ -313,11 +341,6 @@ impl PortTable {
 
     fn read_table(store: &TtlStore, plugin_uri: &str, sample_rate: u32) -> Result<Self, String> {
         let (mut ports, nodes) = read_ports(store, plugin_uri)?;
-        if ports.len() > MAX_PORTS {
-            return Err(format!(
-                "This LV2 plugin declares more than {MAX_PORTS} ports."
-            ));
-        }
         // Per direction.  The chain cannot wire more than this many inputs
         // or outputs.
         let audio_inputs = ports
@@ -336,6 +359,7 @@ impl PortTable {
 
         let mut latency = None;
         for (slot, (port, node)) in ports.iter().zip(&nodes).enumerate() {
+            store.check_deadline()?;
             if port.kind != PortKind::Control || port.input {
                 continue;
             }
@@ -350,15 +374,17 @@ impl PortTable {
         let mut symbols = Vec::new();
         let mut indexes = Vec::new();
         let mut defaults = Vec::new();
+        let mut budget = ParameterBudget::default();
         for input in [true, false] {
             for (slot, (port, node)) in ports.iter().zip(&nodes).enumerate() {
+                store.check_deadline()?;
                 if port.kind != PortKind::Control || port.input != input {
                     continue;
                 }
                 if Some(slot) == latency {
                     continue;
                 }
-                let range = read_range(store, node, slot, !input, sample_rate)?;
+                let range = read_range(store, node, slot, !input, sample_rate, &mut budget)?;
                 if input {
                     defaults.push((slot, range.default as f32));
                 }
@@ -376,6 +402,7 @@ impl PortTable {
 
         assign_ids(plugin_uri, &mut ranges, &symbols, &indexes);
         let ids = Arc::new(ParamIds::new(ranges.iter().map(|range| range.id).collect()));
+        store.check_deadline()?;
         Ok(Self {
             ports,
             ranges,
@@ -432,9 +459,26 @@ pub(super) fn symbol_id(symbol: &str) -> u32 {
     hash
 }
 
+pub(super) fn port_nodes(store: &TtlStore, plugin_uri: &str) -> Result<Vec<String>, String> {
+    store.check_deadline()?;
+    let nodes = store.iris(plugin_uri, LV2_PORT);
+    if nodes.len() > MAX_PORTS {
+        return Err(format!(
+            "This LV2 plugin declares more than {MAX_PORTS} ports."
+        ));
+    }
+    store.check_deadline()?;
+    let mut seen = HashSet::new();
+    Ok(nodes
+        .into_iter()
+        .filter(|node| seen.insert(node.clone()))
+        .collect())
+}
+
 fn read_ports(store: &TtlStore, plugin_uri: &str) -> Result<(Vec<PortInfo>, Vec<String>), String> {
     let mut ports = Vec::new();
-    for node in store.iris(plugin_uri, LV2_PORT) {
+    for node in port_nodes(store, plugin_uri)? {
+        store.check_deadline()?;
         let types = store.types(&node);
         let has = |kind: &str| types.iter().any(|declared| declared == kind);
         let symbol = store.literal(&node, LV2_SYMBOL).unwrap_or_default();
@@ -522,6 +566,7 @@ fn read_ports(store: &TtlStore, plugin_uri: &str) -> Result<(Vec<PortInfo>, Vec<
     // A gap is harmless: the buffer slot is the position in this list and
     // `PortSlot::port` keeps the declared index for `connect_port`.
     let (ports, nodes) = ports.into_iter().unzip();
+    store.check_deadline()?;
     Ok((ports, nodes))
 }
 
@@ -551,11 +596,14 @@ fn read_range(
     slot: usize,
     read_only: bool,
     sample_rate: u32,
+    budget: &mut ParameterBudget,
 ) -> Result<Lv2Range, String> {
-    let name = store
-        .literal(node, LV2_NAME)
-        .or_else(|| store.literal(node, LV2_SYMBOL))
-        .unwrap_or_default();
+    let name = budget.string(
+        store
+            .literal_ref(node, LV2_NAME)
+            .or_else(|| store.literal_ref(node, LV2_SYMBOL))
+            .unwrap_or_default(),
+    )?;
     let scale = if has_property(store, node, LV2_SAMPLE_RATE) {
         f64::from(sample_rate.max(1))
     } else {
@@ -590,51 +638,72 @@ fn read_range(
         logarithmic: has_property(store, node, PPROPS_LOGARITHMIC),
         read_only,
         step_count,
-        unit: unit_symbol(store, node),
+        unit: unit_symbol(store, node, budget)?,
         // Scale points use the same units as the bounds, so a sample-rate
         // port scales them too.
-        points: read_points(store, node, scale),
+        points: read_points(store, node, scale, budget)?,
     })
 }
 
 /// The unit node's `units:symbol` when the bundle states it, else the
 /// conventional symbol.  Unit definitions are not part of a plugin bundle.
-fn unit_symbol(store: &TtlStore, node: &str) -> String {
+fn unit_symbol(
+    store: &TtlStore,
+    node: &str,
+    budget: &mut ParameterBudget,
+) -> Result<String, String> {
     let Some(unit) = store.iri(node, UNITS_UNIT) else {
-        return String::new();
+        return Ok(String::new());
     };
     if let Some(symbol) = store
-        .literal(&unit, UNITS_SYMBOL)
+        .literal_ref(&unit, UNITS_SYMBOL)
         .filter(|symbol| !symbol.trim().is_empty())
     {
-        return symbol;
+        return budget.string(symbol);
     }
-    match local_name(&unit) {
-        "db" => "dB".to_owned(),
-        "hz" => "Hz".to_owned(),
-        "pc" => "%".to_owned(),
-        other => other.to_owned(),
-    }
+    budget.string(match local_name(&unit) {
+        "db" => "dB",
+        "hz" => "Hz",
+        "pc" => "%",
+        other => other,
+    })
 }
 
-fn read_points(store: &TtlStore, node: &str, scale: f64) -> Vec<ScalePoint> {
-    let mut points: Vec<ScalePoint> = store
-        .iris(node, LV2_SCALE_POINT)
-        .into_iter()
-        .filter_map(|point| {
-            let value = store.literal(&point, RDF_VALUE)?;
-            let value = value
+fn read_points(
+    store: &TtlStore,
+    node: &str,
+    scale: f64,
+    budget: &mut ParameterBudget,
+) -> Result<Vec<ScalePoint>, String> {
+    store.check_deadline()?;
+    let mut points = Vec::new();
+    let nodes = store.iris(node, LV2_SCALE_POINT);
+    let mut seen = HashSet::new();
+    for point in &nodes {
+        store.check_deadline()?;
+        if !seen.insert(point.as_str()) {
+            continue;
+        }
+        let Some(value) = store.literal_ref(point, RDF_VALUE).and_then(|value| {
+            value
                 .trim()
                 .parse::<f64>()
                 .ok()
-                .filter(|value| value.is_finite())?;
-            let value = scaled(value, scale);
-            let label = store.literal(&point, RDFS_LABEL).unwrap_or_default();
-            Some(ScalePoint { value, label })
-        })
-        .collect();
+                .filter(|value| value.is_finite())
+        }) else {
+            continue;
+        };
+        let value = scaled(value, scale);
+        if budget.points == 0 {
+            return Err("The LV2 parameter metadata has too many scale points.".to_owned());
+        }
+        let label = budget.string(store.literal_ref(point, RDFS_LABEL).unwrap_or_default())?;
+        budget.points -= 1;
+        points.push(ScalePoint { value, label });
+    }
     points.sort_by(|a, b| a.value.total_cmp(&b.value));
-    points
+    store.check_deadline()?;
+    Ok(points)
 }
 
 fn parsed_bound(
@@ -1024,3 +1093,6 @@ impl PortBuffers {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
