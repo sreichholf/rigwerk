@@ -7,7 +7,8 @@ use std::time::Duration;
 #[cfg(any(target_os = "linux", test))]
 use super::gui::linux_candidates;
 #[cfg(any(target_os = "linux", test))]
-use super::gui::{choose_editor_api, EditorApi, ParentWindow, ResizeHints, WindowApi};
+use super::gui::ResizeHints;
+use super::gui::{choose_editor_api, EditorApi, ParentWindow, WindowApi};
 #[cfg(target_os = "linux")]
 use super::host::PENDING_UNREGISTER;
 use super::host::{
@@ -1402,6 +1403,11 @@ pub mod fake {
             pub(in super::super) step: u32,
             pub(in super::super) accept_size: bool,
             pub(in super::super) size: (u32, u32),
+            pub(in super::super) create_ok: bool,
+            pub(in super::super) attach_ok: bool,
+            pub(in super::super) show_ok: bool,
+            pub(in super::super) requests_on_create: bool,
+            pub(in super::super) close_on: Option<&'static str>,
         }
 
         impl Default for Gui {
@@ -1413,6 +1419,11 @@ pub mod fake {
                     step: 0,
                     accept_size: true,
                     size: (400, 300),
+                    create_ok: true,
+                    attach_ok: true,
+                    show_ok: true,
+                    requests_on_create: false,
+                    close_on: None,
                 }
             }
         }
@@ -1429,7 +1440,6 @@ pub mod fake {
             FD_CALLS.with(|calls| calls.borrow_mut().clear());
         }
 
-        #[cfg(any(target_os = "linux", test))]
         pub(in super::super) fn offer(gui: Gui) {
             GUI.with(|cell| *cell.borrow_mut() = Some(gui));
         }
@@ -1453,6 +1463,17 @@ pub mod fake {
 
         fn with<T>(read: impl FnOnce(&mut Gui) -> T) -> T {
             GUI.with(|gui| read(gui.borrow_mut().as_mut().expect("the GUI is offered")))
+        }
+
+        fn close_during(call: &str) {
+            if with(|gui| gui.close_on == Some(call)) {
+                unsafe {
+                    super::super::super::host::HOST_GUI.closed.expect("closed")(
+                        super::last_host(),
+                        true,
+                    )
+                };
+            }
         }
 
         pub(super) fn extension(id: &CStr) -> *const c_void {
@@ -1484,15 +1505,31 @@ pub mod fake {
             } else {
                 "gui.create.embedded"
             });
-            true
+            if with(|gui| gui.requests_on_create) {
+                let host = super::last_host();
+                let callbacks = &super::super::super::host::HOST_GUI;
+                unsafe {
+                    assert!(callbacks.request_hide.expect("request_hide")(host));
+                    assert!(callbacks.request_resize.expect("request_resize")(
+                        host, 720, 540
+                    ));
+                    callbacks
+                        .resize_hints_changed
+                        .expect("resize_hints_changed")(host);
+                }
+            }
+            close_during("create");
+            with(|gui| gui.create_ok)
         }
 
         unsafe extern "C" fn destroy(_plugin: *const clap_plugin) {
             log("gui.destroy");
+            close_during("destroy");
         }
 
         unsafe extern "C" fn set_scale(_plugin: *const clap_plugin, _scale: f64) -> bool {
             log("gui.set_scale");
+            close_during("scale");
             true
         }
 
@@ -1501,6 +1538,7 @@ pub mod fake {
             width: *mut u32,
             height: *mut u32,
         ) -> bool {
+            close_during("size");
             let (w, h) = with(|gui| gui.size);
             unsafe {
                 *width = w;
@@ -1510,6 +1548,7 @@ pub mod fake {
         }
 
         unsafe extern "C" fn can_resize(_plugin: *const clap_plugin) -> bool {
+            close_during("can_resize");
             with(|gui| gui.resizable)
         }
 
@@ -1517,6 +1556,8 @@ pub mod fake {
             _plugin: *const clap_plugin,
             hints: *mut clap_gui_resize_hints,
         ) -> bool {
+            log("gui.get_resize_hints");
+            close_during("hints");
             match with(|gui| gui.hints) {
                 Some(value) => {
                     unsafe { *hints = value };
@@ -1532,6 +1573,7 @@ pub mod fake {
             height: *mut u32,
         ) -> bool {
             log("gui.adjust_size");
+            close_during("adjust");
             let step = with(|gui| gui.step);
             if step == 0 {
                 return false;
@@ -1559,16 +1601,28 @@ pub mod fake {
 
         unsafe extern "C" fn suggest_title(_plugin: *const clap_plugin, _title: *const c_char) {
             log("gui.suggest_title");
+            close_during("title");
         }
 
         unsafe extern "C" fn show(_plugin: *const clap_plugin) -> bool {
             log("gui.show");
-            true
+            close_during("show");
+            with(|gui| gui.show_ok)
         }
 
         unsafe extern "C" fn hide(_plugin: *const clap_plugin) -> bool {
             log("gui.hide");
+            close_during("hide");
             true
+        }
+
+        unsafe extern "C" fn set_parent(
+            _plugin: *const clap_plugin,
+            _parent: *const clap_sys::ext::gui::clap_window,
+        ) -> bool {
+            log("gui.set_parent");
+            close_during("parent");
+            with(|gui| gui.attach_ok)
         }
 
         static GUI_EXT: clap_plugin_gui = clap_plugin_gui {
@@ -1582,7 +1636,7 @@ pub mod fake {
             get_resize_hints: Some(get_resize_hints),
             adjust_size: Some(adjust_size),
             set_size: Some(set_size),
-            set_parent: None,
+            set_parent: Some(set_parent),
             set_transient: None,
             suggest_title: Some(suggest_title),
             show: Some(show),
@@ -3577,7 +3631,6 @@ pub fn parameter_metadata_normalises_malformed_current_values_without_nan() {
 
 /// Loads the fake with this GUI and its editor API chosen from
 /// `candidates`, as a load in that session would.
-#[cfg(any(target_os = "linux", test))]
 pub fn fake_with_gui(gui: fake::gui::Gui, candidates: &[EditorApi]) -> LoadedPlugin {
     fake::reset(fake::Fail::Nothing);
     fake::gui::offer(gui);
@@ -3588,12 +3641,349 @@ pub fn fake_with_gui(gui: fake::gui::Gui, candidates: &[EditorApi]) -> LoadedPlu
     });
     plugin
 }
-#[cfg(any(target_os = "linux", test))]
 pub fn gui_events() -> Vec<&'static str> {
     fake::events()
         .into_iter()
         .filter(|event| event.starts_with("gui."))
         .collect()
+}
+
+pub fn fake_gui_for_test(floating: bool) -> LoadedPlugin {
+    #[cfg(target_os = "windows")]
+    let api = WindowApi::Win32;
+    #[cfg(not(target_os = "windows"))]
+    let api = if floating {
+        WindowApi::Wayland
+    } else {
+        WindowApi::X11
+    };
+    fake_with_gui(
+        fake::gui::Gui {
+            supported: vec![(api.id(), floating)],
+            ..fake::gui::Gui::default()
+        },
+        &[EditorApi { api, floating }],
+    )
+}
+
+pub fn request_gui_visibility_for_test(handle: &PluginHandle, show: bool) -> bool {
+    let host = host_of(handle);
+    let gui = &super::host::HOST_GUI;
+    let request = if show {
+        gui.request_show
+    } else {
+        gui.request_hide
+    }
+    .expect("visibility callback");
+    unsafe { request(host) }
+}
+
+pub fn close_gui_for_test(handle: &PluginHandle, was_destroyed: bool) {
+    unsafe { super::host::HOST_GUI.closed.expect("closed")(host_of(handle), was_destroyed) };
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn editor_requests_are_rejected_without_a_created_gui() {
+    let plugin = fake_gui_for_test(true);
+    let handle = plugin.handle();
+    assert!(!request_gui_visibility_for_test(handle, true));
+    assert!(!request_gui_visibility_for_test(handle, false));
+    clap(&plugin, |instance| {
+        instance.prepare_editor().expect("create")
+    });
+    assert!(request_gui_visibility_for_test(handle, true));
+    clap(&plugin, ClapInstance::close_editor);
+    assert!(!request_gui_visibility_for_test(handle, false));
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn editor_destroyed_close_survives_notification_consumption() {
+    let plugin = fake_gui_for_test(true);
+    clap(&plugin, |instance| {
+        instance.prepare_editor().expect("create")
+    });
+    close_gui_for_test(plugin.handle(), true);
+    clap(&plugin, |instance| {
+        assert!(instance.host().take_gui_closed())
+    });
+    close_gui_for_test(plugin.handle(), false);
+    clap(&plugin, |instance| {
+        instance.show_editor();
+        instance.hide_editor();
+        instance.close_editor();
+        instance.close_editor();
+    });
+    assert_eq!(gui_events(), ["gui.create.floating", "gui.destroy"]);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn editor_reopen_drops_requests_from_the_previous_gui() {
+    let plugin = fake_gui_for_test(true);
+    clap(&plugin, |instance| {
+        instance.prepare_editor().expect("create")
+    });
+    assert!(request_gui_visibility_for_test(plugin.handle(), false));
+    close_gui_for_test(plugin.handle(), false);
+    clap(&plugin, |instance| {
+        instance.close_editor();
+        instance.prepare_editor().expect("reopen");
+        assert!(!instance.host().take_gui_closed());
+        assert_eq!(instance.host().take_gui_visibility(), None);
+        assert_eq!(instance.host().take_gui_resize(), None);
+        assert!(!instance.host().take_gui_hints_changed());
+    });
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn editor_requests_during_create_survive_and_failed_creates_clear_them() {
+    for created in [false, true] {
+        let plugin = fake_gui_for_test(true);
+        fake::gui::offer(fake::gui::Gui {
+            requests_on_create: true,
+            create_ok: created,
+            ..Default::default()
+        });
+        clap(&plugin, |instance| {
+            assert_eq!(instance.prepare_editor().is_ok(), created);
+            let host = instance.host();
+            if created {
+                assert_eq!(host.take_gui_visibility(), Some(GuiVisibility::Hide));
+                assert_eq!(host.take_gui_resize(), Some((720, 540)));
+                assert!(host.take_gui_hints_changed());
+            } else {
+                assert_eq!(host.take_gui_visibility(), None);
+                assert_eq!(host.take_gui_resize(), None);
+                assert!(!host.take_gui_hints_changed());
+                assert!(!host.take_gui_closed());
+            }
+        });
+        if !created {
+            assert!(!request_gui_visibility_for_test(plugin.handle(), true));
+        }
+        assert_eq!(gui_events(), ["gui.create.floating"]);
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn editor_destroyed_during_create_is_acknowledged_and_can_reopen() {
+    for call in ["create", "size"] {
+        let plugin = fake_gui_for_test(true);
+        fake::gui::offer(fake::gui::Gui {
+            close_on: Some(call),
+            ..Default::default()
+        });
+        clap(&plugin, |instance| {
+            assert!(instance.prepare_editor().is_err());
+            assert!(!instance.editor_open);
+            instance.close_editor();
+        });
+        assert_eq!(gui_events(), ["gui.create.floating", "gui.destroy"]);
+        fake::gui::offer(Default::default());
+        clap(&plugin, |instance| {
+            instance.prepare_editor().expect("reopen");
+            assert!(!instance.host().take_gui_closed());
+        });
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn editor_failed_attachment_clears_the_created_gui() {
+    let plugin = fake_gui_for_test(false);
+    fake::gui::offer(fake::gui::Gui {
+        attach_ok: false,
+        requests_on_create: true,
+        ..Default::default()
+    });
+    clap(&plugin, |instance| {
+        instance.prepare_editor().expect("create");
+        #[cfg(target_os = "windows")]
+        let parent = ParentWindow::Win32(std::ptr::null_mut());
+        #[cfg(not(target_os = "windows"))]
+        let parent = ParentWindow::X11(1);
+        assert!(instance.attach_editor(parent, 1.0).is_err());
+        assert!(!instance.editor_open);
+        assert_eq!(instance.host().take_gui_visibility(), None);
+        assert_eq!(instance.host().take_gui_resize(), None);
+        assert!(!instance.host().take_gui_hints_changed());
+        instance.close_editor();
+    });
+    assert_eq!(
+        gui_events(),
+        [
+            "gui.create.embedded",
+            "gui.set_scale",
+            "gui.set_parent",
+            "gui.hide",
+            "gui.destroy"
+        ]
+    );
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn editor_destroyed_during_attachment_gets_no_further_gui_calls() {
+    for call in ["scale", "parent", "show"] {
+        let plugin = fake_gui_for_test(false);
+        fake::gui::offer(fake::gui::Gui {
+            close_on: Some(call),
+            ..Default::default()
+        });
+        clap(&plugin, |instance| {
+            instance.prepare_editor().expect("create");
+            #[cfg(target_os = "windows")]
+            let parent = ParentWindow::Win32(std::ptr::null_mut());
+            #[cfg(not(target_os = "windows"))]
+            let parent = ParentWindow::X11(1);
+            assert!(instance.attach_editor(parent, 1.0).is_err());
+        });
+        let events = gui_events();
+        assert_eq!(events.iter().filter(|&&e| e == "gui.destroy").count(), 1);
+        assert!(!events.contains(&"gui.hide"));
+        assert_eq!(events.contains(&"gui.set_parent"), call != "scale");
+        assert_eq!(events.contains(&"gui.show"), call == "show");
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn editor_destroyed_during_floating_show_gets_no_further_gui_calls() {
+    for call in ["scale", "title", "show"] {
+        let plugin = fake_gui_for_test(true);
+        fake::gui::offer(fake::gui::Gui {
+            close_on: Some(call),
+            ..Default::default()
+        });
+        clap(&plugin, |instance| {
+            instance.prepare_editor().expect("create");
+            assert!(instance.show_floating_editor("Fake - CLAP", 1.0).is_err());
+        });
+        let events = gui_events();
+        assert_eq!(events.iter().filter(|&&e| e == "gui.destroy").count(), 1);
+        assert!(!events.contains(&"gui.hide"));
+        assert_eq!(events.contains(&"gui.suggest_title"), call != "scale");
+        assert_eq!(events.contains(&"gui.show"), call == "show");
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn editor_destroyed_during_resize_stops_the_native_call_chain() {
+    for call in ["can_resize", "hints", "adjust"] {
+        let plugin = fake_gui_for_test(false);
+        fake::gui::offer(fake::gui::Gui {
+            close_on: Some(call),
+            resizable: true,
+            step: 16,
+            ..Default::default()
+        });
+        clap(&plugin, |instance| {
+            instance.prepare_editor().expect("create");
+            assert_eq!(instance.resize_editor(480, 320), (400, 300));
+            instance.close_editor();
+        });
+        let events = gui_events();
+        assert!(!events.contains(&"gui.set_size"));
+        assert!(!events.contains(&"gui.hide"));
+        assert_eq!(events.iter().filter(|&&e| e == "gui.destroy").count(), 1);
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn editor_callbacks_during_teardown_do_not_survive_reopen() {
+    for call in ["hide", "destroy"] {
+        let plugin = fake_gui_for_test(true);
+        fake::gui::offer(fake::gui::Gui {
+            close_on: Some(call),
+            ..Default::default()
+        });
+        clap(&plugin, |instance| {
+            instance.prepare_editor().expect("create");
+            instance.close_editor();
+            assert!(!instance.host().take_gui_closed());
+            instance.prepare_editor().expect("reopen");
+            assert!(!instance.host().take_gui_closed());
+        });
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn editor_callbacks_admitted_before_close_cannot_reach_a_reopened_gui() {
+    for callback in 0..4 {
+        let plugin = fake_gui_for_test(true);
+        let host = clap(&plugin, |instance| {
+            instance.prepare_editor().expect("create");
+            instance.host()
+        });
+        let delayed = Arc::clone(&host);
+        let (admitted, ready) = mpsc::channel();
+        let (release, resumed) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let observed = delayed.gui_state.load(Ordering::Acquire);
+            admitted.send(()).expect("admitted");
+            resumed
+                .recv_timeout(Duration::from_secs(2))
+                .expect("resume callback");
+            match callback {
+                0 => delayed.submit_gui_close(observed, true),
+                1 => assert!(!delayed.submit_gui_request(observed, |requests| {
+                    requests.visibility = Some(GuiVisibility::Hide);
+                })),
+                2 => assert!(!delayed.submit_gui_request(observed, |requests| {
+                    requests.resize = Some((720, 540));
+                })),
+                _ => delayed.submit_gui_hints(observed),
+            }
+        });
+        ready
+            .recv_timeout(Duration::from_secs(2))
+            .expect("callback admitted");
+        clap(&plugin, |instance| {
+            instance.close_editor();
+            instance.prepare_editor().expect("reopen");
+        });
+        release.send(()).expect("release callback");
+        worker.join().expect("callback returned");
+        assert!(!host.take_gui_closed());
+        assert_eq!(host.take_gui_visibility(), None);
+        assert_eq!(host.take_gui_resize(), None);
+        assert!(!host.take_gui_hints_changed());
+        clap(&plugin, |instance| assert!(instance.show_editor()));
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn editor_reopen_does_not_wait_for_a_callback_holding_old_requests() {
+    let plugin = fake_gui_for_test(true);
+    let host = clap(&plugin, |instance| {
+        instance.prepare_editor().expect("create");
+        instance.host()
+    });
+    let delayed = Arc::clone(&host);
+    let (holding, ready) = mpsc::channel();
+    let (release, resumed) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let observed = delayed.gui_state.load(Ordering::Acquire);
+        assert!(delayed.submit_gui_request(observed, |requests| {
+            holding.send(()).expect("holding requests");
+            resumed
+                .recv_timeout(Duration::from_secs(2))
+                .expect("resume callback");
+            requests.resize = Some((720, 540));
+            requests.visibility = Some(GuiVisibility::Hide);
+        }));
+    });
+    ready
+        .recv_timeout(Duration::from_secs(2))
+        .expect("callback holds requests");
+    assert_eq!(host.take_gui_resize(), None);
+    assert_eq!(host.take_gui_visibility(), None);
+    clap(&plugin, |instance| {
+        instance.close_editor();
+        instance.prepare_editor().expect("reopen");
+    });
+    release.send(()).expect("release callback");
+    worker.join().expect("callback returned");
+    assert_eq!(host.take_gui_resize(), None);
+    assert_eq!(host.take_gui_visibility(), None);
+    assert!(request_gui_visibility_for_test(plugin.handle(), true));
+    assert_eq!(host.take_gui_visibility(), Some(GuiVisibility::Show));
 }
 #[cfg(any(target_os = "linux", test))]
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
@@ -3798,6 +4188,7 @@ pub fn show_hide_and_hint_requests_wait_for_the_window() {
     let host = super::instance::make_host(&shared);
     let host: *const clap_host = &host;
     let gui = &super::host::HOST_GUI;
+    shared.begin_gui();
     assert_eq!(shared.take_gui_visibility(), None);
     unsafe {
         assert!((gui.request_hide.expect("request_hide"))(host));

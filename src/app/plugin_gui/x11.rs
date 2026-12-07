@@ -74,7 +74,6 @@ impl X11Frame {
         };
         let net_wm_name = intern(&frame.connection, b"_NET_WM_NAME")?;
         let utf8_string = intern(&frame.connection, b"UTF8_STRING")?;
-        let title = format!("{title} - CLAP");
         frame.connection.send_request(&x::ChangeProperty {
             mode: x::PropMode::Replace,
             window,

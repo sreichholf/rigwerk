@@ -263,7 +263,8 @@ impl Vst3GuiWindow {
     fn open(handle: &PluginHandle, title: &str, app_scale: f64) -> Result<Self, String> {
         let mut editor = Vst3Editor::open(handle)?;
         let size = editor.size().unwrap_or((640, 480));
-        let frame = create_frame(Self::API, title, size)?;
+        let title = format!("{title} - VST3");
+        let frame = create_frame(Self::API, &title, size)?;
         let scale = frame.own_scale().unwrap_or(app_scale);
         editor.set_scale(scale);
         editor.attach(frame.parent())?;
@@ -355,6 +356,7 @@ impl ClapGuiWindow {
     }
 
     fn open(handle: PluginHandle, title: &str, app_scale: f64) -> Result<Self, String> {
+        let title = format!("{title} - CLAP");
         let (api, size, host) = handle
             .with_clap(|plugin| {
                 let api = plugin.editor_api().ok_or_else(|| {
@@ -374,11 +376,10 @@ impl ClapGuiWindow {
         };
         if api.floating {
             // Dropping `window` on failure destroys the created editor.
-            let title = format!("{title} - CLAP");
             window.plugin(|plugin| plugin.show_floating_editor(&title, app_scale))??;
             return Ok(window);
         }
-        let frame = create_frame(api.api, title, size)?;
+        let frame = create_frame(api.api, &title, size)?;
         window.scale = frame.own_scale().unwrap_or(app_scale);
         let parent = frame.parent();
         // Owned by `window` from here, so a failed attach still detaches the
@@ -403,8 +404,6 @@ impl ClapGuiWindow {
         }
     }
 
-    /// Runs the plugin's main-thread work and follows its window requests.
-    /// Returns true once the window should be closed.
     fn service(&mut self, app_scale: f64) -> bool {
         let events = self
             .frame
@@ -414,10 +413,26 @@ impl ClapGuiWindow {
         if events.closed {
             return true;
         }
-        // Timers, fds and `on_main_thread` (where most editors repaint).  The
-        // audio callback never waits for them.  Restarts and latency are
-        // left to the path's `service_plugins`, which republishes the views.
+        // Restarts belong to the path service, which republishes the views.
         let _ = self.plugin(ClapInstance::service_callbacks);
+        if self.host.take_gui_closed() {
+            return true;
+        }
+        match self.host.take_gui_visibility() {
+            Some(GuiVisibility::Show) => {
+                if let Some(frame) = self.frame.as_mut() {
+                    frame.show();
+                }
+                let _ = self.plugin(ClapInstance::show_editor);
+            }
+            Some(GuiVisibility::Hide) => {
+                let _ = self.plugin(ClapInstance::hide_editor);
+                if let Some(frame) = self.frame.as_mut() {
+                    frame.hide();
+                }
+            }
+            None => {}
+        }
         if self.host.take_gui_closed() {
             return true;
         }
@@ -425,24 +440,12 @@ impl ClapGuiWindow {
             Some(_) => events.scale,
             None => ((app_scale - self.scale).abs() > 1e-3).then_some(app_scale),
         };
-        let Some(frame) = self.frame.as_mut() else {
-            // A floating editor sizes and shows its own toplevel.
+        if self.frame.is_none() {
             if let Some(scale) = scale {
                 self.scale = scale;
                 let _ = self.plugin(|plugin| plugin.set_editor_scale(scale));
             }
             return false;
-        };
-        match self.host.take_gui_visibility() {
-            Some(GuiVisibility::Show) => {
-                frame.show();
-                let _ = self.handle.with_clap(ClapInstance::show_editor);
-            }
-            Some(GuiVisibility::Hide) => {
-                let _ = self.handle.with_clap(ClapInstance::hide_editor);
-                frame.hide();
-            }
-            None => {}
         }
         if let Some(scale) = scale {
             self.scale = scale;

@@ -1,5 +1,5 @@
 //! Host callbacks.  A plugin may call any of them from any thread, so
-//! each only sets an atomic or try-locks a list the UI services.  None
+//! each only sets an atomic or try-locks pending work the UI services.  None
 //! calls into the plugin or blocks.  The main-thread id is copied from
 //! `plugins::thread`.
 
@@ -7,7 +7,7 @@ use std::ffi::{c_char, c_void, CStr};
 use std::ptr;
 #[cfg(target_os = "linux")]
 use std::sync::atomic::AtomicI32;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
@@ -196,13 +196,10 @@ pub struct HostState {
     /// Set once the port buffers are built: from then on a rescan that
     /// changes the ports stops the effect (see `host_audio_ports_rescan`).
     pub(super) ports_fixed: AtomicBool,
-    pub(super) gui_closed: AtomicBool,
-    pub(super) gui_resize: AtomicU64,
-    /// The last `request_show` or `request_hide` the open editor window
-    /// has not followed yet (see [`GuiVisibility`]); 0 for none.
-    pub(super) gui_visibility: AtomicU8,
-    /// Set by `resize_hints_changed`; the window re-reads the hints.
-    pub(super) gui_hints_changed: AtomicBool,
+    /// Low bits are lifecycle flags; high bits keep delayed callbacks out
+    /// of a reopened editor.  Destroy remains set until acknowledgment.
+    pub(super) gui_state: AtomicU64,
+    gui_requests: Mutex<GuiRequests>,
     /// File descriptors the plugin registered through `posix-fd-support`,
     /// with the flags it watches.  Main-thread only, like the extension.
     #[cfg(target_os = "linux")]
@@ -234,10 +231,8 @@ impl HostState {
             params_rescan: AtomicBool::new(false),
             flush_requested: AtomicBool::new(false),
             ports_fixed: AtomicBool::new(false),
-            gui_closed: AtomicBool::new(false),
-            gui_resize: AtomicU64::new(0),
-            gui_visibility: AtomicU8::new(0),
-            gui_hints_changed: AtomicBool::new(false),
+            gui_state: AtomicU64::new(0),
+            gui_requests: Mutex::new(GuiRequests::default()),
             #[cfg(target_os = "linux")]
             fds: Mutex::new(Vec::new()),
             #[cfg(target_os = "linux")]
@@ -254,28 +249,119 @@ impl HostState {
     }
 
     pub fn take_gui_resize(&self) -> Option<(u32, u32)> {
-        let packed = self.gui_resize.swap(0, Ordering::Relaxed);
-        if packed == 0 {
-            None
-        } else {
-            Some(((packed >> 32) as u32, packed as u32))
-        }
+        self.gui_requests()?.resize.take()
     }
 
     pub fn take_gui_closed(&self) -> bool {
-        self.gui_closed.swap(false, Ordering::Relaxed)
+        self.gui_state.fetch_and(!GUI_CLOSED, Ordering::AcqRel) & GUI_CLOSED != 0
+    }
+
+    pub(super) fn reset_gui_requests(&self) {
+        let _ = self
+            .gui_state
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                Some((state & GUI_GENERATION).wrapping_add(1 << 32))
+            });
+        drop(self.gui_requests());
+    }
+
+    // A reset cannot wait for a callback.  Its old requests are cleared
+    // on the next successful access, before anything can consume them.
+    fn gui_requests(&self) -> Option<MutexGuard<'_, GuiRequests>> {
+        let mut requests = try_lock_now(&self.gui_requests)?;
+        let generation = self.gui_state.load(Ordering::Acquire) & GUI_GENERATION;
+        if requests.generation != generation {
+            *requests = GuiRequests {
+                generation,
+                ..GuiRequests::default()
+            };
+        }
+        Some(requests)
+    }
+
+    pub(super) fn begin_gui(&self) {
+        self.gui_state.fetch_or(GUI_AVAILABLE, Ordering::Release);
+    }
+
+    pub(super) fn end_gui(&self) {
+        self.gui_state.fetch_and(!GUI_AVAILABLE, Ordering::AcqRel);
+    }
+
+    pub(super) fn gui_destroyed(&self) -> bool {
+        self.gui_state.load(Ordering::Acquire) & GUI_DESTROYED != 0
+    }
+
+    pub(super) fn gui_closed(&self) -> bool {
+        self.gui_state.load(Ordering::Acquire) & GUI_CLOSED != 0
+    }
+
+    pub(super) fn gui_available(&self) -> bool {
+        self.gui_state.load(Ordering::Acquire) & GUI_AVAILABLE != 0
+    }
+
+    pub(super) fn submit_gui_request(
+        &self,
+        observed: u64,
+        apply: impl FnOnce(&mut GuiRequests),
+    ) -> bool {
+        if observed & (GUI_AVAILABLE | GUI_CLOSED) != GUI_AVAILABLE {
+            return false;
+        }
+        let Some(mut requests) = self.gui_requests() else {
+            return false;
+        };
+        let current = self.gui_state.load(Ordering::Acquire);
+        if current & GUI_GENERATION != observed & GUI_GENERATION
+            || current & (GUI_AVAILABLE | GUI_CLOSED) != GUI_AVAILABLE
+        {
+            return false;
+        }
+        apply(&mut requests);
+        true
+    }
+
+    pub(super) fn submit_gui_close(&self, observed: u64, destroyed: bool) {
+        if observed & (GUI_AVAILABLE | GUI_DESTROYED) == 0 {
+            return;
+        }
+        let _ = self
+            .gui_state
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                if state & GUI_GENERATION != observed & GUI_GENERATION
+                    || state & (GUI_AVAILABLE | GUI_DESTROYED) == 0
+                {
+                    return None;
+                }
+                Some(if destroyed {
+                    (state | GUI_CLOSED | GUI_DESTROYED) & !GUI_AVAILABLE
+                } else {
+                    state | GUI_CLOSED
+                })
+            });
     }
 
     pub fn take_gui_visibility(&self) -> Option<GuiVisibility> {
-        match self.gui_visibility.swap(0, Ordering::Relaxed) {
-            GUI_SHOW => Some(GuiVisibility::Show),
-            GUI_HIDE => Some(GuiVisibility::Hide),
-            _ => None,
-        }
+        self.gui_requests()?.visibility.take()
     }
 
     pub fn take_gui_hints_changed(&self) -> bool {
-        self.gui_hints_changed.swap(false, Ordering::Relaxed)
+        self.gui_state
+            .fetch_and(!GUI_HINTS_CHANGED, Ordering::AcqRel)
+            & GUI_HINTS_CHANGED
+            != 0
+    }
+
+    pub(super) fn submit_gui_hints(&self, observed: u64) {
+        if observed & (GUI_AVAILABLE | GUI_CLOSED) != GUI_AVAILABLE {
+            return;
+        }
+        let _ = self
+            .gui_state
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                (state & GUI_GENERATION == observed & GUI_GENERATION
+                    && state & (GUI_AVAILABLE | GUI_CLOSED) == GUI_AVAILABLE)
+                    .then_some(state | GUI_HINTS_CHANGED)
+            });
     }
 
     /// Main thread.  The bytes are copied while the slot is locked, and
@@ -416,8 +502,18 @@ pub(super) fn fd_flags(revents: libc::c_short) -> clap_posix_fd_flags {
     flags
 }
 
-const GUI_SHOW: u8 = 1;
-const GUI_HIDE: u8 = 2;
+const GUI_AVAILABLE: u64 = 1;
+const GUI_CLOSED: u64 = 2;
+const GUI_DESTROYED: u64 = 4;
+const GUI_HINTS_CHANGED: u64 = 8;
+const GUI_GENERATION: u64 = u64::MAX << 32;
+
+#[derive(Default)]
+pub(super) struct GuiRequests {
+    generation: u64,
+    pub(super) visibility: Option<GuiVisibility>,
+    pub(super) resize: Option<(u32, u32)>,
+}
 
 /// A `request_show` or `request_hide` from the plugin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -563,7 +659,7 @@ pub(super) static HOST_GUI: clap_host_gui = clap_host_gui {
 /// next service.
 pub(super) unsafe extern "C" fn host_gui_resize_hints_changed(host: *const clap_host) {
     if let Some(state) = unsafe { state(host) } {
-        state.gui_hints_changed.store(true, Ordering::Relaxed);
+        state.submit_gui_hints(state.gui_state.load(Ordering::Acquire));
     }
 }
 
@@ -575,32 +671,31 @@ pub(super) unsafe extern "C" fn host_gui_request_resize(
     let Some(state) = (unsafe { state(host) }) else {
         return false;
     };
-    let packed = ((width as u64) << 32) | height as u64;
-    state.gui_resize.store(packed, Ordering::Relaxed);
-    true
+    let observed = state.gui_state.load(Ordering::Acquire);
+    state.submit_gui_request(observed, |requests| requests.resize = Some((width, height)))
 }
 
 /// The open editor follows this on its next service.  The later of a
 /// show and a hide wins.
 pub(super) unsafe extern "C" fn host_gui_request_show(host: *const clap_host) -> bool {
-    request_visibility(host, GUI_SHOW)
+    request_visibility(host, GuiVisibility::Show)
 }
 
 pub(super) unsafe extern "C" fn host_gui_request_hide(host: *const clap_host) -> bool {
-    request_visibility(host, GUI_HIDE)
+    request_visibility(host, GuiVisibility::Hide)
 }
 
-unsafe fn request_visibility(host: *const clap_host, request: u8) -> bool {
+unsafe fn request_visibility(host: *const clap_host, request: GuiVisibility) -> bool {
     let Some(state) = (unsafe { state(host) }) else {
         return false;
     };
-    state.gui_visibility.store(request, Ordering::Relaxed);
-    true
+    let observed = state.gui_state.load(Ordering::Acquire);
+    state.submit_gui_request(observed, |requests| requests.visibility = Some(request))
 }
 
-pub(super) unsafe extern "C" fn host_gui_closed(host: *const clap_host, _was_destroyed: bool) {
+pub(super) unsafe extern "C" fn host_gui_closed(host: *const clap_host, was_destroyed: bool) {
     if let Some(state) = unsafe { state(host) } {
-        state.gui_closed.store(true, Ordering::Relaxed);
+        state.submit_gui_close(state.gui_state.load(Ordering::Acquire), was_destroyed);
     }
 }
 
