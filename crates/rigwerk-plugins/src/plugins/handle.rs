@@ -49,12 +49,21 @@ impl PluginProcessor {
         }
     }
 
-    fn flush_if_queued(&mut self) {
+    fn service_skipped(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+    ) -> Result<(), ProcessFailure> {
         match self {
             PluginProcessor::Vst3(processor) => processor.flush_if_queued(),
-            PluginProcessor::Clap(processor) => processor.flush_if_queued(),
+            PluginProcessor::Clap(processor) => {
+                return processor
+                    .service_skipped(left, right)
+                    .map_err(ProcessFailure::Clap);
+            }
             PluginProcessor::Lv2(processor) => processor.flush_if_queued(),
         }
+        Ok(())
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) -> Result<(), ProcessFailure> {
@@ -265,12 +274,8 @@ impl LoadedPlugin {
         self.run(&controls, left, right, true)
     }
 
-    /// Audio thread, one chunk of at most [`MAX_BLOCK`](super::MAX_BLOCK)
-    /// frames.  Every loaded effect comes here every chunk, so its pause
-    /// handshake is served even while it is skipped; a skip still flushes
-    /// queued values.  A failure is recorded in [`PluginShared`] and never
-    /// allocates.  No lock here that the UI could hold: a restart pauses
-    /// the effect instead.
+    /// Skipped effects still serve the pause handshake and requested work.
+    /// Their output stays dry.  The audio thread never takes the UI lock.
     pub fn run(
         &mut self,
         controls: &SlotControls,
@@ -287,8 +292,8 @@ impl LoadedPlugin {
         let count = left.len().min(right.len());
         match block.action() {
             BlockAction::Process => {}
-            BlockAction::Start if shared.failure().is_some() => {
-                // A failed effect is not started again.
+            BlockAction::Start if shared.failure().is_some() || shared.reload_wanted() => {
+                // Failed effects and stale processor tables cannot start.
                 shared.pause.start_failed();
                 return Outcome::Skipped;
             }
@@ -325,7 +330,12 @@ impl LoadedPlugin {
         if !wet || waiting {
             // A failed effect's buffers may no longer fit it either.
             if shared.failure().is_none() && !waiting {
-                processor.flush_if_queued();
+                if let Err(failure) =
+                    processor.service_skipped(&mut left[..count], &mut right[..count])
+                {
+                    shared.fail(failure);
+                    return Outcome::Failed;
+                }
             }
             return Outcome::Skipped;
         }
@@ -688,20 +698,10 @@ impl PluginHandle {
         self.ui().state_stale || self.0.shared.state_dirty()
     }
 
-    /// Unsupported state keeps the previous blob until a control changes.
-    /// Pending values and temporary failures keep it stale for the next save.
-    /// Under the UI lock only, so the audio callback keeps the effect.
-    ///
-    /// Captures even while values are queued: the processor is on the
-    /// audio side, so the UI cannot deliver them, and a stopped stream
-    /// would wait forever and lose state that is not a parameter.  The
-    /// snapshot is built so restore applies those saved values (or
-    /// defaults) on top, and the slot stays stale.
-    ///
-    /// The snapshot must say what the blob holds, or restore skips the
-    /// newer saved values.  LV2's blob holds no controls
-    /// (`state_holds_params`), so its snapshot is empty and every saved
-    /// parameter is applied on top.
+    /// Pending CLAP processing defers capture.  Other queued values may
+    /// need a save while audio is stopped; their snapshot omits them so
+    /// restore reapplies them.  LV2 blobs hold no controls, so their snapshot
+    /// is empty.  Temporary failures preserve the previous blob and stay stale.
     pub fn capture_state(&self) {
         let mut ui = self.ui();
         let capture = {

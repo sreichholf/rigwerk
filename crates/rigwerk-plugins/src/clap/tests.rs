@@ -474,7 +474,7 @@ pub mod fake {
     use std::ffi::{c_char, c_void, CStr};
     use std::path::PathBuf;
     use std::ptr;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
     #[derive(Clone, Copy, PartialEq, Debug)]
@@ -524,6 +524,8 @@ pub mod fake {
         static LAST: Cell<*const Instance> = const { Cell::new(ptr::null()) };
         /// The control list after a rescan: "Mode" becomes id 11.
         static RENUMBERED: Cell<bool> = const { Cell::new(false) };
+        static RESTART_ON_ACTIVATE: Cell<bool> = const { Cell::new(false) };
+        static REQUEST_ON_SAVE: Cell<bool> = const { Cell::new(false) };
     }
 
     pub(super) fn set_state(state: &[u8]) {
@@ -539,6 +541,9 @@ pub mod fake {
         let stream = unsafe { &*stream };
         let write = stream.write.expect("ostream write");
         let written = unsafe { write(stream, bytes.as_ptr() as *const c_void, bytes.len() as u64) };
+        if REQUEST_ON_SAVE.with(Cell::get) {
+            request_process();
+        }
         written == bytes.len() as i64
     }
 
@@ -572,6 +577,9 @@ pub mod fake {
         received: Mutex<Vec<(u32, f64, &'static str)>>,
         hold: Arc<AtomicBool>,
         inside: Arc<AtomicBool>,
+        process_calls: AtomicUsize,
+        request_during_process: AtomicBool,
+        record_audio: AtomicBool,
     }
 
     /// The fake's controls: `(id, name, min, max, default, flags)`.
@@ -589,8 +597,35 @@ pub mod fake {
         PARAM_COUNT.with(|value| value.set(Some(count)));
     }
 
-    pub(super) fn first_parameter(id: u32, min: f64, max: f64, default: f64, flags: u32) {
+    pub fn first_parameter(id: u32, min: f64, max: f64, default: f64, flags: u32) {
         PARAM_OVERRIDE.with(|value| value.set(Some((id, min, max, default, flags))));
+    }
+
+    pub fn request_process() {
+        let host = last_host();
+        unsafe { host.request_process.expect("request_process")(host) };
+    }
+
+    pub fn record_audio(record: bool) {
+        last().record_audio.store(record, Ordering::Relaxed);
+    }
+
+    pub fn process_calls() -> usize {
+        last().process_calls.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn request_during_process(request: bool) {
+        last()
+            .request_during_process
+            .store(request, Ordering::Relaxed);
+    }
+
+    pub(super) fn restart_on_activate(request: bool) {
+        RESTART_ON_ACTIVATE.with(|value| value.set(request));
+    }
+
+    pub(super) fn request_on_save(request: bool) {
+        REQUEST_ON_SAVE.with(|value| value.set(request));
     }
 
     /// Makes every `process` call report `value` for `id`.
@@ -801,6 +836,7 @@ pub mod fake {
     pub fn reset(step: Fail) {
         FAIL.with(|fail| fail.set(step));
         LOG.with(|log| log.borrow_mut().clear());
+        LOG.with(|log| log.borrow_mut().reserve(128));
         SEEN.with(|seen| seen.borrow_mut().take());
         LATENCY.with(|latency| latency.set(None));
         NEXT_LATENCY.with(|latency| latency.set(None));
@@ -810,6 +846,8 @@ pub mod fake {
         PARAM_OVERRIDE.with(|info| info.set(None));
         EMIT.with(|emit| emit.set(None));
         RENUMBERED.with(|renumbered| renumbered.set(false));
+        RESTART_ON_ACTIVATE.with(|value| value.set(false));
+        REQUEST_ON_SAVE.with(|value| value.set(false));
         gui::reset();
         // `NoAudioPorts` declares the extension with no ports at all.
         PORTS_DECLARED.with(|ports| {
@@ -857,6 +895,9 @@ pub mod fake {
     }
 
     pub(super) fn count(event: &str) -> usize {
+        if event == "process" {
+            return process_calls();
+        }
         events().iter().filter(|logged| **logged == event).count()
     }
 
@@ -905,9 +946,12 @@ pub mod fake {
                     .map(|&(id, _, _, _, default, _)| (id, default))
                     .collect(),
             ),
-            received: Mutex::new(Vec::new()),
+            received: Mutex::new(Vec::with_capacity(256)),
             hold: Arc::new(AtomicBool::new(false)),
             inside: Arc::new(AtomicBool::new(false)),
+            process_calls: AtomicUsize::new(0),
+            request_during_process: AtomicBool::new(false),
+            record_audio: AtomicBool::new(true),
         }));
         LAST.with(|last| last.set(state));
         Box::into_raw(Box::new(clap_plugin {
@@ -966,6 +1010,9 @@ pub mod fake {
             tell_host_latency_changed();
         }
         state.active.store(true, Ordering::SeqCst);
+        if RESTART_ON_ACTIVATE.with(Cell::get) {
+            unsafe { (*state.host).request_restart.expect("request_restart")(state.host) };
+        }
         true
     }
 
@@ -1156,6 +1203,10 @@ pub mod fake {
             "process before start_processing"
         );
         assert!(on_audio_thread(state.host), "process off the audio thread");
+        state.process_calls.fetch_add(1, Ordering::Relaxed);
+        if state.request_during_process.load(Ordering::Relaxed) {
+            unsafe { (*state.host).request_process.expect("request_process")(state.host) };
+        }
         let process = unsafe { &*process };
         state.inside.store(true, Ordering::SeqCst);
         while state.hold.load(Ordering::SeqCst) {
@@ -1168,19 +1219,21 @@ pub mod fake {
         let inputs = unsafe {
             std::slice::from_raw_parts(process.audio_inputs, process.audio_inputs_count as usize)
         };
-        let input_sums = inputs
-            .iter()
-            .map(|port| {
-                (0..port.channel_count as usize)
-                    .map(|channel| {
-                        let samples = unsafe {
-                            std::slice::from_raw_parts(*port.data32.add(channel), frames)
-                        };
-                        samples.iter().sum::<f32>()
-                    })
-                    .collect()
-            })
-            .collect();
+        let input_sums = state.record_audio.load(Ordering::Relaxed).then(|| {
+            inputs
+                .iter()
+                .map(|port| {
+                    (0..port.channel_count as usize)
+                        .map(|channel| {
+                            let samples = unsafe {
+                                std::slice::from_raw_parts(*port.data32.add(channel), frames)
+                            };
+                            samples.iter().sum::<f32>()
+                        })
+                        .collect()
+                })
+                .collect()
+        });
         let outputs = unsafe {
             std::slice::from_raw_parts_mut(
                 process.audio_outputs,
@@ -1197,14 +1250,16 @@ pub mod fake {
         if failing(Fail::Process) {
             return clap_sys::process::CLAP_PROCESS_ERROR;
         }
-        SEEN.with(|seen| {
-            *seen.borrow_mut() = Some(Seen {
-                inputs_count: process.audio_inputs_count,
-                outputs_count: process.audio_outputs_count,
-                input_sums,
-                output_channels: outputs.iter().map(|port| port.channel_count).collect(),
+        if let Some(input_sums) = input_sums {
+            SEEN.with(|seen| {
+                *seen.borrow_mut() = Some(Seen {
+                    inputs_count: process.audio_inputs_count,
+                    outputs_count: process.audio_outputs_count,
+                    input_sums,
+                    output_channels: outputs.iter().map(|port| port.channel_count).collect(),
+                });
             });
-        });
+        }
         CLAP_PROCESS_CONTINUE
     }
 
@@ -2710,6 +2765,417 @@ pub fn a_huge_latency_is_clamped() {
     let plugin = fake_plugin_with_latency_for_test(u32::MAX);
     assert_eq!(plugin.latency(), crate::plugins::MAX_ALIGN);
 }
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_request_process_wakes_a_skipped_effect_once() {
+    let mut plugin = fake_plugin_with_params_for_test();
+    let controls = crate::plugins::slot::SlotControls::new(&PluginPref::default());
+    let (mut left, mut right) = ([0.25; 16], [-0.5; 16]);
+    fake::request_process();
+    fake::request_process();
+    assert_eq!(
+        plugin.run(&controls, &mut left, &mut right, false),
+        Outcome::Skipped
+    );
+    assert_eq!(fake::count("process"), 1);
+    assert_eq!(left, [0.25; 16]);
+    assert_eq!(right, [-0.5; 16]);
+    plugin.run(&controls, &mut left, &mut right, false);
+    assert_eq!(fake::count("process"), 1);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_requires_process_waits_for_audio_and_keeps_capture_stale() {
+    let _main = crate::claim_main_thread();
+    fake::reset(fake::Fail::Nothing);
+    fake::offer_params(true);
+    fake::set_state(b"state");
+    fake::first_parameter(
+        7,
+        0.0,
+        2.0,
+        1.0,
+        clap_sys::ext::params::CLAP_PARAM_REQUIRES_PROCESS,
+    );
+    let mut plugin = fake::load("fake").expect("load");
+    let handle = plugin.handle().clone();
+    handle.set_parameter(7, 0.25).expect("set gain");
+    assert!(
+        fake::received().is_empty(),
+        "active changes require process"
+    );
+    handle.capture_state();
+    assert!(handle.wants_capture());
+    assert!(
+        handle.saved().1.is_none(),
+        "capture waits for required processing"
+    );
+    let controls = crate::plugins::slot::SlotControls::new(&PluginPref::default());
+    let (mut left, mut right) = ([0.25; 16], [-0.5; 16]);
+    plugin.run(&controls, &mut left, &mut right, false);
+    assert_eq!(fake::received(), [(7, 0.5, "process")]);
+    assert_eq!(left, [0.25; 16]);
+    assert_eq!(right, [-0.5; 16]);
+    handle.capture_state();
+    assert!(!handle.wants_capture());
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_restart_requests_during_activation_do_not_loop() {
+    let _main = crate::claim_main_thread();
+    fake::reset(fake::Fail::Nothing);
+    fake::restart_on_activate(true);
+    let plugin = fake::load("fake").expect("load");
+    let handle = plugin.handle();
+    assert!(
+        !handle.shared().restart_pending(),
+        "initial activation settled"
+    );
+    fake::request_restart();
+    handle.service();
+    assert_eq!(fake::count("activate"), 2);
+    assert!(!handle.shared().restart_pending());
+    handle.service();
+    assert_eq!(fake::count("activate"), 2);
+    clap(&plugin, |instance| {
+        instance.shared.request_restart(0x20);
+        assert!(instance.restart());
+        assert_eq!(
+            instance.shared.take_restart(),
+            0x20,
+            "other reasons survive"
+        );
+    });
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_process_requests_survive_callbacks_in_wet_and_skipped_blocks() {
+    let mut plugin = fake_plugin_with_params_for_test();
+    let controls = crate::plugins::slot::SlotControls::new(&PluginPref::default());
+    let (mut left, mut right) = ([0.25; 16], [-0.5; 16]);
+    fake::request_process();
+    fake::request_during_process(true);
+    plugin.run_for_test(&mut left, &mut right);
+    assert_eq!(fake::process_calls(), 1);
+    fake::request_during_process(false);
+    plugin.run(&controls, &mut left, &mut right, false);
+    assert_eq!(fake::process_calls(), 2, "request inside process survives");
+    plugin.run(&controls, &mut left, &mut right, false);
+    assert_eq!(
+        fake::process_calls(),
+        2,
+        "wet block consumed the original request"
+    );
+    fake::request_process();
+    fake::request_during_process(true);
+    for expected in 3..6 {
+        plugin.run(&controls, &mut left, &mut right, false);
+        assert_eq!(fake::process_calls(), expected, "one call per block");
+    }
+    fake::request_during_process(false);
+    plugin.run(&controls, &mut left, &mut right, false);
+    plugin.run(&controls, &mut left, &mut right, false);
+    assert_eq!(fake::process_calls(), 6);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_process_requests_wait_while_stopped_and_defer_capture() {
+    let _main = crate::claim_main_thread();
+    let mut plugin = fake_plugin_with_state_for_test(b"state");
+    let handle = plugin.handle().clone();
+    let controls = crate::plugins::slot::SlotControls::new(&PluginPref::default());
+    fake::request_process();
+    for _ in 0..3 {
+        handle.service();
+        handle.capture_state();
+    }
+    assert_eq!(fake::process_calls(), 0);
+    assert_eq!(fake::count("state.save"), 0);
+    assert!(handle.wants_capture());
+    plugin.run(&controls, &mut [], &mut [], false);
+    plugin.run_for_test(&mut [], &mut []);
+    assert_eq!(
+        fake::process_calls(),
+        0,
+        "empty blocks do not fulfill requests"
+    );
+    plugin.run(&controls, &mut [0.0; 16], &mut [0.0; 16], false);
+    assert_eq!(fake::process_calls(), 1);
+    handle.capture_state();
+    assert_eq!(fake::count("state.save"), 1);
+    assert!(!handle.wants_capture());
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_process_requests_defer_capture_until_the_call_returns() {
+    let _main = crate::claim_main_thread();
+    let mut plugin = fake_plugin_with_state_for_test(b"state");
+    let handle = plugin.handle().clone();
+    handle.capture_state();
+    assert!(!handle.wants_capture());
+    fake::request_process();
+    assert!(
+        handle.wants_capture(),
+        "new work dirties an already saved instance"
+    );
+    let (hold, inside) = fake::gate();
+    hold.store(true, Ordering::SeqCst);
+    let worker = std::thread::spawn(move || {
+        let controls = crate::plugins::slot::SlotControls::new(&PluginPref::default());
+        plugin.run(&controls, &mut [0.25; 16], &mut [-0.5; 16], false);
+        plugin
+    });
+    let start = std::time::Instant::now();
+    while !inside.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(2) {
+        std::thread::yield_now();
+    }
+    let entered = inside.load(Ordering::SeqCst);
+    handle.capture_state();
+    let saves_during_call = fake::count("state.save");
+    let still_stale = handle.wants_capture();
+    hold.store(false, Ordering::SeqCst);
+    let _plugin = worker.join().expect("audio returned");
+    assert!(entered, "requested processing began");
+    assert_eq!(
+        saves_during_call, 1,
+        "no capture inside requested processing"
+    );
+    assert!(still_stale);
+    handle.capture_state();
+    assert_eq!(fake::count("state.save"), 2);
+    assert!(!handle.wants_capture());
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_process_requests_during_save_keep_the_previous_blob() {
+    let _main = crate::claim_main_thread();
+    let mut plugin = fake_plugin_with_state_for_test(b"previous");
+    let handle = plugin.handle().clone();
+    handle.capture_state();
+    fake::set_state(b"before requested work");
+    fake::request_on_save(true);
+    handle.capture_state();
+    assert_eq!(handle.saved().1.unwrap().bytes().unwrap(), b"previous");
+    assert!(handle.wants_capture());
+    plugin.run_for_test(&mut [0.0; 16], &mut [0.0; 16]);
+    fake::set_state(b"after requested work");
+    fake::request_on_save(false);
+    handle.capture_state();
+    assert_eq!(
+        handle.saved().1.unwrap().bytes().unwrap(),
+        b"after requested work"
+    );
+    assert!(!handle.wants_capture());
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_required_events_retry_without_flushing_or_counting_them_early() {
+    let _main = crate::claim_main_thread();
+    fake::reset(fake::Fail::Nothing);
+    fake::offer_params(true);
+    fake::set_state(b"state");
+    fake::first_parameter(
+        7,
+        0.0,
+        2.0,
+        1.0,
+        clap_sys::ext::params::CLAP_PARAM_REQUIRES_PROCESS,
+    );
+    let mut plugin = fake::load("fake").expect("load");
+    let handle = plugin.handle().clone();
+    let controls = crate::plugins::slot::SlotControls::new(&PluginPref::default());
+    let (mut left, mut right) = ([0.25; 16], [-0.5; 16]);
+    plugin.run_for_test(&mut left, &mut right);
+    plugin.clap_processor_for_test().limit_events_for_test(1);
+    handle.set_parameter(9, 1.0).expect("mode");
+    handle.set_parameter(7, 0.25).expect("gain");
+    plugin.run(&controls, &mut left, &mut right, false);
+    assert_eq!(fake::received(), [(9, 3.0, "flush")]);
+    assert!(
+        handle.sync_full().is_none(),
+        "a drained event is still pending"
+    );
+    handle.capture_state();
+    assert_eq!(fake::count("state.save"), 0);
+    handle.set_parameter(7, 0.75).expect("newer gain");
+    plugin.run(&controls, &mut left, &mut right, false);
+    assert_eq!(fake::received(), [(9, 3.0, "flush"), (7, 0.5, "process")]);
+    handle.capture_state();
+    assert_eq!(fake::count("state.save"), 0, "newer gain remains pending");
+    plugin.run(&controls, &mut left, &mut right, false);
+    assert_eq!(fake::received().last(), Some(&(7, 1.5, "process")));
+    handle.sync_full().expect("applied");
+    handle.capture_state();
+    assert!(!handle.wants_capture());
+    assert_eq!(fake::count("state.save"), 1);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_required_parameters_flush_only_while_inactive() {
+    let _main = crate::claim_main_thread();
+    fake::reset(fake::Fail::Nothing);
+    fake::offer_params(true);
+    fake::first_parameter(
+        7,
+        0.0,
+        2.0,
+        1.0,
+        clap_sys::ext::params::CLAP_PARAM_REQUIRES_PROCESS,
+    );
+    let plugin = fake::load_restoring(
+        "fake",
+        &PluginPref {
+            params: vec![crate::plugins::PluginParamPref { id: 7, value: 0.25 }],
+            ..PluginPref::default()
+        },
+    )
+    .expect("restore");
+    assert_eq!(fake::received(), [(7, 0.5, "flush")]);
+    plugin.handle().set_parameter(7, 0.75).expect("gain");
+    assert_eq!(fake::received().len(), 1, "active edit stays queued");
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_changed_process_requirements_request_a_reload() {
+    let plugin = fake_plugin_with_params_for_test();
+    fake::first_parameter(
+        7,
+        0.0,
+        2.0,
+        1.0,
+        clap_sys::ext::params::CLAP_PARAM_REQUIRES_PROCESS,
+    );
+    fake::rescan_params(false);
+    plugin.handle().service();
+    assert!(plugin.shared().reload_wanted());
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_mixed_flagged_batches_use_process_for_wet_and_skipped_effects() {
+    let _main = crate::claim_main_thread();
+    for wet in [false, true] {
+        fake::reset(fake::Fail::Nothing);
+        fake::offer_params(true);
+        fake::first_parameter(
+            7,
+            0.0,
+            2.0,
+            1.0,
+            clap_sys::ext::params::CLAP_PARAM_REQUIRES_PROCESS,
+        );
+        let mut plugin = fake::load("fake").expect("load");
+        let handle = plugin.handle().clone();
+        let controls = crate::plugins::slot::SlotControls::new(&PluginPref::default());
+        let (mut left, mut right) = ([0.25; 16], [-0.5; 16]);
+        plugin.run(&controls, &mut left, &mut right, false);
+        handle.set_parameter(9, 1.0).expect("mode");
+        handle.set_parameter(7, 0.25).expect("gain");
+        fake::request_flush();
+        plugin.run(&controls, &mut left, &mut right, wet);
+        assert_eq!(fake::received(), [(9, 3.0, "process"), (7, 0.5, "process")]);
+        assert_eq!(fake::count("params.flush"), 0);
+        assert_eq!(fake::process_calls(), 1);
+        handle.sync_full().expect("applied");
+        if wet {
+            assert_eq!(left, [1.0; 16]);
+            assert_eq!(right, [2.0; 16]);
+        } else {
+            assert_eq!(left, [0.25; 16]);
+            assert_eq!(right, [-0.5; 16]);
+            assert_eq!(fake::seen().unwrap().input_sums, [vec![0.0, 0.0]]);
+        }
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_requested_processing_with_a_full_event_buffer_keeps_values_pending() {
+    let _main = crate::claim_main_thread();
+    fake::reset(fake::Fail::Nothing);
+    fake::offer_params(true);
+    fake::set_state(b"state");
+    fake::first_parameter(
+        7,
+        0.0,
+        2.0,
+        1.0,
+        clap_sys::ext::params::CLAP_PARAM_REQUIRES_PROCESS,
+    );
+    let mut plugin = fake::load("fake").expect("load");
+    let handle = plugin.handle().clone();
+    let controls = crate::plugins::slot::SlotControls::new(&PluginPref::default());
+    plugin.clap_processor_for_test().limit_events_for_test(0);
+    handle.set_parameter(7, 0.25).expect("gain");
+    fake::request_process();
+    plugin.run(&controls, &mut [0.0; 16], &mut [0.0; 16], false);
+    assert_eq!(
+        fake::process_calls(),
+        1,
+        "request gets audio even with no events"
+    );
+    assert!(fake::received().is_empty());
+    handle.capture_state();
+    assert_eq!(fake::count("state.save"), 0);
+    assert!(handle.sync_full().is_none());
+    plugin.clap_processor_for_test().limit_events_for_test(1);
+    plugin.run(&controls, &mut [0.0; 16], &mut [0.0; 16], false);
+    assert_eq!(fake::process_calls(), 2);
+    assert_eq!(fake::received(), [(7, 0.5, "process")]);
+    handle.capture_state();
+    assert!(!handle.wants_capture());
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_process_requests_survive_a_pause_without_calling_the_processor() {
+    let mut plugin = fake_plugin_with_params_for_test();
+    let handle = plugin.handle().clone();
+    let controls = crate::plugins::slot::SlotControls::new(&PluginPref::default());
+    plugin.run_for_test(&mut [0.0; 16], &mut [0.0; 16]);
+    handle.shared().pause.request();
+    fake::request_process();
+    plugin.run(&controls, &mut [0.0; 16], &mut [0.0; 16], false);
+    plugin.run(&controls, &mut [0.0; 16], &mut [0.0; 16], false);
+    assert_eq!(fake::process_calls(), 1);
+    assert!(handle.shared().pause.resume());
+    plugin.run(&controls, &mut [0.0; 16], &mut [0.0; 16], false);
+    assert_eq!(fake::process_calls(), 2);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_requests_cannot_start_reload_pending_or_failed_instances() {
+    for reload in [false, true] {
+        let mut plugin = fake_plugin_with_params_for_test();
+        if reload {
+            plugin.shared().want_reload();
+        } else {
+            plugin.shared().fail(crate::plugins::ProcessFailure::Clap(
+                ClapFailure::ProcessError,
+            ));
+        }
+        fake::request_process();
+        let controls = crate::plugins::slot::SlotControls::new(&PluginPref::default());
+        plugin.run(&controls, &mut [0.25; 16], &mut [-0.5; 16], false);
+        assert_eq!(fake::count("start_processing"), 0);
+        assert_eq!(fake::process_calls(), 0);
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_requested_processing_reports_failure_and_leaves_dry_audio() {
+    let mut plugin = fake_plugin_for_test(true);
+    let controls = crate::plugins::slot::SlotControls::new(&PluginPref::default());
+    let (mut left, mut right) = ([0.25; 16], [-0.5; 16]);
+    fake::request_process();
+    assert_eq!(
+        plugin.run(&controls, &mut left, &mut right, false),
+        Outcome::Failed
+    );
+    assert_eq!(left, [0.25; 16]);
+    assert_eq!(right, [-0.5; 16]);
+    assert!(plugin.handle().failure().is_some());
+    fake::request_process();
+    plugin.run(&controls, &mut left, &mut right, false);
+    assert_eq!(fake::process_calls(), 1);
+}
+
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn a_parameter_set_reaches_process_as_an_input_event() {
     let mut plugin = fake_plugin_with_params_for_test();
