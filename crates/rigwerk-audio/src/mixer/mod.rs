@@ -18,7 +18,10 @@
 //!
 //! A chunk with no chain runtime plays the chain input delayed by its
 //! latency, so the sum keeps its phase.  DSP time is one clock read per
-//! stage: no allocation, no lock.  The total peak is the worst block.
+//! stage: no allocation, no lock.  The total is the mixer run's wall clock,
+//! from entry to the end of the output loop, so it holds the staging, the
+//! resampler, the output map and any preemption; each path publishes only
+//! its own stages.  The total peak is the worst block.
 
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -553,23 +556,19 @@ impl OutputMixer {
         // original mode returns last.  Callers hold the `RtGuard`.
         let _post_denormals = DenormalGuard::new();
         mark = Instant::now();
-        let mut total_ns = 0u64;
         for slot in live.iter() {
             if !self.paths[slot].is_return {
                 self.paths[slot].finish_block(&shared.paths[slot], frames);
                 mark = self.paths[slot].add_dsp_time(mark, Instant::now());
-                total_ns +=
-                    self.paths[slot].publish_dsp(&shared.paths[slot], frames, self.output_rate);
+                self.paths[slot].publish_dsp(&shared.paths[slot], frames, self.output_rate);
             }
         }
         for slot in live.iter() {
             self.paths[slot].fill_gains(frames);
         }
         if live.iter().any(|slot| self.paths[slot].is_return) {
-            let start = Instant::now();
             self.mix_sends(frames);
             mark = Instant::now();
-            total_ns += mark.saturating_duration_since(start).as_nanos() as u64;
             for slot in live.iter() {
                 if self.paths[slot].is_return {
                     self.paths[slot].run_front(frames);
@@ -589,16 +588,10 @@ impl OutputMixer {
                 if self.paths[slot].is_return {
                     self.paths[slot].finish_block(&shared.paths[slot], frames);
                     mark = self.paths[slot].add_dsp_time(mark, Instant::now());
-                    total_ns +=
-                        self.paths[slot].publish_dsp(&shared.paths[slot], frames, self.output_rate);
+                    self.paths[slot].publish_dsp(&shared.paths[slot], frames, self.output_rate);
                 }
             }
         }
-        // The total's peak is the peak of each block's sum: paths that peak
-        // in different blocks must not add up.
-        shared
-            .total_dsp
-            .store(self.total_dsp.push(total_ns, frames, self.output_rate));
 
         let extra_outputs = &mut self.extra_outputs[..self.live_extra_outputs];
         let mut peak_l = 0.0f32;
@@ -726,6 +719,13 @@ impl OutputMixer {
                 shared.paths[slot].finish_fade();
             }
         }
+        // The mixer run, not the paths' sum: the staging, the output
+        // map and the resampler have to fit the block too.
+        shared.total_dsp.store(self.total_dsp.push(
+            now.elapsed().as_nanos() as u64,
+            frames,
+            self.output_rate,
+        ));
     }
 
     /// [`Self::render_direct`] once per live device: index 0 is the clock
@@ -841,8 +841,9 @@ impl OutputMixer {
         });
     }
 
-    /// One scratch-sized piece.  Publishes nothing: the floor follows the
-    /// whole host block ([`Self::note_host_block`]).
+    /// One scratch-sized piece.  Publishes the piece's own share; the floor
+    /// follows the whole host block ([`Self::note_host_block`]).  A piece
+    /// size change starts the meter over.
     pub fn render_chunk(
         &mut self,
         shared: &Shared,

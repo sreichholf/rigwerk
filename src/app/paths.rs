@@ -1306,8 +1306,9 @@ impl RigWerkApp {
         }
     }
 
-    /// The path whose strip carries the DSP marker: the one with the
-    /// largest share of the block, while the total DSP alarm is raised.
+    /// The path whose strip carries the DSP marker: the heaviest chain
+    /// while the total alarm is raised.  The mix and the output stage can be
+    /// what pushed the total, so this is a hint, not the cause.
     pub(crate) fn dsp_marker_path(&self) -> Option<usize> {
         self.issue_state.dsp.severity()?;
         let times: Vec<(usize, u64)> = self

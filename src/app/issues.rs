@@ -969,8 +969,8 @@ impl RigWerkApp {
         }
     }
 
-    /// The mixer's total per buffer, so peaks from different buffers never
-    /// add.  The anchor is the heaviest path, or Master when there is none.
+    /// The mixer run's time per buffer.  The anchor is the heaviest
+    /// path, or Master when there is none.
     fn dsp_issue(&self, infos: &[PathInfo], issues: &mut Vec<LiveIssue>) {
         // The screenshot renderer's startup peak is not the rig's: a shot
         // waits on Xvfb's software GL, not on audio.
@@ -1021,7 +1021,7 @@ impl RigWerkApp {
         });
         let detail = if infos.len() > 1 {
             format!(
-                "{shares}; {place} takes {:.2} ms. Remove an effect or raise the buffer.{restart_note}",
+                "{shares}; the heaviest path, {place}, takes {:.2} ms of the {buffer_name}. Remove an effect or raise the buffer.{restart_note}",
                 most / 1e6
             )
         } else {
@@ -1034,11 +1034,7 @@ impl RigWerkApp {
         issues.push(LiveIssue {
             key: IssueKey::Dsp,
             severity,
-            title: if infos.len() > 1 {
-                format!("Paths overload the {buffer_name}")
-            } else {
-                format!("The chain overloads the {buffer_name}")
-            },
+            title: format!("The callback overloads the {buffer_name}"),
             detail,
             place,
             anchor,

@@ -6,6 +6,7 @@ use crate::app::LogTone;
 use eframe::egui;
 use egui::{Color32, CornerRadius, RichText, Stroke};
 
+use crate::app::issues::IssueSeverity;
 use crate::app::screen::format_ms;
 use crate::app::{RigWerkApp, ACTIVITY_LOG_CAP};
 use crate::ui::fonts::Face;
@@ -25,6 +26,16 @@ pub(crate) fn dsp_text(dsp: Option<rigwerk_audio::DspTime>) -> String {
             time.peak_share() * 100.0
         ),
         _ => "not running".to_owned(),
+    }
+}
+
+fn dsp_colour(colours: &Palette, time: rigwerk_audio::DspTime) -> Color32 {
+    if time.peak_share() >= crate::app::issues::DSP_ERROR_SHARE {
+        colours.error_text
+    } else if time.avg_share() >= crate::app::issues::DSP_WARN_SHARE {
+        colours.warn
+    } else {
+        colours.text2
     }
 }
 
@@ -226,6 +237,10 @@ impl RigWerkApp {
             None => lines.push("Graph buffer: none".to_owned()),
         }
         lines.extend(self.latency_budget().text_lines());
+        lines.push(format!(
+            "Callback: {}",
+            dsp_text(self.engine_total_dsp_time())
+        ));
         lines.push("Paths (chain latency · DSP load):".to_owned());
         for (info, dsp) in self.path_dsp_lines() {
             lines.push(format!(
@@ -479,7 +494,7 @@ impl RigWerkApp {
         if tab == crate::app::screen::DiagnosticsTab::Performance {
             ui.add_space(10.0);
             group(ui, width, |ui| {
-                ui.label(kicker("Paths · DSP load", &colours));
+                ui.label(kicker("DSP load", &colours));
                 ui.add_space(6.0);
                 egui::Grid::new("diagnostics_paths")
                     .num_columns(3)
@@ -500,21 +515,27 @@ impl RigWerkApp {
                                 TypeRole::GridHeader,
                             ));
                             let time = self.engine_path_dsp_time(info.slot).unwrap_or_default();
-                            let color = if time.peak_share() >= crate::app::issues::DSP_ERROR_SHARE
-                            {
-                                colours.error_text
-                            } else if time.avg_share() >= crate::app::issues::DSP_WARN_SHARE {
-                                colours.warn
-                            } else {
-                                colours.text2
-                            };
-                            ui.label(mono_line(dsp, color, TypeRole::GridHeader));
+                            ui.label(mono_line(
+                                dsp,
+                                dsp_colour(&colours, time),
+                                TypeRole::GridHeader,
+                            ));
                             ui.end_row();
                         }
+                        ui.label(sans("Callback", colours.text, TypeRole::Body));
+                        ui.label(mono_line("—", colours.text3, TypeRole::GridHeader));
+                        let total = self.engine_total_dsp_time();
+                        let colour = match self.issue_state.dsp.severity() {
+                            Some(IssueSeverity::Error) => colours.error_text,
+                            Some(IssueSeverity::Warning) => colours.warn,
+                            None => dsp_colour(&colours, total.unwrap_or_default()),
+                        };
+                        ui.label(mono_line(dsp_text(total), colour, TypeRole::GridHeader));
+                        ui.end_row();
                     });
                 ui.add_space(4.0);
                 ui.label(sans(
-                    "Time the mixer spends on each path's chain per buffer (channel maps, EQs, gate, effects), smoothed and as a peak that decays over about two seconds, against the buffer's time: the graph buffer on the PipeWire duplex path, the output buffer otherwise.",
+                    "Time the mixer spends on each path's chain per buffer (channel maps, EQs, gate, effects), smoothed and as a peak that decays over about two seconds, against the buffer's time. The callback row is the whole mixer run, staging, resampler and output map included. The buffer is the graph buffer on the PipeWire duplex path, the output buffer otherwise.",
                     colours.text3,
                     TypeRole::Secondary,
                 ));

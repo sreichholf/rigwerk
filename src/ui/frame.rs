@@ -428,14 +428,14 @@ impl RigWerkApp {
             )
             .show(ctx, |ui| {
                 ui.label(
-                    RichText::new("The chain needs a larger buffer")
+                    RichText::new("The callback needs a larger buffer")
                         .font(font(Face::Sans, TypeRole::Title))
                         .color(colours.text),
                 );
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(format!(
-                        "RigWerk runs the graph at {} frames ({current_ms:.1} ms). The effects use {:.0}% of that on average and {:.0}% at peak. A buffer that runs past this window cuts the output.",
+                        "RigWerk runs the graph at {} frames ({current_ms:.1} ms). The callback uses {:.0}% of that on average and {:.0}% at peak. A buffer that runs past this window cuts the output.",
                         prompt.current_frames,
                         prompt.avg_share * 100.0,
                         prompt.peak_share * 100.0,
@@ -446,7 +446,7 @@ impl RigWerkApp {
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(format!(
-                        "PipeWire fixes the graph buffer when the bridge opens, so the new size only applies after a restart. Restarting at {} frames ({target_ms:.1} ms) gives the chain that much time per buffer.",
+                        "PipeWire fixes the graph buffer when the bridge opens, so the new size only applies after a restart. Restarting at {} frames ({target_ms:.1} ms) gives the callback that much time per buffer.",
                         prompt.target_frames,
                     ))
                     .font(font(Face::Sans, TypeRole::Body))

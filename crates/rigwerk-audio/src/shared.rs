@@ -191,7 +191,7 @@ pub struct Shared {
     pub path_delay_ns: AtomicU64,
     /// Preallocated, so adding a path never allocates.
     pub paths: [PathControls; MAX_PATHS],
-    /// Peaks from different blocks do not add.
+    /// The mixer run, not the paths' sum.
     pub total_dsp: DspCell,
     /// Preallocated, so a callback never allocates for one.
     pub calibration: Calibration,

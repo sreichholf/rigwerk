@@ -424,7 +424,7 @@ impl AudioEngine {
         (time.block_ns > 0).then_some(time)
     }
 
-    /// Peaks from different blocks do not add.  `None` while no mixer runs.
+    /// The mixer run's wall clock.  `None` while no mixer runs.
     pub fn total_dsp_time(&self) -> Option<DspTime> {
         if !self.shared.running.load(Ordering::Relaxed) {
             return None;

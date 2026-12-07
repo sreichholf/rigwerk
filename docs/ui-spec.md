@@ -94,7 +94,7 @@ reads.
 | **Test click** | The sound *Measure latency* plays. | (click, alone) |
 | **Metronome** | Tempo, rhythm and level.  Its sound is the *metronome click*.  Each output picks the channels it plays on. | beat, click (alone) |
 | **Limiter** | The safety limiter on every output, holding −1 dBFS.  Its meter shows *reduction*. | (kept) |
-| **DSP load** | The share of the buffer time the chains take, per path and in total. | DSP time, % of quantum |
+| **DSP load** | The share of the buffer time a path's chain takes; in total, the callback row's. | DSP time, % of quantum |
 | **Session** | A saved setup: devices, paths, effects, outputs. | patch, preset |
 | **Layout** | A starting arrangement of paths and channel maps, applied to the current setup: *Single path*, *Dry L / Wet R*, *Blend clean*, *Dual amp*, *Per-output mixes*. | START FROM, card |
 | **Take** | One recording file.  It is named after the session. | (kept) |
@@ -1012,9 +1012,9 @@ warnings that allow it (not the limiter warning).  Filter: *All*, *Warnings*,
 From *Log*.  Tabs:
 
 - *Log*: newest first; *Copy* and *Export* write it oldest first.
-- *Performance*: DSP load per path and in total (average and peak against
-  the buffer time); per path and per effect, how many callbacks were skipped
-  or paused out of how many were tried; *Reset*.
+- *Performance*: DSP load per path and for the callback (average and peak
+  against the buffer time); per path and per effect, how many callbacks were
+  skipped or paused out of how many were tried; *Reset*.
 - *Latency*: the estimate's parts and the measurement's conditions.
 - *Scan*: device and plugin scan notes, restore problems.
 - *Status*: engine state, last error.

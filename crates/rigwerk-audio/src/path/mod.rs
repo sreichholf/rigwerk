@@ -283,8 +283,8 @@ impl LiveSlots {
     }
 }
 
-/// A DSP time per block, as the mixer publishes it: one path's, or every
-/// live path's together (`Shared::total_dsp`).
+/// A DSP time per block, as the mixer publishes it: one path's, or the
+/// mixer run's (`Shared::total_dsp`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DspTime {
     pub avg_ns: u32,
