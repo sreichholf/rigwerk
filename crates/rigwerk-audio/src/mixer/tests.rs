@@ -1253,40 +1253,6 @@ pub fn each_live_path_publishes_its_dsp_time_and_block_budget() {
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
-pub fn the_total_dsp_peak_is_the_worst_blocks_sum_not_the_sum_of_peaks() {
-    use super::path::DspMeter;
-    const MS: u64 = 1_000_000;
-    // Two paths that each spike once, in different blocks (10 ms each).
-    let blocks = [(8 * MS, MS), (MS, 8 * MS), (MS, MS)];
-    let (mut first, mut second, mut total) = (
-        DspMeter::default(),
-        DspMeter::default(),
-        DspMeter::default(),
-    );
-    let mut times = (Default::default(), Default::default(), Default::default());
-    for (a, b) in blocks {
-        times = (
-            first.push(a, 480, 48_000),
-            second.push(b, 480, 48_000),
-            total.push(a + b, 480, 48_000),
-        );
-    }
-    let (first, second, total) = times;
-    assert_eq!(total.block_ns, 10_000_000);
-    let summed_peaks = first.peak_ns as u64 + second.peak_ns as u64;
-    assert!(
-        summed_peaks > 15 * MS,
-        "each path kept its spike: {summed_peaks}"
-    );
-    assert!(
-        total.peak_ns as u64 <= 9 * MS && total.peak_ns as u64 > 8 * MS,
-        "the worst block took 9 ms: {}",
-        total.peak_ns
-    );
-    assert!(total.peak_share() < 0.95, "no block was nearly late");
-}
-
-#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn a_new_block_length_starts_the_dsp_meter_over() {
     use super::path::DspMeter;
     const MS: u64 = 1_000_000;
@@ -1310,8 +1276,34 @@ pub fn a_new_block_length_starts_the_dsp_meter_over() {
     assert_eq!(time.peak_ns as u64, 2 * MS);
 }
 
+/// The peak holds a spike for about two seconds, then the current block
+/// wins again.
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
-pub fn the_mixer_publishes_the_total_dsp_time_of_its_paths() {
+pub fn a_dsp_meter_peak_decays_over_about_two_seconds() {
+    use super::path::DspMeter;
+    const MS: u64 = 1_000_000;
+    let mut meter = DspMeter::default();
+    // 480 frames at 48 kHz: 10 ms blocks.  An 8 ms spike.
+    let mut time = meter.push(8 * MS, 480, 48_000);
+    assert_eq!(time.peak_ns as u64, 8 * MS);
+    // 100 blocks (1 s) later: exp(-0.5) ≈ 0.61 of the spike.
+    for _ in 0..100 {
+        time = meter.push(MS, 480, 48_000);
+    }
+    assert!(
+        time.peak_ns >= 4_800_000 && time.peak_ns <= 4_900_000,
+        "peak {} after 1 s",
+        time.peak_ns
+    );
+    // 10 s later the spike is below the current 1 ms block.
+    for _ in 0..1_000 {
+        time = meter.push(MS, 480, 48_000);
+    }
+    assert_eq!(time.peak_ns as u64, MS);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn the_mixer_publishes_the_whole_run_beside_its_paths() {
     let (mut mixer, shared) = two_path_mixer((0.5, -0.25), 2);
     mixer.prepare(480);
     assert_eq!(
@@ -1327,11 +1319,16 @@ pub fn the_mixer_publishes_the_total_dsp_time_of_its_paths() {
         total.avg_ns < total.block_ns,
         "two plain chains fit the block"
     );
+    assert!(total.peak_ns >= total.avg_ns);
     let paths: Vec<_> = (0..2).map(|slot| shared.paths[slot].dsp_time()).collect();
-    // Each block's total is the sum of the paths' times in that block, so
-    // its peak is at most the sum of their peaks (one ns of truncation each).
-    assert!(total.peak_ns <= paths[0].peak_ns + paths[1].peak_ns + 2);
-    assert!(total.peak_ns + 1 >= paths[0].peak_ns.max(paths[1].peak_ns));
+    // The total also ran the staging and the output map, so it is above the
+    // two paths together, not just above either one.
+    let chains: u64 = paths.iter().map(|time| u64::from(time.avg_ns)).sum();
+    assert!(
+        u64::from(total.avg_ns) > chains,
+        "total {} ns, chains {chains} ns",
+        total.avg_ns
+    );
     shared.reset();
     assert_eq!(
         shared.total_dsp.load(),

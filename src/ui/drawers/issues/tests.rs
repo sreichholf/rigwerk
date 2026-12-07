@@ -90,11 +90,11 @@ fn rows_offer_dismiss_for_warnings_and_show() {
     let tree = accesskit_frame(|ui| app.issues_strip(ui, 460.0));
     let _ = node_named(&tree, "Show: PipeWire did not take the buffer change");
     let _ = node_named(&tree, "Dismiss: PipeWire did not take the buffer change");
-    let _ = node_named(&tree, "Show: The chain overloads the output buffer");
+    let _ = node_named(&tree, "Show: The callback overloads the output buffer");
     assert!(
         tree.nodes.iter().all(|(_, node)| node
             .label()
-            .is_none_or(|label| !label.starts_with("Dismiss: The chain overloads"))),
+            .is_none_or(|label| !label.starts_with("Dismiss: The callback overloads"))),
         "an error has no Dismiss"
     );
 }

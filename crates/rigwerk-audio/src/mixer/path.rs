@@ -634,12 +634,11 @@ impl PathProcessor {
         now
     }
 
-    /// Returns the measured time, ns, for the mixer's total.  Atomics only.
-    pub(super) fn publish_dsp(&mut self, controls: &PathControls, frames: usize, rate: u32) -> u64 {
+    /// Publishes this block's path time.  Atomics only.
+    pub(super) fn publish_dsp(&mut self, controls: &PathControls, frames: usize, rate: u32) {
         let measured = self.dsp_block_ns;
         self.dsp_block_ns = 0;
         controls.store_dsp_time(self.dsp.push(measured, frames, rate));
-        measured
     }
 
     /// A chunk the chain cannot run plays its input delayed by the plugin

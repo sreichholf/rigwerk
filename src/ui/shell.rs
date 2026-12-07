@@ -523,7 +523,9 @@ impl RigWerkApp {
                 if let Some(load) = self.engine_total_dsp_time() {
                     let load_text =
                         status_text(ui.ctx(), &format!("{:.0} %", load.avg_share() * 100.0));
-                    ui.label(load_text);
+                    ui.label(load_text).on_hover_text(
+                        "The mixer's share of the buffer time: staging, paths, mix and output map",
+                    );
                 }
                 if let Some(line) = self.recent_log_line(now) {
                     ui.add(

@@ -298,7 +298,7 @@ banner with *Rescan* and *Open Setup*.
 
 The **diagnostics sheet** opens from *Log*. Its tabs are the activity log
 (newest first; Copy and Export write it oldest first), performance (DSP
-load per path and in total, skipped buffers, reset), the latency estimate
+load per path and for the callback, skipped buffers, reset), the latency estimate
 and the measurement's conditions, the scan notes, and the engine status
 with the last error.
 

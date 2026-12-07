@@ -443,7 +443,7 @@ fn a_stopped_bridge_uses_the_window_and_a_missing_device_the_banner() {
 #[test]
 fn the_overload_banner_dismisses() {
     let mut app = blank_app();
-    app.chrome.error_title = Some("Paths overload the output buffer".to_owned());
+    app.chrome.error_title = Some("The callback overloads the output buffer".to_owned());
     click_error_banner(&mut app, "Dismiss");
     assert!(app.chrome.error_dismissed);
 }

@@ -398,7 +398,7 @@ fn reading_the_issues_does_not_move_the_dsp_latches() {
     for _ in 0..3 {
         let issues = app.live_issues();
         assert_eq!(issues.len(), 1, "{issues:?}");
-        assert_eq!(issues[0].title, "The chain overloads the output buffer");
+        assert_eq!(issues[0].title, "The callback overloads the output buffer");
         assert_eq!(issues[0].anchor, Anchor::Path(app.path_slots()[0]));
         assert_eq!(issues[0].severity, IssueSeverity::Warning);
     }
@@ -443,7 +443,7 @@ fn a_new_error_sets_the_banner_and_a_warning_does_not() {
     app.expand_on_new_error();
     assert_eq!(
         app.chrome.error_title.as_deref(),
-        Some("Paths overload the output buffer")
+        Some("The callback overloads the output buffer")
     );
     app.chrome.error_dismissed = true;
     app.expand_on_new_error();
