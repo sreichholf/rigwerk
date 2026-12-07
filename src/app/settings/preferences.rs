@@ -729,6 +729,9 @@ pub(crate) fn sanitize_session(session: &mut Session) {
     if let Some(gate) = session.gate.as_mut() {
         *gate = gate.sanitized();
     }
+    for plugin in &mut session.plugins {
+        plugin.sanitize();
+    }
     if !session.paths.is_empty() {
         sanitize_paths(&mut session.paths);
     }

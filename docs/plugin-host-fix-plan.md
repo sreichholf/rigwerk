@@ -17,7 +17,13 @@ defer the channel-layout policy choice. Preserve the review as a snapshot.
   full clippy and full tests passed (2,175 passed, four hardware tests ignored).
   Metadata budgets cover raw files, expanded triples, parameter tables and
   browser rows. Unix symlink tests and real fixtures were not exercised locally.
-- Phase 2: authorized; starts after the Phase 1 PR opens.
+- Phase 1 PR: [#177](https://github.com/sreichholf/rigwerk/pull/177).
+- Phase 2: complete on `plugins/preserve-saved-plugin-state`, stacked on
+  Phase 1. Implementation and full-phase reviews settled. Formatting, full
+  clippy and full tests passed (2,189 passed, four hardware tests ignored);
+  18 real VST3 fixture tests and the AGain Windows editor test passed.
+  The native refusal test verifies saved gain in rendered audio; the fake
+  matrix verifies protocol results and parameter delivery.
 - Phases 3–5: not started. Each starts only after the previous phase's
   implementation, review fixes, repository checks and full-phase review finish.
 - Open one PR per completed phase; dependent phases use stacked branches.
@@ -44,10 +50,11 @@ plugin.
 | 11 | Confirmed, broader than reported | `lv2/worker.rs::drain_requests` drains until empty even if each `work` enqueues another request. Load calls it synchronously. The normal worker and teardown use it too: `finish`'s outer `TEARDOWN_ROUNDS` cannot bound an inner drain that never returns. |
 | 12 | Confirmed policy difference; defer rejection | VST3 rejects wide main buses in `vst3/controller.rs`; CLAP explicitly supports first-two-channel handling in `clap/ports.rs`, and LV2 truncates main channels in `lv2/ports.rs`. This is existing behavior, not an accidental buffer-layout mismatch. Rejecting these effects would change compatibility. |
 
-Additional correction to #1: returning a save error does not by itself ensure
-a retry. `plugins/load.rs::Capture::leaves_stale` excludes `Failed`, and
-`plugins/handle.rs::capture_state` can clear staleness after failure. Verify
-retry behavior through the handle, not just the controller's dirty flag.
+Additional correction to #1: `PluginHandle::wants_capture` checks both
+`state_stale` and the shared dirty flag. Existing component save failures
+already retry because they re-mark that flag; controller failures do not.
+Component `kNotImplemented` also re-marks it, causing unsupported state to retry.
+Verify the actual handle predicate and preservation of the last good blob.
 
 Protocol checks: [CLAP host callbacks](https://github.com/free-audio/clap/blob/main/include/clap/host.h),
 [parameter rules](https://github.com/free-audio/clap/blob/main/include/clap/ext/params.h),
@@ -150,7 +157,7 @@ validation; Phase 4 is independent. Phase 5 closes the review after those fixes.
 
 ## Verification and completion
 
-Validation run on this branch:
+Initial validation at `8c9a2a5c`:
 
 - `cargo test -p rigwerk-plugins --locked`: 283 passed; doc tests passed.
 - `cargo clippy -p rigwerk-plugins --all-targets --locked -- -D warnings`: passed.

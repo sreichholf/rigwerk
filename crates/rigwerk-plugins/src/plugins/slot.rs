@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use super::handle::{LoadedPlugin, PluginHandle};
 use super::load::{load_plugin, MAX_BLOCK};
-use super::pref::{PluginPref, PluginView};
+use super::pref::{sanitized_mix, PluginPref, PluginView};
 use super::LockStats;
 use super::MAX_ALIGN;
 use rigwerk_core::delay::{Declick, DelayLine, DelayTap};
@@ -55,7 +55,7 @@ pub const RELOAD_WINDOW_MS: u64 = 10_000;
 impl SlotControls {
     pub fn new(pref: &PluginPref) -> Self {
         Self {
-            mix: AtomicU32::new(pref.mix.clamp(0.0, 1.0).to_bits()),
+            mix: AtomicU32::new(sanitized_mix(pref.mix).to_bits()),
             bypass: AtomicBool::new(pref.bypass),
             attempts: AtomicU64::new(0),
             paused: AtomicU64::new(0),
@@ -69,12 +69,8 @@ impl SlotControls {
     }
 
     pub fn set_mix(&self, mix: f32) {
-        let mix = if mix.is_nan() {
-            1.0
-        } else {
-            mix.clamp(0.0, 1.0)
-        };
-        self.mix.store(mix.to_bits(), Ordering::Relaxed);
+        self.mix
+            .store(sanitized_mix(mix).to_bits(), Ordering::Relaxed);
     }
 
     pub fn bypass(&self) -> bool {

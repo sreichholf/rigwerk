@@ -231,6 +231,7 @@ impl PathPref {
         }
         self.colour %= MAX_PATHS as u8;
         for plugin in &mut self.plugins {
+            plugin.sanitize();
             if plugin.name.trim().is_empty() {
                 plugin.name = std::path::Path::new(&plugin.path)
                     .file_stem()

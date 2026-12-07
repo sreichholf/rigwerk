@@ -1979,6 +1979,84 @@ fn paths_are_capped_and_sanitized_on_load() {
     assert_eq!(preferences.selected_path, 3);
 }
 
+const INVALID_PLUGIN_NUMBERS: &str = r#"(path:"amp.vst3",name:"Amp",mix:NaN,
+    params:[(id:10,value:NaN),(id:11,value:inf),(id:12,value:-inf),
+            (id:13,value:-0.25),(id:14,value:1.5),(id:15,value:0.25)],
+    state:Some((version:7,data:"opaque state kept exactly",
+        params:[(id:10,value:NaN),(id:11,value:inf),(id:12,value:-inf),
+                (id:13,value:-0.25),(id:14,value:1.5),(id:15,value:0.25)])))"#;
+
+fn assert_sanitized_plugin_numbers(plugin: &PluginPref) {
+    assert_eq!(plugin.mix, 1.0);
+    let values = |params: &[rigwerk_audio::plugins::PluginParamPref]| {
+        params
+            .iter()
+            .map(|param| (param.id, param.value))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(values(&plugin.params), [(13, 0.0), (14, 1.0), (15, 0.25)]);
+    let state = plugin.state.as_ref().expect("opaque state retained");
+    assert_eq!(state.version, 7);
+    assert_eq!(state.data, "opaque state kept exactly");
+    assert_eq!(values(&state.params), [(13, 0.0), (14, 1.0), (15, 0.25)]);
+}
+
+#[test]
+fn plugin_numeric_preferences_are_sanitized_on_load() {
+    let raw = format!(
+        "(paths:[(plugins:[{0}]),(plugins:[{0}])],sessions:[(name:\"Saved\",paths:[(plugins:[{0}])])])",
+        INVALID_PLUGIN_NUMBERS
+    );
+    let loaded = load_preferences(Some(&raw), BACKUP);
+    assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
+    let preferences = loaded.preferences.expect("readable");
+    for path in &preferences.paths {
+        assert_sanitized_plugin_numbers(&path.plugins[0]);
+    }
+    assert_sanitized_plugin_numbers(&preferences.sessions[0].paths[0].plugins[0]);
+}
+
+#[test]
+fn plugin_mix_preferences_are_sanitized_on_load() {
+    for (mix, expected) in [
+        ("NaN", 1.0),
+        ("-inf", 0.0),
+        ("inf", 1.0),
+        ("-0.5", 0.0),
+        ("0.25", 0.25),
+        ("1.5", 1.0),
+    ] {
+        let raw = format!(r#"(paths:[(plugins:[(path:"amp.vst3",mix:{mix})])])"#);
+        let loaded = load_preferences(Some(&raw), BACKUP);
+        assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
+        let preferences = loaded.preferences.expect("readable");
+        assert_eq!(preferences.paths[0].plugins[0].mix, expected);
+    }
+}
+
+#[test]
+fn legacy_plugin_numeric_preferences_are_sanitized_on_load() {
+    let raw = format!(
+        "(plugins:[{0}],sessions:[(name:\"Legacy\",plugins:[{0}])])",
+        INVALID_PLUGIN_NUMBERS
+    );
+    let loaded = load_preferences(Some(&raw), BACKUP);
+    assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
+    let preferences = loaded.preferences.expect("readable");
+    assert_sanitized_plugin_numbers(&preferences.paths[0].plugins[0]);
+    assert_sanitized_plugin_numbers(&preferences.sessions[0].paths[0].plugins[0]);
+}
+
+#[test]
+fn direct_session_sanitization_repairs_legacy_plugin_numbers() {
+    let mut session = Session {
+        plugins: vec![ron::from_str(INVALID_PLUGIN_NUMBERS).expect("plugin")],
+        ..Session::default()
+    };
+    sanitize_session(&mut session);
+    assert_sanitized_plugin_numbers(&session.plugins[0]);
+}
+
 fn measured_latency() -> MeasuredLatency {
     MeasuredLatency {
         latency_ms: 21.5,

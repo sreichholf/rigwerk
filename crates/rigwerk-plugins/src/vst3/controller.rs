@@ -128,9 +128,31 @@ fn stream(bytes: Vec<u8>) -> (ComWrapper<MemoryStream>, ComPtr<IBStream>) {
     (stream, pointer)
 }
 
-/// `kResultOk`, or a call the plugin does not implement.
-fn ok_or_absent(result: i32) -> bool {
-    result == kResultOk || result == kNotImplemented
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static TEST_CONTROLLER: std::cell::RefCell<Option<ComPtr<IEditController>>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn assemble_with_controller_for_test(
+    component: ComPtr<IComponent>,
+    controller: ComPtr<IEditController>,
+    sample_rate: u32,
+    restore: &Restore<'_>,
+    shared: &Arc<PluginShared>,
+) -> Result<Vst3Loaded, String> {
+    struct ClearController;
+    impl Drop for ClearController {
+        fn drop(&mut self) {
+            TEST_CONTROLLER.with(|pending| pending.borrow_mut().take());
+        }
+    }
+    TEST_CONTROLLER.with(|pending| {
+        assert!(pending.borrow().is_none());
+        *pending.borrow_mut() = Some(controller);
+    });
+    let _clear = ClearController;
+    Vst3Controller::assemble(component, None, sample_rate, restore, shared)
 }
 
 impl Vst3Controller {
@@ -300,6 +322,10 @@ impl Vst3Controller {
     /// The component itself, or the class it names.  With neither, the
     /// plugin loads with no parameters and no editor.
     unsafe fn open_controller(&mut self, module: Option<&Vst3Module>) -> Result<(), String> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(controller) = TEST_CONTROLLER.with(|pending| pending.borrow_mut().take()) {
+            return unsafe { self.connect_controller(controller) };
+        }
         if let Some(controller) = self.component.cast::<IEditController>() {
             self.controller = Some(controller);
             self.single = true;
@@ -317,6 +343,13 @@ impl Vst3Controller {
         else {
             return Ok(());
         };
+        unsafe { self.connect_controller(controller) }
+    }
+
+    unsafe fn connect_controller(
+        &mut self,
+        controller: ComPtr<IEditController>,
+    ) -> Result<(), String> {
         // SAFETY: a new controller and the static host context.
         if unsafe { controller.initialize(host_context()) } != kResultOk {
             return Err("The VST3 plugin's controller refused to start.".to_owned());
@@ -358,7 +391,7 @@ impl Vst3Controller {
             let Some(blob) = blob else {
                 if let (Some(controller), false) = (&self.controller, self.single) {
                     let (written, pointer) = stream(Vec::new());
-                    if ok_or_absent(self.component.getState(pointer.as_ptr())) {
+                    if self.component.getState(pointer.as_ptr()) == kResultOk {
                         let (_read, pointer) = stream(written.bytes());
                         controller.setComponentState(pointer.as_ptr());
                     }
@@ -366,17 +399,21 @@ impl Vst3Controller {
                 return false;
             };
             let (_component, pointer) = stream(blob.component.clone());
-            if !ok_or_absent(self.component.setState(pointer.as_ptr())) {
+            if self.component.setState(pointer.as_ptr()) != kResultOk {
                 return false;
             }
             if let Some(controller) = &self.controller {
                 if !self.single {
                     let (_component, pointer) = stream(blob.component);
-                    controller.setComponentState(pointer.as_ptr());
+                    if controller.setComponentState(pointer.as_ptr()) != kResultOk {
+                        return false;
+                    }
                 }
                 if let Some(state) = blob.controller {
                     let (_controller, pointer) = stream(state);
-                    controller.setState(pointer.as_ptr());
+                    if controller.setState(pointer.as_ptr()) != kResultOk {
+                        return false;
+                    }
                 }
             }
             true
@@ -665,21 +702,34 @@ impl Vst3Controller {
 
     /// Component state, and a separate controller's.  `getState` is
     /// allowed while the audio thread processes.
-    pub fn save_state(&self) -> Result<Vec<u8>, String> {
+    pub fn save_state(&self) -> StateSave {
         // Cleared first, so a change marked during the save is seen again.
         self.shared.take_state_dirty();
         // SAFETY: live objects; the streams are live for each call.
         let blob = unsafe {
             let (component, pointer) = stream(Vec::new());
-            if self.component.getState(pointer.as_ptr()) != kResultOk {
-                self.shared.mark_state_dirty();
-                return Err("The VST3 plugin does not save its state.".to_owned());
+            match self.component.getState(pointer.as_ptr()) {
+                result if result == kResultOk => {}
+                result if result == kNotImplemented => return StateSave::Unavailable,
+                result => {
+                    eprintln!(
+                        "[plugins] The VST3 plugin refused to save component state ({result})."
+                    );
+                    return StateSave::Deferred;
+                }
             }
             // A single component's controller state is the same blob.
             let controller = match (&self.controller, self.single) {
                 (Some(controller), false) => {
                     let (written, pointer) = stream(Vec::new());
-                    (controller.getState(pointer.as_ptr()) == kResultOk).then(|| written.bytes())
+                    match controller.getState(pointer.as_ptr()) {
+                        result if result == kResultOk => Some(written.bytes()),
+                        result if result == kNotImplemented => None,
+                        result => {
+                            eprintln!("[plugins] The VST3 plugin refused to save controller state ({result}).");
+                            return StateSave::Deferred;
+                        }
+                    }
                 }
                 _ => None,
             };
@@ -688,7 +738,13 @@ impl Vst3Controller {
                 controller,
             }
         };
-        encode_state(&blob)
+        match encode_state(&blob) {
+            Ok(bytes) => StateSave::Saved(bytes),
+            Err(error) => {
+                eprintln!("[plugins] {error}");
+                StateSave::Unavailable
+            }
+        }
     }
 
     /// A failed reactivation leaves the component inactive for good.
@@ -857,13 +913,7 @@ impl PluginHostUi for Vst3Controller {
         let pushed = io.out.pushed();
         self.apply_edits(io.edits, io.views, io.saved, io.undelivered, pushed);
         io.undelivered.settle(io.out.applied());
-        match self.save_state() {
-            Ok(bytes) => finish_capture(io, StateSave::Saved(bytes), self.state_holds_params()),
-            Err(error) => {
-                eprintln!("[plugins] {error}");
-                Capture::Failed
-            }
-        }
+        finish_capture(io, self.save_state(), self.state_holds_params())
     }
 
     fn service(&mut self, io: &mut HostIo<'_>) -> bool {

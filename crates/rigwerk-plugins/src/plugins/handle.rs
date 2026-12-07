@@ -688,9 +688,8 @@ impl PluginHandle {
         self.ui().state_stale || self.0.shared.state_dirty()
     }
 
-    /// A failed capture keeps the previous blob and is not retried until a
-    /// control changes.  A deferred one (values still queued, or a CLAP
-    /// save off the main thread) stays stale so the next save retries.
+    /// Unsupported state keeps the previous blob until a control changes.
+    /// Pending values and temporary failures keep it stale for the next save.
     /// Under the UI lock only, so the audio callback keeps the effect.
     ///
     /// Captures even while values are queued: the processor is on the
