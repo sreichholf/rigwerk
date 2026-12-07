@@ -73,8 +73,7 @@ pub enum Capture {
     Saved(PluginState),
     /// The plugin cannot save its state; the previous blob is kept.
     Failed,
-    /// Values are still queued, so the blob would be older than the saved
-    /// parameters.  The slot stays stale and the next save tries again.
+    /// Outstanding values or a temporary failure require another capture.
     Deferred,
 }
 
@@ -106,15 +105,27 @@ impl<'a> Restore<'a> {
 
     /// `None` asks for the parameter's default.
     pub fn params(&self, state_loaded: bool) -> Vec<(u32, Option<f64>)> {
-        let snapshot = if state_loaded {
-            self.pref
-                .state
-                .as_ref()
-                .map(|state| state.params.as_slice())
-        } else {
-            None
-        };
-        params_to_restore(&self.pref.params, snapshot)
+        let snapshot = self
+            .pref
+            .state
+            .as_ref()
+            .map(|state| state.params.as_slice());
+        if state_loaded {
+            return params_to_restore(&self.pref.params, snapshot);
+        }
+        let mut values = params_to_restore(&self.pref.params, None);
+        // A refused restore may have applied part of the blob already.
+        if let Some(snapshot) = snapshot {
+            values.extend(
+                snapshot
+                    .iter()
+                    .filter(|captured| {
+                        !self.pref.params.iter().any(|saved| saved.id == captured.id)
+                    })
+                    .map(|captured| (captured.id, None)),
+            );
+        }
+        values
     }
 }
 
@@ -149,6 +160,9 @@ pub fn params_to_restore(
         .chain(reset.map(|captured| (captured.id, None)))
         .collect()
 }
+
+#[cfg(test)]
+mod tests;
 
 /// Every writable control away from its default, plus a saved entry the
 /// plugin does not list (hidden or renamed), which a sync must not

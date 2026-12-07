@@ -40,3 +40,25 @@ pub fn a_park_dropped_off_the_main_thread_destroys_nothing() {
         "the slots were forgotten, not destroyed"
     );
 }
+
+#[test]
+fn initial_plugin_mix_matches_later_mix_updates() {
+    for (mix, expected) in [
+        (f32::NAN, 1.0),
+        (f32::NEG_INFINITY, 0.0),
+        (f32::INFINITY, 1.0),
+        (-0.5, 0.0),
+        (0.25, 0.25),
+        (1.5, 1.0),
+    ] {
+        let pref = crate::plugins::PluginPref {
+            mix,
+            ..Default::default()
+        };
+        let initial = super::SlotControls::new(&pref);
+        let updated = super::SlotControls::new(&Default::default());
+        updated.set_mix(mix);
+        assert_eq!(initial.mix(), expected);
+        assert_eq!(updated.mix(), expected);
+    }
+}

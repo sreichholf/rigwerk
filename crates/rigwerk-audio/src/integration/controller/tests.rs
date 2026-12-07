@@ -1,7 +1,9 @@
 // A Rust stand-in, through `Vst3Controller::assemble` and `LoadedPlugin`,
 // so restart, edit, and state are tested without a plugin binary.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{
+    AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering::SeqCst,
+};
 use std::sync::{Arc, Mutex};
 
 use ::vst3::Steinberg::Vst::{
@@ -13,15 +15,17 @@ use ::vst3::Steinberg::Vst::{
 };
 use ::vst3::Steinberg::{char16, int16, kResultTrue, IPlugFrame, IPlugViewTrait, ViewRect};
 use ::vst3::Steinberg::{
-    kInvalidArgument, kResultFalse, kResultOk, tresult, FIDString, FUnknown, IBStream,
-    IBStreamTrait, IPlugView, IPluginBaseTrait, TBool, TUID,
+    kInvalidArgument, kNotImplemented, kResultFalse, kResultOk, tresult, FIDString, FUnknown,
+    IBStream, IBStreamTrait, IPlugView, IPluginBaseTrait, TBool, TUID,
 };
 use ::vst3::{Class, ComPtr, ComRef, ComWrapper};
 
 use rigwerk_plugins::plugins::{
     LoadedPlugin, PluginHandle, PluginPref, PluginShared, Restore, Saved,
 };
-use rigwerk_plugins::vst3::controller::{layout_for_test, Vst3Controller};
+use rigwerk_plugins::vst3::controller::{
+    assemble_with_controller_for_test, layout_for_test, Vst3Controller,
+};
 #[cfg(target_os = "linux")]
 use rigwerk_plugins::vst3::Vst3Editor;
 use rigwerk_plugins::vst3::{IO_CHANGED, LATENCY_CHANGED, PARAM_VALUES_CHANGED, RELOAD_COMPONENT};
@@ -71,6 +75,15 @@ pub struct Fake {
     inside: AtomicBool,
     /// Empty blocks (`numSamples = 0`) asked of it.
     flushes: AtomicUsize,
+    restore_result: AtomicI32,
+    save_result: AtomicI32,
+    saves: AtomicUsize,
+    sync_result: AtomicI32,
+    controller_restore_result: AtomicI32,
+    controller_save_result: AtomicI32,
+    controller_saves: AtomicUsize,
+    syncs: AtomicUsize,
+    controller_state: AtomicU64,
 }
 
 impl Fake {
@@ -78,6 +91,8 @@ impl Fake {
         let fake = Self::default();
         fake.value.store(0.5f64.to_bits(), SeqCst);
         fake.gain.store(0.5f64.to_bits(), SeqCst);
+        fake.controller_save_result.store(kNotImplemented, SeqCst);
+        fake.controller_state.store(0.4f64.to_bits(), SeqCst);
         fake
     }
 
@@ -181,6 +196,10 @@ impl IComponentTrait for Fake {
         kResultOk
     }
     unsafe fn setState(&self, state: *mut IBStream) -> tresult {
+        let result = self.restore_result.load(SeqCst);
+        if result != kResultOk {
+            return result;
+        }
         let mut bytes = [0u8; 8];
         let mut read = 0;
         // SAFETY: the host's live stream and a writable buffer.
@@ -206,6 +225,11 @@ impl IComponentTrait for Fake {
         kResultOk
     }
     unsafe fn getState(&self, state: *mut IBStream) -> tresult {
+        self.saves.fetch_add(1, SeqCst);
+        let result = self.save_result.load(SeqCst);
+        if result != kResultOk {
+            return result;
+        }
         let mut bytes = self.gain().to_le_bytes();
         let mut written = 0;
         // SAFETY: the host's live stream and a readable buffer.
@@ -301,14 +325,50 @@ impl IAudioProcessorTrait for Fake {
 }
 
 impl IEditControllerTrait for Fake {
-    unsafe fn setComponentState(&self, _state: *mut IBStream) -> tresult {
+    unsafe fn setComponentState(&self, state: *mut IBStream) -> tresult {
+        self.syncs.fetch_add(1, SeqCst);
+        let result = self.sync_result.load(SeqCst);
+        if result != kResultOk {
+            return result;
+        }
+        let mut bytes = [0u8; 8];
+        let mut read = 0;
+        let stream = unsafe { ComRef::from_raw(state) }.expect("a stream");
+        unsafe { stream.read(bytes.as_mut_ptr().cast(), 8, &mut read) };
+        if read != 8 {
+            return kResultFalse;
+        }
+        self.value
+            .store(f64::from_le_bytes(bytes).to_bits(), SeqCst);
         kResultOk
     }
-    unsafe fn setState(&self, _state: *mut IBStream) -> tresult {
+    unsafe fn setState(&self, state: *mut IBStream) -> tresult {
+        let result = self.controller_restore_result.load(SeqCst);
+        if result != kResultOk {
+            return result;
+        }
+        let mut bytes = [0u8; 8];
+        let mut read = 0;
+        let stream = unsafe { ComRef::from_raw(state) }.expect("a stream");
+        unsafe { stream.read(bytes.as_mut_ptr().cast(), 8, &mut read) };
+        if read != 8 {
+            return kResultFalse;
+        }
+        self.controller_state
+            .store(f64::from_le_bytes(bytes).to_bits(), SeqCst);
         kResultOk
     }
-    unsafe fn getState(&self, _state: *mut IBStream) -> tresult {
-        kResultFalse
+    unsafe fn getState(&self, state: *mut IBStream) -> tresult {
+        self.controller_saves.fetch_add(1, SeqCst);
+        let result = self.controller_save_result.load(SeqCst);
+        if result != kResultOk {
+            return result;
+        }
+        let mut bytes = f64::from_bits(self.controller_state.load(SeqCst)).to_le_bytes();
+        let mut written = 0;
+        let stream = unsafe { ComRef::from_raw(state) }.expect("a stream");
+        unsafe { stream.write(bytes.as_mut_ptr().cast(), 8, &mut written) };
+        kResultOk
     }
     unsafe fn getParameterCount(&self) -> i32 {
         1 + self.extra_ids.lock().unwrap().len() as i32
@@ -475,6 +535,38 @@ pub fn load_current(fake: &ComWrapper<Fake>, pref: &PluginPref, rate: u32) -> (L
 
 pub fn new_fake() -> ComWrapper<Fake> {
     ComWrapper::new(Fake::new())
+}
+
+fn load_separate(
+    fake: &ComWrapper<Fake>,
+    controller: &ComWrapper<Fake>,
+    pref: &PluginPref,
+) -> (LoadedPlugin, bool) {
+    let shared = Arc::new(PluginShared::new(0));
+    let restore = Restore::from_pref(pref);
+    let loaded = assemble_with_controller_for_test(
+        fake.to_com_ptr::<IComponent>().expect("component"),
+        controller
+            .to_com_ptr::<IEditController>()
+            .expect("controller"),
+        48_000,
+        &restore,
+        &shared,
+    )
+    .expect("separate controller load");
+    let current = loaded.state_current;
+    (
+        LoadedPlugin::vst3(
+            loaded,
+            shared,
+            Saved {
+                params: pref.params.clone(),
+                state: pref.state.clone(),
+                stale: !current,
+            },
+        ),
+        current,
+    )
 }
 
 /// Runs `blocks` processed chunks of silence.
@@ -1278,4 +1370,201 @@ pub fn a_bypassed_plugin_that_refuses_empty_blocks_is_not_asked_every_chunk() {
     path.set_plugin_bypass(1, false);
     run_path(&path, 1);
     assert_eq!(bypassed.gain(), 0.3);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_refused_vst3_component_state_reapplies_the_saved_controls() {
+    let _main = crate::claim_main_thread();
+    for result in [kResultFalse, kNotImplemented] {
+        let fake = new_fake();
+        fake.restore_result.store(result, SeqCst);
+        let params = vec![rigwerk_plugins::plugins::PluginParamPref {
+            id: GAIN,
+            value: 0.8,
+        }];
+        let pref = PluginPref {
+            state: Some(rigwerk_plugins::plugins::PluginState::capture(
+                &0.8f64.to_le_bytes(),
+                &params,
+            )),
+            params,
+            ..PluginPref::default()
+        };
+        let (mut plugin, current) = load_current(&fake, &pref, 48_000);
+        assert!(!current, "the component refused the blob: {result}");
+        run(&mut plugin, 1);
+        assert_eq!(fake.gain(), 0.8);
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_temporary_vst3_save_failure_preserves_the_blob_and_retries() {
+    let _main = crate::claim_main_thread();
+    let fake = new_fake();
+    let plugin = load(&fake, &PluginPref::default());
+    let handle = plugin.handle();
+    handle.capture_state();
+    let previous = handle.saved().1.expect("first capture");
+    fake.gain.store(0.7f64.to_bits(), SeqCst);
+    fake.save_result.store(kResultFalse, SeqCst);
+    handle.mark_state_stale();
+    handle.capture_state();
+    assert_eq!(handle.saved().1, Some(previous));
+    assert!(handle.wants_capture(), "a refused capture must be retried");
+    fake.save_result.store(kResultOk, SeqCst);
+    handle.capture_state();
+    assert!(!handle.wants_capture());
+    let captured = handle.saved().1.expect("retried capture");
+    let restored = new_fake();
+    let mut plugin = load(
+        &restored,
+        &PluginPref {
+            state: Some(captured),
+            ..PluginPref::default()
+        },
+    );
+    run(&mut plugin, 1);
+    assert_eq!(restored.gain(), 0.7);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn an_unsupported_vst3_save_is_not_retried_without_another_change() {
+    let _main = crate::claim_main_thread();
+    let fake = new_fake();
+    fake.save_result.store(kNotImplemented, SeqCst);
+    let plugin = load(&fake, &PluginPref::default());
+    let handle = plugin.handle();
+    handle.capture_state();
+    assert!(!handle.wants_capture());
+    for _ in 0..3 {
+        handle.service();
+        if handle.wants_capture() {
+            handle.capture_state();
+        }
+    }
+    assert_eq!(fake.saves.load(SeqCst), 1);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_refused_vst3_controller_restore_falls_back_to_saved_values_or_defaults() {
+    let _main = crate::claim_main_thread();
+    use rigwerk_plugins::plugins::{PluginParamPref, PluginState};
+    use rigwerk_plugins::vst3::stream::{encode_state, StateBlob};
+    for (sync, controller_result) in [
+        (kResultFalse, kResultOk),
+        (kNotImplemented, kResultOk),
+        (kResultOk, kResultFalse),
+        (kResultOk, kNotImplemented),
+    ] {
+        for use_default in [false, true] {
+            let fake = new_fake();
+            let controller = new_fake();
+            controller.sync_result.store(sync, SeqCst);
+            controller
+                .controller_restore_result
+                .store(controller_result, SeqCst);
+            let captured = vec![PluginParamPref {
+                id: GAIN,
+                value: 0.9,
+            }];
+            let bytes = encode_state(&StateBlob {
+                component: 0.9f64.to_le_bytes().to_vec(),
+                controller: Some(0.6f64.to_le_bytes().to_vec()),
+            })
+            .expect("blob");
+            let pref = PluginPref {
+                params: if use_default {
+                    Vec::new()
+                } else {
+                    captured.clone()
+                },
+                state: Some(PluginState::capture(&bytes, &captured)),
+                ..PluginPref::default()
+            };
+            let (mut plugin, current) = load_separate(&fake, &controller, &pref);
+            assert!(
+                !current,
+                "refused controller state must not suppress fallback"
+            );
+            run(&mut plugin, 1);
+            assert_eq!(fake.gain(), if use_default { 0.5 } else { 0.9 });
+        }
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_temporary_vst3_controller_save_failure_keeps_the_last_blob_for_retry() {
+    let _main = crate::claim_main_thread();
+    let fake = new_fake();
+    let controller = new_fake();
+    controller.controller_save_result.store(kResultOk, SeqCst);
+    let (plugin, _) = load_separate(&fake, &controller, &PluginPref::default());
+    let handle = plugin.handle();
+    handle.capture_state();
+    let previous = handle.saved().1.expect("first capture");
+    controller.controller_state.store(0.7f64.to_bits(), SeqCst);
+    controller
+        .controller_save_result
+        .store(kResultFalse, SeqCst);
+    handle.mark_state_stale();
+    handle.capture_state();
+    assert_eq!(handle.saved().1, Some(previous));
+    assert!(handle.wants_capture());
+    controller.controller_save_result.store(kResultOk, SeqCst);
+    handle.capture_state();
+    assert!(!handle.wants_capture());
+    let captured = handle.saved().1.expect("retried capture");
+    let restored = new_fake();
+    let restored_controller = new_fake();
+    let (_plugin, current) = load_separate(
+        &restored,
+        &restored_controller,
+        &PluginPref {
+            state: Some(captured),
+            ..PluginPref::default()
+        },
+    );
+    assert!(current);
+    assert_eq!(
+        f64::from_bits(restored_controller.controller_state.load(SeqCst)),
+        0.7
+    );
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_component_only_vst3_blob_round_trips_with_an_optional_controller_save() {
+    let _main = crate::claim_main_thread();
+    let fake = new_fake();
+    fake.gain.store(0.8f64.to_bits(), SeqCst);
+    let controller = new_fake();
+    let (plugin, _) = load_separate(&fake, &controller, &PluginPref::default());
+    let handle = plugin.handle();
+    handle.capture_state();
+    assert!(!handle.wants_capture());
+    let state = handle.saved().1.expect("component-only capture");
+    let restored = new_fake();
+    let restored_controller = new_fake();
+    let (mut plugin, current) = load_separate(
+        &restored,
+        &restored_controller,
+        &PluginPref {
+            state: Some(state),
+            ..PluginPref::default()
+        },
+    );
+    assert!(current);
+    run(&mut plugin, 1);
+    assert_eq!(restored.gain(), 0.8);
+    assert_eq!(restored_controller.value(), 0.8);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn an_unsupported_component_save_does_not_sync_an_empty_vst3_state() {
+    let _main = crate::claim_main_thread();
+    let fake = new_fake();
+    fake.save_result.store(kNotImplemented, SeqCst);
+    let controller = new_fake();
+    let (_plugin, current) = load_separate(&fake, &controller, &PluginPref::default());
+    assert!(!current);
+    assert_eq!(controller.syncs.load(SeqCst), 0);
 }

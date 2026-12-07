@@ -167,6 +167,34 @@ pub struct PluginPref {
     pub state: Option<PluginState>,
 }
 
+impl PluginPref {
+    pub fn sanitize(&mut self) {
+        self.mix = sanitized_mix(self.mix);
+        sanitize_params(&mut self.params);
+        if let Some(state) = &mut self.state {
+            sanitize_params(&mut state.params);
+        }
+    }
+}
+
+pub(super) fn sanitized_mix(mix: f32) -> f32 {
+    if mix.is_nan() {
+        1.0
+    } else {
+        mix.clamp(0.0, 1.0)
+    }
+}
+
+fn sanitize_params(params: &mut Vec<PluginParamPref>) {
+    params.retain_mut(|param| {
+        if !param.value.is_finite() {
+            return false;
+        }
+        param.value = param.value.clamp(0.0, 1.0);
+        true
+    });
+}
+
 fn default_mix() -> f32 {
     1.0
 }

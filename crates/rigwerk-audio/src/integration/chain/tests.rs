@@ -932,6 +932,58 @@ pub fn vst3_fixture_again_gain_sets_the_output_level() {
     assert!(silent < 1e-6, "zero gain peak {silent}");
 }
 
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn vst3_fixture_again_a_refused_state_renders_the_saved_gain() {
+    let _main = crate::claim_main_thread();
+    let Some(pref) = fixture_pref("again", AGAIN_CLASS) else {
+        return;
+    };
+    let initial = fixture_path(pref.clone());
+    let gain = param_id(&only_view(&initial), "Gain");
+    let captured = initial.plugin_prefs()[0]
+        .state
+        .as_ref()
+        .expect("AGain state")
+        .bytes()
+        .expect("state envelope");
+    let component_len = le_u32(&captured, 20) as usize;
+    let component = captured[STATE_HEADER..STATE_HEADER + component_len].to_vec();
+    drop(initial);
+
+    for refuse_component in [true, false] {
+        let blob = rigwerk_plugins::vst3::stream::encode_state(
+            &rigwerk_plugins::vst3::stream::StateBlob {
+                component: if refuse_component {
+                    vec![0]
+                } else {
+                    component.clone()
+                },
+                controller: (!refuse_component).then(|| vec![0]),
+            },
+        )
+        .expect("valid envelope with a truncated plugin payload");
+        // The controller-refusal case pairs unity gain with a quarter-gain snapshot.
+        let saved = vec![param(gain, 0.25)];
+        let damaged = PluginPref {
+            params: saved.clone(),
+            state: Some(PluginState::capture(&blob, &saved)),
+            ..pref.clone()
+        };
+        let path = fixture_path(damaged);
+        let peak = run_tone(&path, 8);
+        assert!(
+            (peak - TONE_PEAK * 0.25).abs() < 0.001,
+            "refused {} state rendered peak {peak}",
+            if refuse_component {
+                "component"
+            } else {
+                "controller"
+            },
+        );
+        assert!((param_value(&only_view(&path).parameters, "Gain") - 0.25).abs() < 1e-6);
+    }
+}
+
 /// The saved-state envelope a VST3 effect's [`PluginState`] holds: 16 bytes
 /// of magic, then little-endian u32 version (1), component length and
 /// controller length (`u32::MAX` for none), then the two payloads.  Saved
