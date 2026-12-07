@@ -24,10 +24,17 @@ defer the channel-layout policy choice. Preserve the review as a snapshot.
   18 real VST3 fixture tests and the AGain Windows editor test passed.
   The native refusal test verifies saved gain in rendered audio; the fake
   matrix verifies protocol results and parameter delivery.
-- Phases 3–5: not started. Each starts only after the previous phase's
+- Phase 3: complete on `plugins/complete-clap-requests`, stacked on Phase 2.
+  Implementation and full-phase reviews settled. Formatting, full clippy and
+  full tests passed (2,205 passed, four hardware tests ignored); 18 real VST3
+  fixture tests and the AGain Windows editor test passed. CLAP regressions
+  cover requests, flagged delivery, retries, capture races and restarts; chain
+  tests verify dry output and zero heap calls across all bypass modes.
+  Real CLAP and Linux runtime checks were unavailable locally.
+- Phases 4–5: not started. Each starts only after the previous phase's
   implementation, review fixes, repository checks and full-phase review finish.
 - Open one PR per completed phase; dependent phases use stacked branches.
-- Current instruction: open the Phase 1 PR, then execute Phase 2 and open its PR.
+- Current instruction: finish Phase 3 and open its PR, then stop before Phase 4.
 
 ## Claim validation
 

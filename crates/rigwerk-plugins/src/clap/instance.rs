@@ -19,7 +19,7 @@ use clap_sys::ext::gui::{clap_plugin_gui, CLAP_EXT_GUI};
 use clap_sys::ext::latency::{clap_plugin_latency, CLAP_EXT_LATENCY};
 use clap_sys::ext::params::{
     clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS, CLAP_PARAM_IS_ENUM, CLAP_PARAM_IS_HIDDEN,
-    CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED,
+    CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED, CLAP_PARAM_REQUIRES_PROCESS,
 };
 #[cfg(target_os = "linux")]
 use clap_sys::ext::posix_fd_support::{clap_plugin_posix_fd_support, CLAP_EXT_POSIX_FD_SUPPORT};
@@ -68,6 +68,7 @@ pub(super) struct ClapParam {
     pub(super) default: f64,
     pub(super) step_count: i32,
     pub(super) read_only: bool,
+    pub(super) requires_process: bool,
 }
 
 impl ClapParam {
@@ -77,6 +78,7 @@ impl ClapParam {
             min: self.min,
             max: self.max,
             stepped: self.step_count > 0,
+            requires_process: self.requires_process,
         }
     }
 }
@@ -389,6 +391,9 @@ impl ClapInstance {
             return Err("The CLAP plugin refused to activate.".to_owned());
         }
         self.active = true;
+        // Activation already satisfies a restart raised inside that call.
+        let kept = self.shared.take_restart() & !RESTART_ACTIVATION;
+        self.shared.request_restart(kept);
         Ok(())
     }
 
@@ -634,6 +639,7 @@ impl ClapInstance {
                 default: info.default_value,
                 step_count,
                 read_only: info.flags & CLAP_PARAM_IS_READONLY != 0,
+                requires_process: info.flags & CLAP_PARAM_REQUIRES_PROCESS != 0,
             });
         }
         Ok(cached)
@@ -740,11 +746,8 @@ impl ClapInstance {
         Some((range.id, range.denormalise(value)))
     }
 
-    /// While processing, values go through the transfer into the next
-    /// block.  While idle, and nothing older is queued, the UI flushes
-    /// them itself so a value with no audio reaches the plugin at once.
-    /// Never waits: a pause that is not ready leaves them queued for
-    /// [`PluginHostUi::service`].
+    /// Active `REQUIRES_PROCESS` values must wait for an audio block.
+    /// A paused flush may deliver other values only after older work lands.
     fn send_values(&mut self, io: &mut HostIo<'_>, values: &[(usize, f64)]) {
         let shared = io.shared;
         let native = |clap: &ClapInstance| -> Vec<(u32, f64)> {
@@ -770,7 +773,12 @@ impl ClapInstance {
             && io.pause_wait.is_none()
             && !shared.restart_pending()
             && self.can_flush()
-            && !io.out.has_queued();
+            && io.out.applied() == io.out.pushed()
+            && !values.iter().any(|&(index, _)| {
+                self.ranges
+                    .get(index)
+                    .is_some_and(|range| range.requires_process)
+            });
         if direct && drive_pause_or_fail(io, || self.stop_processing()) == PauseStep::Ready {
             // What the last blocks reported is older than this flush.
             drain_reported(io.from_audio, io.ids, io.views, |id, value| {
@@ -811,14 +819,14 @@ impl PluginHostUi for ClapInstance {
     }
 
     fn read_parameters(&mut self, io: &mut HostIo<'_>) -> Option<Vec<PluginParamView>> {
-        if io.out.has_queued() {
+        if io.out.applied() != io.out.pushed() {
             return None;
         }
         Some(self.parameters())
     }
 
     fn sync_parameters(&mut self, io: &mut HostIo<'_>) -> Option<Vec<PluginParamView>> {
-        if io.out.has_queued() {
+        if io.out.applied() != io.out.pushed() {
             return None;
         }
         Some(self.parameters())
@@ -833,7 +841,21 @@ impl PluginHostUi for ClapInstance {
 
     fn capture_state(&mut self, io: &mut HostIo<'_>) -> Capture {
         io.undelivered.settle(io.out.applied());
-        finish_capture(io, self.save_state(), self.state_holds_params())
+        if self.is_active()
+            && (self.core.host.process_pending()
+                || io.undelivered.ids().iter().any(|&id| {
+                    self.ids
+                        .index_of(id)
+                        .is_some_and(|index| self.ranges[index].requires_process)
+                }))
+        {
+            return Capture::Deferred;
+        }
+        let saved = self.save_state();
+        if self.is_active() && self.core.host.process_pending() {
+            return Capture::Deferred;
+        }
+        finish_capture(io, saved, self.state_holds_params())
     }
 
     fn service(&mut self, io: &mut HostIo<'_>) -> bool {

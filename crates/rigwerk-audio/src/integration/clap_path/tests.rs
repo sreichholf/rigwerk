@@ -7,6 +7,57 @@ use crate::path::PathControls;
 
 const MAIN: u32 = CLAP_AUDIO_PORT_IS_MAIN;
 
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn clap_requested_bypass_processing_keeps_dry_audio_without_heap_calls() {
+    use crate::rt_guard::RtGuard;
+    use rigwerk_plugins::plugins::ChainRuntime;
+
+    let _main = crate::claim_main_thread();
+    for flagged in [false, true] {
+        for mode in 0..3 {
+            fake::reset(fake::Fail::Nothing);
+            fake::offer_params(true);
+            fake::declare_ports(&[(2, MAIN), (2, 0)], &[(2, MAIN)]);
+            if flagged {
+                fake::first_parameter(
+                    7,
+                    0.0,
+                    2.0,
+                    1.0,
+                    clap_sys::ext::params::CLAP_PARAM_REQUIRES_PROCESS,
+                );
+            }
+            let plugin = fake::load_restoring("fake", &PluginPref::default()).expect("load");
+            let handle = plugin.handle().clone();
+            fake::record_audio(false);
+            let mut chain = ChainRuntime::for_test(48_000);
+            chain.insert_clap_for_test(plugin);
+            match mode {
+                0 => chain.set_bypass(0, true),
+                1 => chain.set_mix(0, 0.0),
+                _ => chain.set_chain_bypass(true),
+            }
+            handle.set_parameter(7, 0.25).expect("gain");
+            fake::request_process();
+            fake::request_process();
+            let (mut left, mut right) = ([0.25; 32], [-0.5; 32]);
+            let guard = RtGuard::enter();
+            let failed = chain.process(&mut left, &mut right, 32);
+            let counts = (guard.allocations(), guard.frees());
+            drop(guard);
+            assert!(!failed);
+            assert_eq!(counts, (0, 0), "flagged={flagged}, bypass mode={mode}");
+            assert_eq!(left, [0.25; 32]);
+            assert_eq!(right, [-0.5; 32]);
+            assert_eq!(fake::process_calls(), 1);
+            handle.sync_full().expect("delivered");
+            assert_eq!(handle.parameters()[0].value, 0.25);
+            chain.process(&mut left, &mut right, 32);
+            assert_eq!(fake::process_calls(), 1, "requests coalesce");
+        }
+    }
+}
+
 /// The path rebuilds a fake whose controls changed: the new instance has
 /// the new ids, keeps the values set before, and the new control is
 /// settable.

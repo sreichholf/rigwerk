@@ -180,7 +180,10 @@ fn try_lock_now<T>(mutex: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
 pub struct HostState {
     pub(super) main_thread: std::thread::ThreadId,
     pub(super) shared: Arc<PluginShared>,
-    pub(super) process_requested: AtomicBool,
+    /// A request stays pending until its processing call succeeds.  A
+    /// request raised inside that call belongs to a later block.
+    pub(super) process_requested: AtomicU64,
+    pub(super) process_served: AtomicU64,
     /// Set by `clap_host_latency.changed`; the main thread re-reads the
     /// latency on its next service.
     pub(super) latency_changed: AtomicBool,
@@ -224,7 +227,8 @@ impl HostState {
             // must still answer the check for the UI thread.
             main_thread: recorded_main_thread().unwrap_or_else(|| std::thread::current().id()),
             shared,
-            process_requested: AtomicBool::new(false),
+            process_requested: AtomicU64::new(0),
+            process_served: AtomicU64::new(0),
             latency_changed: AtomicBool::new(false),
             callback_requested: AtomicBool::new(false),
             params_rescan: AtomicBool::new(false),
@@ -242,6 +246,11 @@ impl HostState {
             next_timer: AtomicU32::new(1),
             last_log: Mutex::new(None),
         }
+    }
+
+    pub(super) fn process_pending(&self) -> bool {
+        self.process_served.load(Ordering::Acquire)
+            != self.process_requested.load(Ordering::Acquire)
     }
 
     pub fn take_gui_resize(&self) -> Option<(u32, u32)> {
@@ -464,7 +473,8 @@ pub(super) unsafe extern "C" fn host_request_restart(host: *const clap_host) {
 
 pub(super) unsafe extern "C" fn host_request_process(host: *const clap_host) {
     if let Some(state) = unsafe { state(host) } {
-        state.process_requested.store(true, Ordering::Relaxed);
+        state.process_requested.fetch_add(1, Ordering::Release);
+        state.shared.mark_state_dirty();
     }
 }
 

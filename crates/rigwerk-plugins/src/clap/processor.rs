@@ -1,7 +1,7 @@
 //! Audio-thread half: `start_processing`, `process`, `stop_processing`,
-//! and an active `params.flush` for a skipped effect.  Nothing here
-//! allocates, locks, or frees, and it never touches the main-thread
-//! instance or its UI lock.
+//! and an active `params.flush` for a skipped effect.  Requested processing
+//! of a skipped effect uses silent port buffers and discards its output.
+//! Nothing here allocates, locks, or frees, or touches the UI lock.
 //!
 //! A value the event list could not take, or that a failed block took,
 //! is kept for the next block.  Values count as applied only once a
@@ -32,6 +32,7 @@ pub(super) struct ClapRange {
     pub(super) min: f64,
     pub(super) max: f64,
     pub(super) stepped: bool,
+    pub(super) requires_process: bool,
 }
 
 impl ClapRange {
@@ -63,17 +64,20 @@ impl ClapRange {
 /// audio thread never grows it.
 pub(super) struct EventBuffer {
     events: Vec<clap_event_param_value>,
+    requires_process: bool,
 }
 
 impl EventBuffer {
     pub(super) fn with_capacity(capacity: usize) -> Self {
         Self {
             events: Vec::with_capacity(capacity),
+            requires_process: false,
         }
     }
 
     pub(super) fn clear(&mut self) {
         self.events.clear();
+        self.requires_process = false;
     }
 
     /// Adds one value change.  False, and nothing added, when full.
@@ -235,7 +239,37 @@ impl ClapProcessor {
     /// In place, in sub-blocks of at most the activation block size.
     /// Only between a successful [`Self::start`] and [`Self::stop`].
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) -> Result<(), ClapFailure> {
+        let frames = left.len().min(right.len());
+        if frames == 0 {
+            return Ok(());
+        }
+        let (pushed, deferred) = self.prepare_events(frames.min(self.max_block) as i32 - 1);
+        self.process_staged(left, right, false, pushed, deferred)
+    }
+
+    fn prepare_events(&mut self, last: i32) -> (u64, bool) {
+        self.events.clear();
+        let pushed = self.from_ui.pushed();
+        let deferred = fill_events(
+            &mut self.retry,
+            &mut self.from_ui,
+            &self.ranges,
+            &mut self.events,
+            last,
+        );
+        (pushed, deferred)
+    }
+
+    fn process_staged(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        discard: bool,
+        pushed: u64,
+        deferred: bool,
+    ) -> Result<(), ClapFailure> {
         let host = &*self.core.host;
+        let requested = host.process_requested.load(Ordering::Acquire);
         let _audio_thread = AudioThreadScope::enter();
         // A processed block delivers whatever the plugin asked to flush.
         host.flush_requested.store(false, Ordering::Relaxed);
@@ -257,29 +291,27 @@ impl ClapProcessor {
         let plugin = *plugin;
         // Every value this push count covers is in the first sub-block's
         // events; they count as applied once every sub-block succeeded.
-        let pushed = from_ui.pushed();
-        let mut deferred = false;
         let mut offset = 0;
         while offset < frames {
             let count = (frames - offset).min(*max_block);
             // Auxiliary inputs and main channels past the second stay
             // silent; the plugin may have written into any of them.
             inputs.silence(count);
-            let main = inputs.main_channels();
-            if let [mono] = main {
-                for sample in 0..count {
-                    mono[sample] = 0.5 * (left[offset + sample] + right[offset + sample]);
+            if !discard {
+                let main = inputs.main_channels();
+                if let [mono] = main {
+                    for sample in 0..count {
+                        mono[sample] = 0.5 * (left[offset + sample] + right[offset + sample]);
+                    }
+                } else {
+                    main[0][..count].copy_from_slice(&left[offset..offset + count]);
+                    main[1][..count].copy_from_slice(&right[offset..offset + count]);
                 }
-            } else {
-                main[0][..count].copy_from_slice(&left[offset..offset + count]);
-                main[1][..count].copy_from_slice(&right[offset..offset + count]);
             }
             outputs.silence(count);
 
-            events.clear();
-            if offset == 0 {
-                let last = count.saturating_sub(1) as i32;
-                deferred = fill_events(retry, from_ui, ranges, events, last);
+            if offset != 0 {
+                events.clear();
             }
             inputs.refresh();
             outputs.refresh();
@@ -317,36 +349,53 @@ impl ClapProcessor {
                 return Err(ClapFailure::ProcessError);
             }
 
-            let main = outputs.main_channels();
-            if let [mono] = main {
-                left[offset..offset + count].copy_from_slice(&mono[..count]);
-                right[offset..offset + count].copy_from_slice(&mono[..count]);
-            } else {
-                left[offset..offset + count].copy_from_slice(&main[0][..count]);
-                right[offset..offset + count].copy_from_slice(&main[1][..count]);
+            if !discard {
+                let main = outputs.main_channels();
+                if let [mono] = main {
+                    left[offset..offset + count].copy_from_slice(&mono[..count]);
+                    right[offset..offset + count].copy_from_slice(&mono[..count]);
+                } else {
+                    left[offset..offset + count].copy_from_slice(&main[0][..count]);
+                    right[offset..offset + count].copy_from_slice(&main[1][..count]);
+                }
             }
             offset += count;
         }
         if !deferred && retry.is_empty() {
             from_ui.mark_applied(pushed);
         }
+        if host.process_served.load(Ordering::Relaxed) != requested {
+            host.shared.mark_state_dirty();
+            host.process_served.store(requested, Ordering::Release);
+        }
         Ok(())
     }
 
-    /// Bypass or mix at 0.  Queued values, or a flush the plugin asked
-    /// for, go to `params.flush` on the audio thread.  Without `flush`
-    /// they stay queued for the next processed block.
-    pub fn flush_if_queued(&mut self) {
-        let host = &*self.core.host;
-        let requested = host.flush_requested.load(Ordering::Relaxed);
-        if !requested && self.from_ui.is_empty() && self.retry.is_empty() {
-            return;
+    /// Host bypass and zero mix must stay dry even when the plugin needs
+    /// a processing call to deliver its changes.
+    pub fn service_skipped(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+    ) -> Result<(), ClapFailure> {
+        if left.is_empty() || right.is_empty() {
+            return Ok(());
         }
-        let Some(flush) = (unsafe { self.params_ext.as_ref() }).and_then(|params| params.flush)
-        else {
-            return;
-        };
-        host.flush_requested.store(false, Ordering::Relaxed);
+        let host = &*self.core.host;
+        let process = host.process_pending();
+        let requested = host.flush_requested.load(Ordering::Relaxed);
+        if !process && !requested && self.from_ui.is_empty() && self.retry.is_empty() {
+            return Ok(());
+        }
+        let flush = (unsafe { self.params_ext.as_ref() }).and_then(|params| params.flush);
+        let (pushed, deferred) = self.prepare_events(0);
+        if process || self.events.requires_process || flush.is_none() {
+            return self.process_staged(left, right, true, pushed, deferred);
+        }
+        self.core
+            .host
+            .flush_requested
+            .store(false, Ordering::Relaxed);
         let _audio_thread = AudioThreadScope::enter();
         let Self {
             plugin,
@@ -358,9 +407,6 @@ impl ClapProcessor {
             retry,
             ..
         } = self;
-        events.clear();
-        let pushed = from_ui.pushed();
-        let deferred = fill_events(retry, from_ui, ranges, events, 0);
         let input = events.as_clap();
         let mut emit = |index: usize, value: f64| {
             to_ui.push(index, value, 0);
@@ -371,11 +417,12 @@ impl ClapProcessor {
             emit: &mut emit,
         };
         let output = sink.as_clap();
-        unsafe { flush(*plugin, &input, &output) };
+        unsafe { flush.expect("flush is available")(*plugin, &input, &output) };
         // `flush` reports nothing back: handed over is applied.
         if !deferred && retry.is_empty() {
             from_ui.mark_applied(pushed);
         }
+        Ok(())
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -396,15 +443,22 @@ fn fill_events(
     events: &mut EventBuffer,
     last: i32,
 ) -> bool {
+    let mut push = |range: &ClapRange, value: f64, time: u32| {
+        let pushed = events.push_value(range.id, range.denormalise(value), time);
+        if pushed {
+            events.requires_process |= range.requires_process;
+        }
+        pushed
+    };
     retry.retain(|index, value| match ranges.get(index) {
-        Some(range) => !events.push_value(range.id, range.denormalise(value), 0),
+        Some(range) => !push(range, value, 0),
         None => false,
     });
     from_ui.drain(|index, value, at| {
         let Some(range) = ranges.get(index) else {
             return;
         };
-        if !events.push_value(range.id, range.denormalise(value), at.clamp(0, last) as u32) {
+        if !push(range, value, at.clamp(0, last) as u32) {
             retry.put(index, value);
         }
     })
