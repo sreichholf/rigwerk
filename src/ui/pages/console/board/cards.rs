@@ -54,8 +54,11 @@ pub(super) fn input(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
         app.input_driver_panel(&mut body);
     }
     let levels = [app.meters.in_l, app.meters.in_r];
-    for (level, side) in levels.iter().zip(["left", "right"]) {
-        horizontal_meter(&mut body, *level, &format!("Input meter {side}"));
+    for (level, label) in levels.iter().zip([
+        t!("console.board.input.meter_left"),
+        t!("console.board.input.meter_right"),
+    ]) {
+        horizontal_meter(&mut body, *level, &label);
     }
     let event = level_row(
         &mut body,
@@ -64,7 +67,7 @@ pub(super) fn input(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
             min_db: INPUT_GAIN_MIN_DB,
             max_db: INPUT_GAIN_MAX_DB,
         },
-        "Input gain",
+        &t!("common.input_gain"),
         None,
     );
     if let Some(gain) = event.level {
@@ -82,20 +85,20 @@ pub(super) fn master(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
         ui.scope(|ui| {
             ui.set_max_width((ui.available_width() - reserve).max(8.0));
             ui.label(
-                egui::RichText::new("Master")
+                egui::RichText::new(t!("common.master"))
                     .font(font(Face::SansMedium, TypeRole::Control))
                     .color(colours.text),
             );
         });
         if let Some(severity) = marked {
-            super::super::input::issue_marker(ui, severity, "The master has an issue");
+            super::super::input::issue_marker(ui, severity, &t!("common.the_master_has_an_issue"));
         }
         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
             let count = app.path_slots().len();
             let paths = if count == 1 {
-                "1 path".to_owned()
+                t!("console.board.master.paths_one").to_string()
             } else {
-                format!("{count} paths")
+                t!("console.board.master.paths_other", count = count).to_string()
             };
             ui.label(
                 egui::RichText::new(paths)
@@ -108,7 +111,7 @@ pub(super) fn master(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
     horizontal_meter(
         &mut body,
         crate::app::output_devices::loudest(&levels, levels.len()),
-        "Master meter",
+        &t!("console.board.master.meter"),
     );
     let event = level_row(
         &mut body,
@@ -117,7 +120,7 @@ pub(super) fn master(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
             min_db: crate::app::settings::OUTPUT_GAIN_MIN_DB,
             max_db: crate::app::settings::OUTPUT_GAIN_MAX_DB,
         },
-        "Master",
+        &t!("common.master"),
         Some(app.mute),
     );
     if let Some(level) = event.level {
@@ -150,17 +153,13 @@ pub(super) fn output(app: &mut RigWerkApp, ui: &mut egui::Ui, device: usize, rec
     body.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let reserve = if marked.is_some() { 18.0 } else { 0.0 };
+        let badge_text = badge.label().into_owned();
         let badge_w = crate::ui::widgets::text_width(
             ui,
-            badge.label(),
+            &badge_text,
             &font(Face::SansMedium, TypeRole::GridHeader),
         ) + 18.0;
-        let hover = format!(
-            "{} · {} · {} · {buffer}",
-            row.name,
-            badge.label(),
-            row.backend
-        );
+        let hover = format!("{} · {} · {} · {buffer}", row.name, badge_text, row.backend);
         ui.scope(|ui| {
             ui.set_max_width((ui.available_width() - reserve - badge_w).max(8.0));
             let shown = crate::ui::widgets::fit_text(
@@ -178,7 +177,7 @@ pub(super) fn output(app: &mut RigWerkApp, ui: &mut egui::Ui, device: usize, rec
         });
         super::super::output::badge_chip(ui, badge);
         if let Some(severity) = marked {
-            super::super::input::issue_marker(ui, severity, "This output has an issue");
+            super::super::input::issue_marker(ui, severity, &t!("common.this_output_has_an_issue"));
         }
     });
 
@@ -209,7 +208,7 @@ pub(super) fn output(app: &mut RigWerkApp, ui: &mut egui::Ui, device: usize, rec
     }
     super::super::output::limiter_bar(&mut body, row.reduction_db);
 
-    let trim = super::super::trim_line("trim", row.settings.loudness.trim_db);
+    let trim = super::super::trim_line(&t!("common.trim"), row.settings.loudness.trim_db);
     if let Some(text) = trim {
         let text_font = font(Face::Mono, TypeRole::GridHeader);
         let response = body.add(
@@ -234,7 +233,7 @@ pub(super) fn output(app: &mut RigWerkApp, ui: &mut egui::Ui, device: usize, rec
     horizontal_meter(
         &mut body,
         crate::app::output_devices::loudest(&levels, row.channels),
-        &format!("{} meter", row.name),
+        &t!("common.name_meter", name = &row.name),
     );
     let event = level_row(
         &mut body,
@@ -257,7 +256,7 @@ pub(super) fn output(app: &mut RigWerkApp, ui: &mut egui::Ui, device: usize, rec
         &strip,
         egui::Role::Button,
         true,
-        format!("{} output", row.name),
+        t!("common.name_output", name = &row.name),
         None,
         None,
     );
@@ -283,7 +282,7 @@ fn level_row(
         let gap = ui.spacing().item_spacing.x;
         let toggle_w = if mute.is_some() { 28.0 + gap } else { 0.0 };
         let slider_w = (ui.available_width() - VALUE_W - gap - toggle_w).max(40.0);
-        let label = format!("{name} level");
+        let label = t!("common.name_level", name = name).to_string();
         let shown = format_db(value, 1);
         if styled_slider(
             ui,
@@ -313,7 +312,10 @@ fn level_row(
         if let Some(on) = mute {
             let response = super::super::toggle_visual(ui, on, "M");
             row_info(&response, egui::Role::Button, true, "M", Some(on), None);
-            if response.on_hover_text(format!("Mute {name}")).clicked() {
+            if response
+                .on_hover_text(t!("common.mute_name", name = name))
+                .clicked()
+            {
                 event.mute = true;
             }
         }

@@ -18,9 +18,17 @@ fn actual(rate: u32, frames: u32, notes: &[&str], tone: DriverTone) -> DriverAct
     DriverActual {
         rate,
         frames,
-        notes: notes.iter().map(|note| (*note).to_owned()).collect(),
+        notes: notes
+            .iter()
+            .map(|note| DriverNote::Audio((*note).to_owned()))
+            .collect(),
         tone,
     }
+}
+
+/// The English text of each note, for the assertions.
+fn words(notes: &[DriverNote]) -> Vec<String> {
+    notes.iter().map(DriverNote::text).collect()
 }
 
 /// An app whose active input is the ASIO driver or the system input.
@@ -270,7 +278,7 @@ fn an_input_at_another_rate_names_both_rates_and_where_to_change_it() {
             "a converted rate is worth reading"
         );
         assert_eq!(actual.notes.len(), 1, "{:?}", actual.notes);
-        let note = &actual.notes[0];
+        let note = actual.notes[0].text();
         assert!(
             note.starts_with("The input runs at 44.1 kHz instead of 48 kHz."),
             "{note}"
@@ -305,11 +313,9 @@ fn a_system_input_at_another_block_says_shared_mode_decided_it() {
         "a different block is a limitation"
     );
     assert_eq!(actual.notes.len(), 1, "{:?}", actual.notes);
-    let note = &actual.notes[0];
+    let note = actual.notes[0].text();
     assert!(
-        note.starts_with(
-            "This input delivers blocks of 480 samples (10.0 ms) whatever buffer is asked for"
-        ),
+        note.starts_with("This input delivers 480 samples (10.0 ms) whatever buffer is asked for"),
         "{note}"
     );
     let smaller = if cfg!(target_os = "windows") {
@@ -320,7 +326,7 @@ fn a_system_input_at_another_block_says_shared_mode_decided_it() {
         "JACK"
     };
     assert!(
-        note.ends_with(&format!("For smaller blocks use {smaller}.")),
+        note.ends_with(&format!("For a smaller buffer use {smaller}.")),
         "{note}"
     );
 }
@@ -338,7 +344,7 @@ fn an_asio_input_at_another_block_points_at_its_own_panel() {
     assert_eq!(actual.frames, 256);
     assert!(matches!(actual.tone, DriverTone::Notice), "not as asked");
     assert_eq!(actual.notes.len(), 1, "{:?}", actual.notes);
-    let note = &actual.notes[0];
+    let note = actual.notes[0].text();
     assert!(
         note.starts_with("The ASIO driver did not accept 128 samples and delivers 256 (5.3 ms)."),
         "{note}"
@@ -364,12 +370,16 @@ fn an_input_at_another_rate_and_block_gets_both_notes() {
     assert!(matches!(actual.tone, DriverTone::Notice), "two differences");
     assert_eq!(actual.notes.len(), 2, "{:?}", actual.notes);
     assert!(
-        actual.notes[0].starts_with("The input runs at 44.1 kHz instead of 48 kHz."),
+        actual.notes[0]
+            .text()
+            .starts_with("The input runs at 44.1 kHz instead of 48 kHz."),
         "{:?}",
         actual.notes
     );
     assert!(
-        actual.notes[1].starts_with("This input delivers blocks of 512 samples"),
+        actual.notes[1]
+            .text()
+            .starts_with("This input delivers 512 samples"),
         "{:?}",
         actual.notes
     );
@@ -410,13 +420,16 @@ fn a_running_output_reads_the_snapshot_not_the_request() {
     assert!(matches!(actual.tone, DriverTone::Notice));
     assert_eq!(actual.notes.len(), 2, "{:?}", actual.notes);
     assert!(
-        actual.notes[0].starts_with("The output runs at 44.1 kHz instead of 48 kHz."),
+        actual.notes[0]
+            .text()
+            .starts_with("The output runs at 44.1 kHz instead of 48 kHz."),
         "{:?}",
         actual.notes
     );
     assert!(
         actual.notes[1]
-            .starts_with("This output works in steps of 64 samples (1.5 ms), not the 128 chosen"),
+            .text()
+            .starts_with("This output works in buffers of 64 samples (1.5 ms), not the 128 chosen"),
         "{:?}",
         actual.notes
     );
@@ -435,7 +448,7 @@ fn a_running_output_at_another_rate_says_who_decided_it() {
     assert_eq!(reading.rate, 44_100);
     assert!(matches!(reading.tone, DriverTone::Notice));
     assert_eq!(
-        reading.notes,
+        words(&reading.notes),
         vec!["The output runs at 44.1 kHz instead of 48 kHz. Shared outputs mix at the rate set for the device in the system. RigWerk converts to it.".to_owned()]
     );
 
@@ -449,7 +462,7 @@ fn a_running_output_at_another_rate_says_who_decided_it() {
     let reading = asio.output_actual().expect("the bridge runs");
     assert!(matches!(reading.tone, DriverTone::Notice));
     assert_eq!(
-        reading.notes,
+        words(&reading.notes),
         vec!["The output runs at 44.1 kHz instead of 48 kHz. The ASIO driver decides its rate. RigWerk converts to it.".to_owned()]
     );
 }
@@ -468,7 +481,7 @@ fn an_output_that_follows_the_input_names_both_rates() {
     let reading = app.output_actual().expect("the bridge runs");
     assert!(matches!(reading.tone, DriverTone::Notice));
     assert_eq!(
-        reading.notes,
+        words(&reading.notes),
         vec![format!(
             "The output runs at 44.1 kHz while the input runs at 48 kHz, so RigWerk converts between them. Setting both devices to the same rate in {} avoids converting.",
             system_rate_settings()
@@ -510,7 +523,7 @@ fn a_real_style_output_is_quiet_unless_its_step_is_the_drivers_minimum() {
     assert!(matches!(reading.tone, DriverTone::Notice));
     assert_eq!(reading.notes.len(), 1, "{:?}", reading.notes);
     assert_eq!(
-        reading.notes[0],
+        reading.notes[0].text(),
         "Shared, smallest buffer is on, but another app holds this device at 128 samples (2.9 ms), above the driver's minimum. Close other audio apps on this device and restart the bridge."
     );
 
@@ -528,17 +541,16 @@ fn a_real_style_output_is_quiet_unless_its_step_is_the_drivers_minimum() {
     let reading = minimum.output_actual().expect("the bridge runs");
     assert!(matches!(reading.tone, DriverTone::Notice));
     assert_eq!(reading.notes.len(), 1, "{:?}", reading.notes);
+    let note = reading.notes[0].text();
     assert!(
-        reading.notes[0].starts_with(
-            "This output offers only 2.9 ms steps in shared mode: that is the driver's own minimum"
+        note.starts_with(
+            "This output offers only 2.9 ms buffers in shared mode: that is the driver's own minimum"
         ),
-        "{}",
-        reading.notes[0]
+        "{note}"
     );
     assert!(
-        reading.notes[0].contains("install Windows' in-box \"High Definition Audio Device\""),
-        "{}",
-        reading.notes[0]
+        note.contains("install Windows' in-box \"High Definition Audio Device\""),
+        "{note}"
     );
 }
 
@@ -555,7 +567,7 @@ fn an_asio_output_names_the_buffer_its_driver_chose() {
     assert_eq!(reading.frames, 64, "the driver's step, not output_buffer");
     assert!(matches!(reading.tone, DriverTone::Notice), "not as asked");
     assert_eq!(
-        reading.notes,
+        words(&reading.notes),
         vec!["The ASIO output driver did not accept 128 samples and uses 64 (1.3 ms). Set the buffer in the driver's own control panel.".to_owned()]
     );
 }
@@ -618,13 +630,15 @@ fn a_refused_mode_is_explained_at_the_end_of_the_step_note() {
         reading.notes
     );
     assert!(
-        reading.notes[0].starts_with("The output runs at 44.1 kHz instead of 48 kHz."),
+        reading.notes[0]
+            .text()
+            .starts_with("The output runs at 44.1 kHz instead of 48 kHz."),
         "{:?}",
         reading.notes
     );
     assert_eq!(
-        reading.notes[1],
-        "This output works in steps of 128 samples (2.9 ms), not the 64 chosen: the system mixes shared outputs in its own steps. Exclusive mode was refused: The device is in use."
+        reading.notes[1].text(),
+        "This output works in buffers of 128 samples (2.9 ms), not the 64 chosen: the system mixes shared outputs in its own buffer sizes. Exclusive mode was refused: The device is in use."
     );
 
     let mut shared = output_app("hw:Speaker");
@@ -639,8 +653,8 @@ fn a_refused_mode_is_explained_at_the_end_of_the_step_note() {
     let reading = shared.output_actual().expect("the bridge runs");
     assert_eq!(reading.notes.len(), 1, "{:?}", reading.notes);
     assert_eq!(
-        reading.notes[0],
-        "This output works in steps of 128 samples (2.9 ms), not the 64 chosen: the system mixes shared outputs in its own steps. Shared, smallest buffer could not go lower: no adjustable engine step."
+        reading.notes[0].text(),
+        "This output works in buffers of 128 samples (2.9 ms), not the 64 chosen: the system mixes shared outputs in its own buffer sizes. Shared, smallest buffer could not go lower: no adjustable engine step."
     );
 }
 
@@ -665,7 +679,7 @@ fn a_stopped_output_uses_a_matching_stand_alone_check() {
         assert_eq!(reading.frames, 96);
         assert!(matches!(reading.tone, DriverTone::Good));
         assert_eq!(
-            reading.notes,
+            words(&reading.notes),
             vec!["ALSA reports periods from 32 to 8192 frames.".to_owned()],
             "manual only affects the log, not the reading"
         );
@@ -699,7 +713,7 @@ fn a_failed_check_falls_back_to_the_last_running_reading_and_says_so() {
         "the fallback note alone does not change the reading's tone"
     );
     assert_eq!(
-        reading.notes,
+        words(&reading.notes),
         vec![
             "This output works in steps of 128 samples.".to_owned(),
             "This is the last reading from a running bridge. The stand-alone check could not read the output just now.".to_owned(),
@@ -730,7 +744,7 @@ fn a_running_bridge_without_a_first_block_shows_the_stand_alone_check() {
     assert_eq!(reading.frames, 96);
     assert!(matches!(reading.tone, DriverTone::Good));
     assert_eq!(
-        reading.notes,
+        words(&reading.notes),
         vec!["ALSA reports periods from 32 to 8192 frames.".to_owned()],
         "a successful check needs no 'last reading' caveat"
     );
@@ -755,7 +769,7 @@ fn a_running_bridge_without_a_first_block_and_a_failed_check_shows_the_last_read
     assert_eq!(reading.rate, 48_000);
     assert_eq!(reading.frames, 128);
     assert_eq!(
-        reading.notes,
+        words(&reading.notes),
         vec!["This is the last reading from a running bridge. The stand-alone check could not read the output just now.".to_owned()]
     );
 }

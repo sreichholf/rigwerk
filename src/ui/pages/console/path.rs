@@ -8,8 +8,8 @@ use crate::app::screen::{format_ms, ConfirmAction, Sheet};
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::sheets::path::{PathView, DOUBLE_HINT};
-use crate::ui::theme::{font, palette, with_alpha, TypeRole, PATH_COLOUR_NAMES};
+use crate::ui::sheets::path::{double_hint, PathView};
+use crate::ui::theme::{font, palette, path_colour_names, with_alpha, TypeRole};
 use crate::ui::widgets::{
     chip, clickable_surface, fit_text, horizontal_meter, popover, row_info, segmented, text_width,
     FaderRange, OutlineButton, TextField,
@@ -62,7 +62,7 @@ impl RigWerkApp {
             rect,
             egui::Role::Button,
             true,
-            format!("{} path", path.name),
+            t!("console.path.surface", name = path.name).to_string(),
             None,
             None,
         );
@@ -70,15 +70,22 @@ impl RigWerkApp {
         self.path_name(&mut top, slot, &path.name);
         if layout.sheet_open {
             let [left, right] = self.meters.path_levels[slot];
-            horizontal_meter(&mut top, left.max(right), &format!("{} meter", path.name));
+            horizontal_meter(
+                &mut top,
+                left.max(right),
+                &t!("common.name_meter", name = path.name),
+            );
         }
 
         let source = self.source_label(slot);
+        let source_name = t!("common.source");
         let button = OutlineButton::new(&source)
-            .name("Source")
+            .name(&source_name)
             .full_width()
             .show(&mut top)
-            .on_hover_text("Which input channels feed this path, and stereo or mono");
+            .on_hover_text(t!(
+                "common.which_input_channels_feed_this_path_and_stereo_or_mono"
+            ));
         popover(&mut top, &button, |ui| self.source_popover(ui, slot));
 
         // The latency line under the column.  The column stays inside this
@@ -102,17 +109,19 @@ impl RigWerkApp {
                     .font(font(Face::Mono, TypeRole::Secondary))
                     .color(colours.text2),
             )
-            .on_hover_text("The chain's latency");
+            .on_hover_text(t!("common.the_chain_s_latency"));
             let load_text = match load {
                 Some(share) => format!("DSP {share:.0} %"),
                 None => "DSP –".to_owned(),
             };
             let detail = match (load, peak) {
-                (Some(share), Some(peak)) => format!(
-                    "This path's share of the buffer time: {share:.0} % on average, \
-                     {peak:.0} % at its worst in the last two seconds"
-                ),
-                _ => "This path's share of the buffer time".to_owned(),
+                (Some(share), Some(peak)) => t!(
+                    "console.path.share_avg_peak",
+                    share = format!("{share:.0}"),
+                    peak = format!("{peak:.0}")
+                )
+                .to_string(),
+                _ => t!("common.this_path_s_share_of_the_buffer_time").to_string(),
             };
             let response = ui.label(
                 RichText::new(if marker {
@@ -124,16 +133,14 @@ impl RigWerkApp {
                 .color(if marker { colours.warn } else { colours.text3 }),
             );
             if marker {
-                response.on_hover_text(format!(
-                    "The paths need more of the buffer than it has; this path takes the most.  {detail}"
-                ));
+                response.on_hover_text(t!("common.the_paths_need_more_of_the_buffer_than_it_has_this_path_takes_the_most_detail", detail = detail).to_string());
             } else {
                 response.on_hover_text(detail);
             }
         });
 
         let any_solo = self.any_solo();
-        let match_line = trim_line("match", path.mix.match_db);
+        let match_line = trim_line(&t!("console.path.match"), path.mix.match_db);
         let events = level_block(
             &mut bottom,
             layout,
@@ -221,10 +228,10 @@ impl RigWerkApp {
                         )
                     })
                     .inner
-                    .on_hover_text(format!("{name}: rename, colour, duplicate, remove"));
+                    .on_hover_text(t!("console.path.name_hover", name = name).to_string());
                 row_info(&response, egui::Role::Button, true, name, None, None);
                 if let Some(severity) = issue {
-                    issue_marker(ui, severity, "This path has an issue");
+                    issue_marker(ui, severity, &t!("console.path.issue"));
                 }
                 response
             })
@@ -239,8 +246,10 @@ impl RigWerkApp {
         let mut draft: String = ui
             .data(|data| data.get_temp(draft_id))
             .unwrap_or_else(|| name.to_owned());
-        let field = TextField::new(&mut draft, "Rename")
-            .hint("Path name")
+        let rename = t!("common.rename");
+        let name_hint = t!("console.path.name_hint");
+        let field = TextField::new(&mut draft, &rename)
+            .hint(&name_hint)
             .width(180.0)
             .show(ui);
         // Enter renames and closes; leaving the field renames in place, so
@@ -285,7 +294,7 @@ impl RigWerkApp {
             .and_then(Option::as_ref)
             .map_or_else(StagePresence::default, |path| path.shown);
         let mut shown = before;
-        ui.menu_button("Stages ▸", |ui| {
+        ui.menu_button(t!("console.path.stages"), |ui| {
             for stage in STAGES {
                 let Some(label) = stage.label() else {
                     continue;
@@ -303,7 +312,7 @@ impl RigWerkApp {
                     })
                     .inner;
                 if unavailable {
-                    response.on_disabled_hover_text("A return has no Double or Pitch.");
+                    response.on_disabled_hover_text(t!("console.path.return_hint"));
                 }
             }
         });
@@ -312,8 +321,8 @@ impl RigWerkApp {
                 self.set_path_presence(slot, stage, shown.shows(stage));
             }
         }
-        ui.menu_button("Colour ▸", |ui| {
-            for (index, colour_name) in PATH_COLOUR_NAMES.iter().enumerate() {
+        ui.menu_button(t!("console.path.colour"), |ui| {
+            for (index, colour_name) in path_colour_names().iter().enumerate() {
                 let swatch = colours.path[index];
                 let response = ui
                     .horizontal(|ui| {
@@ -329,22 +338,24 @@ impl RigWerkApp {
             }
         });
         let blocker = self.add_path_blocker();
+        let duplicate_muted = t!("common.duplicate_muted");
         let response = ui
-            .add_enabled_ui(blocker.is_none(), |ui| menu_item(ui, "Duplicate (muted)"))
+            .add_enabled_ui(blocker.is_none(), |ui| menu_item(ui, &duplicate_muted))
             .inner;
         if let Some(reason) = blocker {
-            response.on_disabled_hover_text(reason);
+            response.on_disabled_hover_text(reason.text());
         } else if response.clicked() {
             let _ = self.duplicate_path(slot);
             ui.close();
         }
         let blocker = self.double_blocker(slot);
+        let duplicate_double = t!("common.duplicate_as_double");
         let response = ui
-            .add_enabled_ui(blocker.is_none(), |ui| menu_item(ui, "Duplicate as double"))
+            .add_enabled_ui(blocker.is_none(), |ui| menu_item(ui, &duplicate_double))
             .inner;
         if let Some(reason) = blocker {
-            response.on_disabled_hover_text(reason);
-        } else if response.on_hover_text(DOUBLE_HINT).clicked() {
+            response.on_disabled_hover_text(reason.text());
+        } else if response.on_hover_text(double_hint()).clicked() {
             let _ = self.duplicate_as_double(slot);
             ui.close();
         }
@@ -353,9 +364,9 @@ impl RigWerkApp {
         let action = ConfirmAction::RemovePath(slot);
         let armed = self.confirm_armed(action);
         let label = if armed {
-            "Remove: click again"
+            t!("common.remove_click_again")
         } else {
-            "Remove"
+            t!("common.remove")
         };
         let response = if armed {
             // The on-face hover is accent.  A confirmed remove stays red.
@@ -367,7 +378,7 @@ impl RigWerkApp {
                 ui.add_enabled(
                     can_remove,
                     egui::Button::new(
-                        RichText::new(label)
+                        RichText::new(label.clone())
                             .font(font(Face::SansMedium, TypeRole::Body))
                             .color(colours.bar),
                     )
@@ -381,7 +392,7 @@ impl RigWerkApp {
                 ui.add_enabled(
                     can_remove,
                     egui::Button::new(
-                        RichText::new(label)
+                        RichText::new(label.clone())
                             .font(font(Face::Sans, TypeRole::Body))
                             .color(colours.error_text),
                     )
@@ -391,9 +402,9 @@ impl RigWerkApp {
             .inner
         };
         let response = if can_remove {
-            response.on_hover_text("Removes the path and its effects")
+            response.on_hover_text(t!("common.removes_the_path_and_its_effects"))
         } else {
-            response.on_disabled_hover_text("The last path cannot be removed")
+            response.on_disabled_hover_text(t!("console.path.remove_last"))
         };
         row_info(&response, egui::Role::Button, can_remove, label, None, None);
         if armed && response.contains_pointer() && ui.input(|i| i.pointer.any_pressed()) {
@@ -429,7 +440,8 @@ impl RigWerkApp {
                     );
                     for (side, side_name) in ["L", "R"].into_iter().enumerate() {
                         let mut on = mix.routes[input][side];
-                        let name = format!("{label} to {side_name}");
+                        let name =
+                            t!("console.path.route", input = label, output = side_name).to_string();
                         let response = ui.scope(|ui| chip(ui, &mut on, "")).inner;
                         row_info(
                             &response,
@@ -448,7 +460,9 @@ impl RigWerkApp {
             });
         ui.add_space(6.0);
         let mut mode = usize::from(mix.mono);
-        if segmented(ui, &mut mode, &["Stereo", "Mono"]).changed() {
+        let stereo = t!("common.stereo");
+        let mono = t!("common.mono");
+        if segmented(ui, &mut mode, &[stereo.as_ref(), mono.as_ref()]).changed() {
             self.set_path_mono(slot, mode == 1);
         }
     }

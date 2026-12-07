@@ -1,7 +1,7 @@
 //! A busy device fails a probe the same way a missing one does, so a
 //! selected device counts as unplugged only after [`UNPLUG_SCANS`] misses.
 
-use crate::app::issues::StopReason;
+use crate::app::issues::{AlertBody, StopReason};
 use crate::app::LogTone;
 use std::sync::mpsc;
 use std::sync::mpsc::TryRecvError;
@@ -979,9 +979,10 @@ impl RigWerkApp {
                 LogTone::Red,
             );
             self.alert_stopped_bridge(
-                format!(
-                    "{subject} {verb} unplugged, so the bridge was stopped. Reconnect the device, then start the bridge again."
-                ),
+                AlertBody::Unplugged {
+                    names: missing,
+                    stopped: true,
+                },
                 StopReason::DeviceLost,
             );
         } else {
@@ -990,9 +991,10 @@ impl RigWerkApp {
                 LogTone::Amber,
             );
             self.device_alert = Some((
-                format!(
-                    "{subject} {verb} unplugged. Choose another device before starting the bridge."
-                ),
+                AlertBody::Unplugged {
+                    names: missing,
+                    stopped: false,
+                },
                 None,
             ));
         }

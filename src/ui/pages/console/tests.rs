@@ -1,6 +1,8 @@
-use super::{console_reason, strip_rects, strips_width, trim_line};
+use super::{strip_rects, strips_width, trim_line};
 use crate::app::blank_app;
 use crate::app::chain::ChainStage;
+use crate::app::output_devices::AddOutputBlocker;
+use crate::app::paths::PathBlocker;
 use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
 use crate::ui::theme::configure_style;
@@ -21,16 +23,16 @@ fn strips_sit_one_point_apart() {
 #[test]
 fn the_add_columns_say_why_they_are_off() {
     assert_eq!(
-        console_reason("Four paths is the most RigWerk runs."),
-        "Four paths is the most"
+        PathBlocker::MaxPaths.text(),
+        "Four paths is the most RigWerk runs."
     );
     assert_eq!(
-        console_reason("A removed path is still fading out. Try again in a moment."),
-        "A removed path is still fading out"
+        PathBlocker::FadingOut.text(),
+        "A removed path is still fading out. Try again in a moment."
     );
     assert_eq!(
-        console_reason("Four extra outputs is the maximum for now"),
-        "Four extra outputs is the most"
+        AddOutputBlocker::Full.text(),
+        "Four extra outputs is the maximum for now"
     );
 }
 

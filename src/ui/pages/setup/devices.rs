@@ -96,12 +96,21 @@ fn glob_match(haystack: &str, pattern: &str) -> bool {
 }
 
 fn device_meta(device: &DeviceItem) -> String {
-    format!(
-        "{} · {} ch{}",
-        device.backend,
-        device.channels,
-        if device.demo { " · Demo device" } else { "" }
-    )
+    if device.demo {
+        t!(
+            "setup.devices.meta_demo",
+            backend = device.backend.as_str(),
+            channels = device.channels
+        )
+        .into_owned()
+    } else {
+        t!(
+            "common.backend_channels_ch",
+            backend = device.backend.as_str(),
+            channels = device.channels
+        )
+        .into_owned()
+    }
 }
 
 fn measure(ui: &egui::Ui, text: &str, font_id: &FontId) -> f32 {
@@ -160,12 +169,10 @@ pub(crate) fn device_row(
     let name_font = font(Face::Sans, TypeRole::Control);
     let meta_font = font(Face::Sans, TypeRole::Secondary);
     let meta = device_meta(device);
-    let in_use = "In use";
-    let in_use_w = if selected {
-        measure(ui, in_use, &meta_font) + 8.0
-    } else {
-        0.0
-    };
+    let in_use = selected.then(|| t!("setup.devices.in_use"));
+    let in_use_w = in_use
+        .as_deref()
+        .map_or(0.0, |text| measure(ui, text, &meta_font) + 8.0);
     let left = card.left() + 24.0;
     let right = card.right() - 8.0 - in_use_w;
     let meta_w = measure(ui, &meta, &meta_font);
@@ -201,7 +208,7 @@ pub(crate) fn device_row(
         ui.painter().text(
             egui::pos2(card.right() - 8.0, card.center().y),
             Align2::RIGHT_CENTER,
-            in_use,
+            in_use.as_deref().unwrap_or_default(),
             meta_font,
             accent,
         );
@@ -220,8 +227,9 @@ pub(crate) fn device_row(
 
 fn device_search(ui: &mut egui::Ui, filter: &mut String, id_salt: &str) {
     let id = ui.make_persistent_id(id_salt);
-    TextField::new(filter, "Search")
-        .hint("Search")
+    let search = t!("common.search");
+    TextField::new(filter, &search)
+        .hint(&search)
         .id(id)
         .show(ui);
 }
@@ -342,7 +350,7 @@ fn device_lists(
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             if has_direct {
-                device_group_heading(ui, "Direct");
+                device_group_heading(ui, &t!("setup.devices.direct"));
                 for (index, device) in &low_shown {
                     if device_row(ui, device, false, accent, &low.peers) {
                         picked = Some((*index, device.name.clone(), true));
@@ -353,7 +361,7 @@ fn device_lists(
                 }
             }
             if has_system {
-                device_group_heading(ui, "System");
+                device_group_heading(ui, &t!("common.system"));
                 for (index, device) in &system_shown {
                     if device_row(ui, device, false, accent, &system.peers) {
                         picked = Some((*index, device.name.clone(), false));
@@ -390,7 +398,8 @@ impl RigWerkApp {
     pub(super) fn setup_devices(&mut self, ui: &mut egui::Ui, section: Option<SetupSection>) {
         let colours = palette(ui.ctx());
         let accent = colours.accent;
-        panel(ui, "Input", section, Some(SetupSection::Devices), |ui| {
+        let title = t!("common.input");
+        panel(ui, &title, section, Some(SetupSection::Devices), |ui| {
             let low_inputs = DeviceGroup::all(&self.devices.inventory.asio);
             let system_inputs = DeviceGroup::all(&self.devices.inventory.inputs);
             let selected_system = if self.devices.use_asio_input {
@@ -432,34 +441,29 @@ impl RigWerkApp {
             ui.add_space(6.0);
             let input_actual = self.input_actual();
             let stopped = self.engine_state() != EngineState::Running;
-            let _ = driver_line(
-                ui,
-                input_actual.as_ref(),
-                if self.engine_state() == EngineState::Running {
-                    "measuring…"
-                } else {
-                    "not running"
-                },
-                stopped,
-                None,
-            );
+            let idle = if self.engine_state() == EngineState::Running {
+                t!("setup.driver.measuring")
+            } else {
+                t!("setup.driver.not_running")
+            };
+            let _ = driver_line(ui, input_actual.as_ref(), &idle, stopped, None);
             ui.add_space(6.0);
             let side = AsioPanelSide::Input;
             if let Some(ready) = self.driver_panel(side) {
                 if asio_panel_chip(
                     ui,
                     ready,
-                    "Driver panel",
+                    &t!("common.driver_panel"),
                     false,
-                    "The driver panel is available once the bridge is running on that ASIO driver.",
-                    "Open this ASIO driver's control panel.",
+                    &t!("setup.driver.panel_unavailable"),
+                    &t!("setup.driver.panel_hover"),
                 ) {
                     self.request_asio_panel(side);
                 }
             }
         });
 
-        panel(ui, "Clock output", section, None, |ui| {
+        panel(ui, &t!("common.clock_output"), section, None, |ui| {
             let low_outputs =
                 DeviceGroup::subset(&self.devices.inventory.outputs, &self.output_indices(true));
             let system_outputs =
@@ -488,13 +492,11 @@ impl RigWerkApp {
             {
                 ui.add_space(6.0);
                 ui.label(
-                        RichText::new("ASIO4ALL in use: pick a clock output on other hardware")
-                            .font(font(Face::Sans, TypeRole::Secondary))
-                            .color(colours.warn),
-                    )
-                    .on_hover_text(
-                        "ASIO4ALL takes the sound cards it drives for itself. If it drives this card too, Windows refuses the output as in use. Choose a clock output on different hardware, or untick this card in the ASIO4ALL driver panel.",
-                    );
+                    RichText::new(&*t!("setup.output.asio4all"))
+                        .font(font(Face::Sans, TypeRole::Secondary))
+                        .color(colours.warn),
+                )
+                .on_hover_text(&*t!("setup.output.asio4all_hover"));
             }
             ui.add_space(8.0);
             self.output_rate_and_buffer(ui);
@@ -506,39 +508,36 @@ impl RigWerkApp {
             let checking = self
                 .output_driver_checkable()
                 .then(|| self.driver_probe_job.is_some());
-            if driver_line(
-                ui,
-                output_actual.as_ref(),
-                if stopped {
-                    "no reading yet"
-                } else {
-                    "measuring…"
-                },
-                stopped,
-                checking,
-            ) {
+            let idle = if stopped {
+                t!("setup.driver.no_reading")
+            } else {
+                t!("setup.driver.measuring")
+            };
+            if driver_line(ui, output_actual.as_ref(), &idle, stopped, checking) {
                 self.start_output_driver_check(true);
             }
             if self.output_driver_checkable() && self.output_actual().is_none() {
                 ui.add_space(6.0);
                 let busy = self.driver_probe_job.is_some();
-                let label = if busy { "Checking…" } else { "Check driver" };
+                let label = if busy {
+                    t!("setup.output.checking")
+                } else {
+                    t!("common.check_driver")
+                };
                 if ui
-                        .add_enabled(
-                            !busy,
-                            egui::Button::new(
-                                RichText::new(label)
-                                    .font(font(Face::Sans, TypeRole::Control))
-                                    .color(colours.text),
-                            ),
-                        )
-                        .on_hover_text(
-                            "Ask the sound system which rate and buffer this clock output allows. It opens no audio.",
-                        )
-                        .clicked()
-                    {
-                        self.start_output_driver_check(true);
-                    }
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(
+                            RichText::new(label)
+                                .font(font(Face::Sans, TypeRole::Control))
+                                .color(colours.text),
+                        ),
+                    )
+                    .on_hover_text(&*t!("setup.output.check_hover"))
+                    .clicked()
+                {
+                    self.start_output_driver_check(true);
+                }
             }
             ui.add_space(6.0);
             let side = AsioPanelSide::Output;
@@ -546,10 +545,10 @@ impl RigWerkApp {
                 if asio_panel_chip(
                     ui,
                     ready,
-                    "Driver panel",
+                    &t!("common.driver_panel"),
                     false,
-                    "The driver panel is available once the bridge is running on that ASIO driver.",
-                    "Open this ASIO driver's control panel.",
+                    &t!("setup.driver.panel_unavailable"),
+                    &t!("setup.driver.panel_hover"),
                 ) {
                     self.request_asio_panel(side);
                 }
@@ -558,11 +557,11 @@ impl RigWerkApp {
 
         if ui
             .button(
-                RichText::new("Rescan devices")
+                RichText::new(&*t!("setup.devices.rescan"))
                     .font(font(Face::Sans, TypeRole::Control))
                     .color(colours.text),
             )
-            .on_hover_text("Look for inputs and outputs again")
+            .on_hover_text(&*t!("setup.devices.rescan_hover"))
             .clicked()
         {
             self.rescan();
@@ -574,10 +573,10 @@ impl RigWerkApp {
         ui.add_space(8.0);
         hint(
             ui,
-            if cfg!(target_os = "windows") {
-                "Direct is ASIO. System is WASAPI, DirectSound and MME, and every device stays selectable. Whether one interface can play while its ASIO driver holds it depends on that driver. RigWerk tries the pairing and shows the driver's error."
+            &if cfg!(target_os = "windows") {
+                t!("setup.devices.note_windows")
             } else {
-                "Direct is PipeWire and ALSA hardware (hw:). System is PulseAudio and the desktop default. Low latency asks a PipeWire clock output for 64 samples, or 128+ when effects are loaded. A failed settings read does not by itself stop the bridge."
+                t!("setup.devices.note_linux")
             },
         );
     }
@@ -585,7 +584,7 @@ impl RigWerkApp {
     fn input_rate_and_buffer(&mut self, ui: &mut egui::Ui) {
         let colours = palette(ui.ctx());
         ui.horizontal(|ui| {
-            hint(ui, "Rate");
+            hint(ui, &t!("setup.devices.rate"));
             let mut rate = self.sample_rate;
             egui::ComboBox::from_id_salt("setup_input_rate")
                 .selected_text(
@@ -606,17 +605,21 @@ impl RigWerkApp {
                 );
             }
             ui.add_space(8.0);
-            hint(ui, "Buffer size");
+            hint(ui, &t!("setup.devices.buffer_size"));
             let mut buffer = self.buffer_size;
             egui::ComboBox::from_id_salt("setup_input_buffer")
                 .selected_text(
-                    RichText::new(format!("{buffer} samples"))
+                    RichText::new(t!("setup.devices.samples", count = buffer).to_string())
                         .font(font(Face::Sans, TypeRole::Control))
                         .color(colours.text),
                 )
                 .show_ui(ui, |ui| {
                     for option in BUFFERS {
-                        ui.selectable_value(&mut buffer, option, format!("{option} samples"));
+                        ui.selectable_value(
+                            &mut buffer,
+                            option,
+                            t!("setup.devices.samples", count = option).to_string(),
+                        );
                     }
                 });
             if buffer != self.buffer_size {
@@ -632,12 +635,12 @@ impl RigWerkApp {
     fn output_rate_and_buffer(&mut self, ui: &mut egui::Ui) {
         let colours = palette(ui.ctx());
         ui.horizontal(|ui| {
-            hint(ui, "Rate");
+            hint(ui, &t!("setup.devices.rate"));
             let mut rate = self.output_rate;
             let shown = if rate == 0 {
-                "Match input".to_owned()
+                t!("setup.devices.match_input").into_owned()
             } else {
-                rate_label(rate)
+                rate_label(rate).to_owned()
             };
             egui::ComboBox::from_id_salt("setup_output_rate")
                 .selected_text(
@@ -646,41 +649,40 @@ impl RigWerkApp {
                         .color(colours.text),
                 )
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut rate, 0, "Match input");
+                    ui.selectable_value(&mut rate, 0, t!("setup.devices.match_input").to_string());
                     for option in RATES {
                         ui.selectable_value(&mut rate, option, rate_label(option));
                     }
                 })
                 .response
-                .on_hover_text(
-                    "Clock output rate. Match input follows the input. A different rate is converted.",
-                );
+                .on_hover_text(&*t!("setup.output.rate_hover"));
             if rate != self.output_rate {
                 self.set_output_rate(rate);
                 self.push_log(
                     if self.output_rate == 0 {
                         "Clock output rate matches the input.".to_owned()
                     } else {
-                        format!(
-                            "Clock output rate set to {}.",
-                            rate_label(self.output_rate)
-                        )
+                        format!("Clock output rate set to {}.", rate_label(self.output_rate))
                     },
                     LogTone::Blue,
                 );
             }
             ui.add_space(8.0);
-            hint(ui, "Buffer size");
+            hint(ui, &t!("setup.devices.buffer_size"));
             let mut buffer = self.output_buffer;
             egui::ComboBox::from_id_salt("setup_output_buffer")
                 .selected_text(
-                    RichText::new(format!("{buffer} samples"))
+                    RichText::new(t!("setup.devices.samples", count = buffer).to_string())
                         .font(font(Face::Sans, TypeRole::Control))
                         .color(colours.text),
                 )
                 .show_ui(ui, |ui| {
                     for option in BUFFERS {
-                        ui.selectable_value(&mut buffer, option, format!("{option} samples"));
+                        ui.selectable_value(
+                            &mut buffer,
+                            option,
+                            t!("setup.devices.samples", count = option).to_string(),
+                        );
                     }
                 });
             if buffer != self.output_buffer {
@@ -695,17 +697,21 @@ impl RigWerkApp {
 
     fn output_mode_control(&mut self, ui: &mut egui::Ui) {
         let reason = output_mode_reason(self.selected_output());
-        hint(ui, "Output mode");
+        hint(ui, &t!("setup.output.mode"));
         ui.add_space(4.0);
         if cfg!(target_os = "windows") {
-            let options = ["Shared", "Shared, smallest buffer", "Exclusive"];
+            let shared = t!("setup.output.mode_shared");
+            let smallest = t!("setup.output.mode_shared_smallest");
+            let exclusive = t!("setup.output.mode_exclusive");
             let mut index = match self.wasapi_output_mode {
                 WasapiOutputMode::Shared => 0,
                 WasapiOutputMode::RealStyle => 1,
                 WasapiOutputMode::Exclusive => 2,
             };
             let response = ui
-                .add_enabled_ui(reason.is_none(), |ui| segmented(ui, &mut index, &options))
+                .add_enabled_ui(reason.is_none(), |ui| {
+                    segmented(ui, &mut index, &[&shared, &smallest, &exclusive])
+                })
                 .inner;
             if reason.is_none() && response.changed() {
                 let mode = match index {
@@ -714,33 +720,37 @@ impl RigWerkApp {
                     _ => WasapiOutputMode::Exclusive,
                 };
                 self.set_wasapi_output_mode(mode);
-                self.push_log(format!("Output mode: {}.", options[index]), LogTone::Amber);
+                // The activity log stays English.
+                self.push_log(format!("Output mode: {}.", mode.label()), LogTone::Amber);
             }
         } else {
-            let options = ["Standard", "Low latency"];
+            let standard = t!("setup.output.mode_standard");
+            let low_latency = t!("setup.output.mode_low_latency");
             let mut index = usize::from(self.low_latency_output);
             let response = ui
-                .add_enabled_ui(reason.is_none(), |ui| segmented(ui, &mut index, &options))
+                .add_enabled_ui(reason.is_none(), |ui| {
+                    segmented(ui, &mut index, &[&standard, &low_latency])
+                })
                 .inner;
             if reason.is_none() && response.changed() {
                 self.set_low_latency_output(index == 1);
             }
         }
         if let Some(reason) = reason {
-            hint(ui, reason);
+            hint(ui, &reason);
         }
     }
 }
 
-pub(super) fn output_mode_reason(device: &DeviceItem) -> Option<&'static str> {
+pub(super) fn output_mode_reason(device: &DeviceItem) -> Option<String> {
     if device.asio_clsid.is_some() {
-        return Some("ASIO uses the driver's own buffer. Output mode does not apply.");
+        return Some(t!("setup.output.reason_asio").into_owned());
     }
     if device.backend.eq_ignore_ascii_case("DirectSound") {
-        return Some("DirectSound has no output mode.");
+        return Some(t!("setup.output.reason_directsound").into_owned());
     }
     if device.backend.eq_ignore_ascii_case("MME") {
-        return Some("MME has no output mode.");
+        return Some(t!("setup.output.reason_mme").into_owned());
     }
     None
 }

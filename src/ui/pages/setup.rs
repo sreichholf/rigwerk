@@ -22,7 +22,7 @@ impl RigWerkApp {
         let section = self.chrome.setup_section;
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Setup")
+                RichText::new(&*t!("common.setup"))
                     .font(font(Face::Sans, TypeRole::Heading))
                     .color(colours.text)
                     .strong(),
@@ -30,11 +30,11 @@ impl RigWerkApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .button(
-                        RichText::new("Done")
+                        RichText::new(&*t!("setup.header.done"))
                             .font(font(Face::Sans, TypeRole::Control))
                             .color(colours.accent_text),
                     )
-                    .on_hover_text("Back to the console")
+                    .on_hover_text(&*t!("setup.header.done_hover"))
                     .clicked()
                 {
                     self.close_setup();

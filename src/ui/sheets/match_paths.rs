@@ -1,5 +1,7 @@
 //! The Match paths sheet.  Nothing is written until Apply.
 
+use std::borrow::Cow;
+
 use eframe::egui;
 use egui::{Align, Layout, RichText, Vec2};
 
@@ -20,12 +22,9 @@ impl RigWerkApp {
     pub(crate) fn match_paths_sheet(&mut self, ui: &mut egui::Ui) {
         let colours = palette(ui.ctx());
         ui.label(
-            RichText::new(
-                "Brings each path to the same loudness, measured after its chain and before \
-                 its fader. The faders stay where they are.",
-            )
-            .font(font(Face::Sans, TypeRole::Secondary))
-            .color(colours.text3),
+            RichText::new(t!("sheets.match_paths.intro"))
+                .font(font(Face::Sans, TypeRole::Secondary))
+                .color(colours.text3),
         );
         ui.add_space(12.0);
         let width = ui.available_width();
@@ -58,9 +57,11 @@ impl RigWerkApp {
     }
 
     fn match_reference(&mut self, ui: &mut egui::Ui, colours: &Palette) {
-        heading(ui, "Reference", colours);
+        heading(ui, &t!("sheets.match_paths.reference"), colours);
         let mut choice = usize::from(self.match_paths_reference.is_some());
-        let response = segmented(ui, &mut choice, &["Target", "A path"]);
+        let target = t!("common.target");
+        let a_path = t!("sheets.match_paths.a_path");
+        let response = segmented(ui, &mut choice, &[&target, &a_path]);
         if response.changed() {
             let reference = if choice == 0 {
                 None
@@ -82,7 +83,7 @@ impl RigWerkApp {
                         .map_or_else(String::new, |path| path.name.clone());
                     let mut on = slot == reference;
                     if crate::ui::widgets::chip(ui, &mut on, &name)
-                        .on_hover_text("Match the other paths to this one; it keeps its trim")
+                        .on_hover_text(t!("sheets.match_paths.reference_hint"))
                         .changed()
                         && on
                     {
@@ -96,7 +97,7 @@ impl RigWerkApp {
                 }
             }
             ui.label(
-                RichText::new("That path keeps its trim; the others are matched to it.")
+                RichText::new(t!("sheets.match_paths.reference_keeps"))
                     .font(font(Face::Sans, TypeRole::GridHeader))
                     .color(colours.text3),
             );
@@ -112,13 +113,11 @@ impl RigWerkApp {
                     LOUDNESS_TARGET_MIN_LUFS,
                     LOUDNESS_TARGET_MAX_LUFS,
                     0.5,
-                    SliderStyle::named(colours.accent, "Reference loudness")
+                    SliderStyle::named(colours.accent, t!("sheets.match_paths.reference_loudness"))
                         .value(reading)
                         .width(slider_w),
                 )
-                .on_hover_text(
-                    "Every ticked path is brought to this loudness with the level fader at 0 dB.",
-                );
+                .on_hover_text(t!("sheets.match_paths.target_hint"));
                 ui.label(
                     RichText::new(format!("{target:.1} LUFS"))
                         .font(font(Face::Mono, TypeRole::Secondary))
@@ -132,22 +131,27 @@ impl RigWerkApp {
                 self.match_paths_status = None;
             }
             ui.label(
-                RichText::new(
-                    "Every ticked path is brought to this loudness. The default −18 LUFS \
-                     leaves headroom before the outputs.",
-                )
-                .font(font(Face::Sans, TypeRole::GridHeader))
-                .color(colours.text3),
+                RichText::new(t!("sheets.match_paths.target_default"))
+                    .font(font(Face::Sans, TypeRole::GridHeader))
+                    .color(colours.text3),
             );
         }
 
         ui.add_space(12.0);
-        heading(ui, "Measure", colours);
+        heading(ui, &t!("common.measure"), colours);
+        let measure_label = if self.match_paths_result.is_some() {
+            t!("sheets.match_paths.measure_again")
+        } else {
+            t!("common.measure")
+        };
         if self.is_matching_paths() {
             ui.label(
-                RichText::new(format!("Play the rig… {:.0} s", MATCH_PATHS_SECONDS))
-                    .font(font(Face::SansMedium, TypeRole::Body))
-                    .color(colours.warn),
+                RichText::new(t!(
+                    "sheets.match_paths.measuring",
+                    seconds = format!("{:.0}", MATCH_PATHS_SECONDS)
+                ))
+                .font(font(Face::SansMedium, TypeRole::Body))
+                .color(colours.warn),
             );
             let progress = self.match_paths_progress();
             ui.add(
@@ -155,37 +159,30 @@ impl RigWerkApp {
                     .desired_width(ui.available_width().min(260.0))
                     .fill(colours.warn),
             );
-        } else if OutlineButton::new(if self.match_paths_result.is_some() {
-            "Measure again"
-        } else {
-            "Measure"
-        })
-        .show(ui)
-        .on_hover_text("Measure every path for four seconds; nothing changes until Apply")
-        .clicked()
+        } else if OutlineButton::new(&measure_label)
+            .show(ui)
+            .on_hover_text(t!("sheets.match_paths.measure_hint"))
+            .clicked()
         {
             self.start_match_paths();
         }
         ui.label(
-            RichText::new(
-                "Play as you normally would for about 4 s. Every path, muted or not, is \
-                 measured on its own, all at once, because they all hear the same input.",
-            )
-            .font(font(Face::Sans, TypeRole::GridHeader))
-            .color(colours.text3),
+            RichText::new(t!("sheets.match_paths.measure_note"))
+                .font(font(Face::Sans, TypeRole::GridHeader))
+                .color(colours.text3),
         );
     }
 
     fn match_results(&mut self, ui: &mut egui::Ui, colours: &Palette) {
-        heading(ui, "Paths", colours);
+        heading(ui, &t!("sheets.match_paths.paths"), colours);
         let status = if self.is_matching_paths() {
-            "Measuring… play the rig."
+            t!("sheets.match_paths.status_measuring")
         } else if self.match_paths_result.is_none() {
-            "Measure first."
+            t!("sheets.match_paths.status_first")
+        } else if let Some(status) = self.match_paths_status.as_deref() {
+            Cow::Borrowed(status)
         } else {
-            self.match_paths_status
-                .as_deref()
-                .unwrap_or("Nothing changes until Apply.")
+            t!("sheets.match_paths.status_apply")
         };
         ui.label(
             RichText::new(status)
@@ -200,11 +197,9 @@ impl RigWerkApp {
         );
         let Some(result) = self.match_paths_result.clone() else {
             ui.label(
-                RichText::new(
-                    "Measure every path to see its loudness and the trim that would match it.",
-                )
-                .font(font(Face::Sans, TypeRole::Secondary))
-                .color(colours.text3),
+                RichText::new(t!("sheets.match_paths.empty"))
+                    .font(font(Face::Sans, TypeRole::Secondary))
+                    .color(colours.text3),
             );
             return;
         };
@@ -215,7 +210,16 @@ impl RigWerkApp {
         egui::Grid::new("match_paths_results")
             .spacing(Vec2::new(10.0, 4.0))
             .show(ui, |ui| {
-                for label in ["", "", "Path", "Measured", "Now", "New", "Change"] {
+                let headers = [
+                    String::new(),
+                    String::new(),
+                    t!("common.path").to_string(),
+                    t!("sheets.match_paths.header_measured").to_string(),
+                    t!("sheets.match_paths.header_now").to_string(),
+                    t!("sheets.match_paths.header_new").to_string(),
+                    t!("sheets.match_paths.header_change").to_string(),
+                ];
+                for label in headers {
                     ui.label(
                         RichText::new(label)
                             .font(font(Face::Mono, TypeRole::GridHeader))
@@ -233,14 +237,17 @@ impl RigWerkApp {
                     let response =
                         ui.add_enabled(tickable, egui::Checkbox::without_text(&mut ticked));
                     let name = self.paths[row.slot].as_ref().map_or_else(
-                        || format!("Path {}", row.slot + 1),
+                        || {
+                            t!("sheets.match_paths.path_fallback", number = row.slot + 1)
+                                .to_string()
+                        },
                         |path| path.name.clone(),
                     );
                     row_info(
                         &response,
                         egui::Role::CheckBox,
                         tickable,
-                        format!("Match {name}"),
+                        t!("sheets.match_paths.match_name", path = name),
                         Some(ticked),
                         None,
                     );
@@ -268,7 +275,7 @@ impl RigWerkApp {
                         );
                         if is_reference {
                             ui.label(
-                                RichText::new("reference")
+                                RichText::new(t!("sheets.match_paths.reference_tag"))
                                     .font(font(Face::Sans, TypeRole::GridHeader))
                                     .color(colours.text3),
                             );
@@ -322,7 +329,7 @@ impl RigWerkApp {
                         );
                         if row.clamped {
                             ui.label(
-                                RichText::new("limit")
+                                RichText::new(t!("sheets.match_paths.limit"))
                                     .font(font(Face::Mono, TypeRole::GridHeader))
                                     .color(colours.warn),
                             );
@@ -334,19 +341,19 @@ impl RigWerkApp {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let apply = accent_button(ui, "Apply", can_apply);
+            let apply = accent_button(ui, &t!("sheets.match_paths.apply"), can_apply);
             let apply = if can_apply {
-                apply.on_hover_text("Write the ticked trims; they ramp in")
+                apply.on_hover_text(t!("sheets.match_paths.apply_hint"))
             } else {
-                disabled_reason(apply, "Tick a path with a measured change")
+                disabled_reason(apply, &t!("sheets.match_paths.apply_disabled"))
             };
             if apply.clicked() {
                 let ticks = self.match_paths_ticks.clone();
                 self.apply_match_paths(&ticks);
             }
-            if OutlineButton::new("Cancel")
+            if OutlineButton::new(&t!("common.cancel"))
                 .show(ui)
-                .on_hover_text("Change nothing")
+                .on_hover_text(t!("sheets.match_paths.cancel_hint"))
                 .clicked()
             {
                 self.cancel_match_paths();
@@ -354,12 +361,9 @@ impl RigWerkApp {
             }
         });
         ui.label(
-            RichText::new(
-                "For paths you switch between. For paths that play together, untick all but one, \
-                 or Learn the output afterwards.",
-            )
-            .font(font(Face::Sans, TypeRole::GridHeader))
-            .color(colours.text3),
+            RichText::new(t!("sheets.match_paths.hint"))
+                .font(font(Face::Sans, TypeRole::GridHeader))
+                .color(colours.text3),
         );
     }
 }

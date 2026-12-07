@@ -1,6 +1,8 @@
 //! A stage's position: one button that opens the slots the stage allows.
 //! The chosen slot's explanation sits under it in the sheet.
 
+use std::borrow::Cow;
+
 use eframe::egui;
 use egui::{pos2, Align2, Color32, CornerRadius, Sense, Stroke, StrokeKind, Vec2};
 use rigwerk_audio::StagePlacement;
@@ -20,22 +22,55 @@ pub(crate) struct PositionOption {
     /// From [`position_label`], so equal placements read alike in every
     /// sheet.
     pub(crate) label: String,
-    pub(crate) hint: &'static str,
+    pub(crate) hint: Cow<'static, str>,
 }
 
 /// *Before the pre EQ*, *After the cab*, *At the output*.
 pub(crate) fn position_label(spot: PlacementSpot) -> String {
     match spot {
-        PlacementSpot::Before(stage) => format!("Before {}", row_name(stage)),
-        PlacementSpot::After(stage) => format!("After {}", row_name(stage)),
-        PlacementSpot::AtInput => "At the input".to_owned(),
-        PlacementSpot::AtOutput => "At the output".to_owned(),
+        PlacementSpot::Before(stage) => before_label(stage).into_owned(),
+        PlacementSpot::After(stage) => after_label(stage).into_owned(),
+        PlacementSpot::AtInput => t!("widgets.position.at_input").into_owned(),
+        PlacementSpot::AtOutput => t!("widgets.position.at_output").into_owned(),
     }
 }
 
-/// A move's log line, worded like the picker.
+fn before_label(stage: ChainStage) -> Cow<'static, str> {
+    match stage {
+        ChainStage::Double => t!("widgets.position.before.double"),
+        ChainStage::Pitch => t!("widgets.position.before.pitch"),
+        ChainStage::Comp => t!("widgets.position.before.comp"),
+        ChainStage::PreEq => t!("widgets.position.before.pre_eq"),
+        ChainStage::Gate => t!("widgets.position.before.gate"),
+        ChainStage::Nam(_) => t!("widgets.position.before.nam"),
+        ChainStage::Effect(_) => t!("common.before_effects"),
+        ChainStage::Cab => t!("widgets.position.before.cab"),
+        ChainStage::PostEq => t!("widgets.position.before.post_eq"),
+    }
+}
+
+fn after_label(stage: ChainStage) -> Cow<'static, str> {
+    match stage {
+        ChainStage::Double => t!("widgets.position.after.double"),
+        ChainStage::Pitch => t!("widgets.position.after.pitch"),
+        ChainStage::Comp => t!("widgets.position.after.comp"),
+        ChainStage::PreEq => t!("widgets.position.after.pre_eq"),
+        ChainStage::Gate => t!("widgets.position.after.gate"),
+        ChainStage::Nam(_) => t!("widgets.position.after.nam"),
+        ChainStage::Effect(_) => t!("common.after_effects"),
+        ChainStage::Cab => t!("widgets.position.after.cab"),
+        ChainStage::PostEq => t!("widgets.position.after.post_eq"),
+    }
+}
+
+/// A move's log line.  The log stays English, whatever the interface language.
 pub(crate) fn moved_log(stage: &str, spot: PlacementSpot) -> String {
-    let label = position_label(spot);
+    let label = match spot {
+        PlacementSpot::Before(row) => format!("Before {}", log_row_name(row)),
+        PlacementSpot::After(row) => format!("After {}", log_row_name(row)),
+        PlacementSpot::AtInput => "At the input".to_owned(),
+        PlacementSpot::AtOutput => "At the output".to_owned(),
+    };
     let mut chars = label.chars();
     let first = chars.next().map(|c| c.to_ascii_lowercase());
     format!(
@@ -45,7 +80,7 @@ pub(crate) fn moved_log(stage: &str, spot: PlacementSpot) -> String {
     )
 }
 
-fn row_name(stage: ChainStage) -> &'static str {
+fn log_row_name(stage: ChainStage) -> &'static str {
     match stage {
         ChainStage::Double => "Double",
         ChainStage::Pitch => "Pitch",
@@ -69,7 +104,10 @@ pub(crate) fn position_picker(
     let label = options
         .iter()
         .find(|option| option.placement == *current)
-        .map_or("Position", |option| option.label.as_str());
+        .map_or_else(
+            || t!("widgets.position.heading"),
+            |option| Cow::Borrowed(option.label.as_str()),
+        );
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), BUTTON_H), Sense::click());
     let (fill, stroke, ink) = control_face(
@@ -90,7 +128,7 @@ pub(crate) fn position_picker(
     ui.painter().text(
         pos2(rect.left() + 12.0, rect.center().y),
         Align2::LEFT_CENTER,
-        label,
+        &label,
         font(Face::Sans, TypeRole::Control),
         ink,
     );
@@ -111,9 +149,9 @@ pub(crate) fn position_picker(
         &response,
         egui::Role::Button,
         true,
-        "Stage position",
+        t!("widgets.position.name"),
         None,
-        Some(label.to_owned()),
+        Some(label.into_owned()),
     );
     palette_focus(ui, &response, rect);
 
@@ -137,7 +175,7 @@ fn option_row(ui: &mut egui::Ui, option: &PositionOption, selected: bool) -> boo
     let width = ui.available_width();
     let label_h = ui.fonts_mut(|fonts| fonts.row_height(&label_font));
     let hint = ui.painter().layout(
-        option.hint.to_owned(),
+        option.hint.to_string(),
         hint_font,
         colours.text3,
         width - 20.0,

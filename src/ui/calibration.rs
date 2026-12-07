@@ -47,7 +47,7 @@ impl RigWerkApp {
         };
         let output_step = self.output_step();
 
-        egui::Window::new("Measure loopback")
+        egui::Window::new(t!("widgets.calibration.title"))
             .id(egui::Id::unique("rigwerk_calibration"))
             .title_bar(false)
             .collapsible(false)
@@ -93,35 +93,43 @@ impl RigWerkApp {
                     ui.add_space(2.0);
                     ui.vertical(|ui| {
                         ui.label(
-                            RichText::new("Measure the loopback")
+                            RichText::new(t!("widgets.calibration.heading"))
                                 .font(font(Face::Sans, TypeRole::Heading))
                                 .color(colours.text)
                                 .strong(),
                         );
                         ui.label(
-                            RichText::new(
-                                "Plays a short click, hears it come back, and reports the loopback's delay.",
-                            )
-                            .font(font(Face::Sans, TypeRole::Secondary))
-                            .color(colours.text2),
+                            RichText::new(t!("widgets.calibration.intro"))
+                                .font(font(Face::Sans, TypeRole::Secondary))
+                                .color(colours.text2),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                        if small_button(ui, "Close", quiet, quiet) {
+                        if small_button(ui, &t!("common.close"), quiet, quiet) {
                             close = true;
                         }
                     });
                 });
                 ui.add_space(12.0);
 
-                ui.label(micro_label("Loopback", colours.text3));
+                ui.label(micro_label(
+                    &t!("widgets.calibration.loopback"),
+                    colours.text3,
+                ));
                 ui.add_space(4.0);
                 ui.add_enabled_ui(!measuring, |ui| {
                     let kinds = [LoopbackKind::Cable, LoopbackKind::Microphone];
-                    let hints = kinds.map(LoopbackKind::advice);
+                    let hints = [
+                        LoopbackKind::Cable.advice(),
+                        LoopbackKind::Microphone.advice(),
+                    ];
+                    let hint_refs = [hints[0].as_ref(), hints[1].as_ref()];
                     let mut pick =
                         usize::from(self.calibration.loopback == LoopbackKind::Microphone);
-                    if segmented_hinted(ui, &mut pick, &["Cable", "Microphone"], &hints).changed() {
+                    let cable = t!("widgets.calibration.cable");
+                    let microphone = t!("widgets.calibration.microphone");
+                    if segmented_hinted(ui, &mut pick, &[&cable, &microphone], &hint_refs).changed()
+                    {
                         self.calibration.loopback = kinds[pick];
                     }
                 });
@@ -149,10 +157,14 @@ impl RigWerkApp {
                             rate_label(conditions.input_rate),
                             conditions.input_buffer
                         );
-                        condition_row(ui, "Input", &input, colours);
+                        condition_row(ui, &t!("common.input"), &input, colours);
                         let live_size = output_step
                             .map(|(frames, ms)| {
-                                format!(" (live size {frames}, {})", format_ms(ms))
+                                t!(
+                                    "widgets.calibration.live_size",
+                                    frames = frames,
+                                    time = format_ms(ms)
+                                )
                             })
                             .unwrap_or_default();
                         let output = format!(
@@ -161,37 +173,49 @@ impl RigWerkApp {
                             rate_label(conditions.output_rate),
                             conditions.output_step
                         );
-                        condition_row(ui, "Output", &output, colours);
-                        condition_row(ui, "Mode", output_mode, colours);
+                        condition_row(ui, &t!("common.output"), &output, colours);
+                        condition_row(ui, &t!("common.mode"), &output_mode, colours);
                         let resolution = (conditions.input_buffer as f32
                             / conditions.input_rate.max(1) as f32)
-                            .max(conditions.output_step as f32 / conditions.output_rate.max(1) as f32)
+                            .max(
+                                conditions.output_step as f32
+                                    / conditions.output_rate.max(1) as f32,
+                            )
                             * 1000.0;
-                        let resolution_note = format!(
-                            "±{} (one driver buffer; the stamps are taken at the callback)",
-                            format_ms(resolution)
+                        let resolution_note = t!(
+                            "widgets.calibration.resolution_note",
+                            ms = format_ms(resolution)
                         );
-                        condition_row(ui, "Resolution", &resolution_note, colours);
+                        condition_row(
+                            ui,
+                            &t!("widgets.calibration.resolution"),
+                            &resolution_note,
+                            colours,
+                        );
                     });
                 ui.add_space(12.0);
 
                 if measuring {
                     let percent = format!("{}%", (progress * 100.0).round() as i32);
-                    progress_line(ui, "Progress", &percent, progress, colours.warn);
+                    progress_line(
+                        ui,
+                        &t!("widgets.calibration.progress"),
+                        &percent,
+                        progress,
+                        colours.warn,
+                    );
                     ui.add_space(6.0);
                     ui.add(
                         egui::Label::new(
-                            RichText::new(
-                                "The mix on the clock output is muted while it measures. The click ignores that output's mute and fader, so a muted output still plays it. Extra outputs keep playing. Keep the loopback connected.",
-                            )
-                            .font(font(Face::Sans, TypeRole::Secondary))
-                            .color(colours.warn),
+                            RichText::new(t!("widgets.calibration.measuring_note"))
+                                .font(font(Face::Sans, TypeRole::Secondary))
+                                .color(colours.warn),
                         )
                         .wrap(),
                     );
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
-                        if panel_button(ui, "Cancel", quiet, quiet) {
+                        if panel_button(ui, &t!("common.cancel"), quiet, quiet) {
                             cancel = true;
                         }
                     });
@@ -205,14 +229,14 @@ impl RigWerkApp {
                             .show(ui, |ui| {
                                 ui.set_width(496.0);
                                 ui.label(
-                                    RichText::new("The measurement did not finish")
+                                    RichText::new(t!("widgets.calibration.failed"))
                                         .font(font(Face::Sans, TypeRole::Secondary))
                                         .color(colours.warn)
                                         .strong(),
                                 );
                                 ui.add(
                                     egui::Label::new(
-                                        RichText::new(reason)
+                                        RichText::new(reason.text())
                                             .font(font(Face::Sans, TypeRole::Secondary))
                                             .color(colours.text2),
                                     )
@@ -225,32 +249,34 @@ impl RigWerkApp {
                         measured_summary(
                             ui,
                             measured,
-                            stale.as_deref(),
+                            stale.as_ref(),
                             budget.estimate_ms,
-                            budget.estimate_gap.as_deref(),
+                            budget.estimate_gap.as_ref(),
                             colours,
                         );
                         ui.add_space(12.0);
                     }
                     ui.horizontal(|ui| {
-                        let label = if measured.is_some() || matches!(phase, CalibrationPhase::Failed { .. }) {
-                            "Measure again"
+                        let label = if measured.is_some()
+                            || matches!(phase, CalibrationPhase::Failed { .. })
+                        {
+                            t!("widgets.calibration.measure_again")
                         } else {
-                            "Measure"
+                            t!("common.measure")
                         };
-                        if panel_button(ui, label, colours.accent, colours.accent_text) {
+                        if panel_button(ui, &label, colours.accent, colours.accent_text) {
                             start = true;
                         }
                         ui.add_space(6.0);
-                        if panel_button(ui, "Close", quiet, quiet) {
+                        if panel_button(ui, &t!("common.close"), quiet, quiet) {
                             close = true;
                         }
                     });
-                    if let Some(reason) = blocker.as_deref() {
+                    if let Some(reason) = blocker.as_ref() {
                         ui.add_space(8.0);
                         ui.add(
                             egui::Label::new(
-                                RichText::new(reason)
+                                RichText::new(reason.text())
                                     .font(font(Face::Sans, TypeRole::Secondary))
                                     .color(colours.text3),
                             )
@@ -259,13 +285,9 @@ impl RigWerkApp {
                     } else {
                         ui.add_space(8.0);
                         ui.label(
-                            RichText::new(
-                                "The result replaces the previous one only when a click is heard \
-                                 and correlated. The click ignores the clock output's mute and \
-                                 fader, so a muted output still plays it.",
-                            )
-                            .font(font(Face::Sans, TypeRole::Secondary))
-                            .color(colours.text3),
+                            RichText::new(t!("widgets.calibration.result_note"))
+                                .font(font(Face::Sans, TypeRole::Secondary))
+                                .color(colours.text3),
                         );
                     }
                 }
@@ -292,9 +314,9 @@ impl RigWerkApp {
 fn measured_summary(
     ui: &mut egui::Ui,
     measured: &crate::app::latency::MeasuredLatency,
-    stale: Option<&str>,
+    stale: Option<&crate::app::latency::StaleReason>,
     estimate_ms: f32,
-    estimate_gap: Option<&str>,
+    estimate_gap: Option<&crate::app::budget::EstimateGap>,
     colours: &Palette,
 ) {
     ui.horizontal(|ui| {
@@ -310,20 +332,21 @@ fn measured_summary(
         ui.vertical(|ui| {
             ui.add_space(6.0);
             ui.label(
-                RichText::new(format!(
-                    "measured loopback (Output → {} → Input)",
-                    measured.loopback.label()
+                RichText::new(t!(
+                    "widgets.calibration.measured_loopback",
+                    kind = measured.loopback.label()
                 ))
                 .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text),
             );
+            let confidence = format!("{:.0}", measured.confidence * 100.0);
             ui.label(
-                RichText::new(format!(
-                    "{} samples at {} · {:.0}% confidence · {}",
-                    measured.samples,
-                    rate_label(measured.input_rate),
-                    measured.confidence * 100.0,
-                    utc_stamp(measured.measured_at)
+                RichText::new(t!(
+                    "widgets.calibration.samples",
+                    samples = measured.samples,
+                    rate = rate_label(measured.input_rate),
+                    confidence = confidence,
+                    stamp = utc_stamp(measured.measured_at)
                 ))
                 .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text2),
@@ -333,7 +356,7 @@ fn measured_summary(
     ui.add_space(6.0);
     ui.add(
         egui::Label::new(
-            RichText::new(measured.summary(stale))
+            RichText::new(measured.summary_text(stale))
                 .font(font(Face::Sans, TypeRole::Secondary))
                 .color(if stale.is_some() {
                     colours.warn
@@ -344,27 +367,26 @@ fn measured_summary(
         .wrap(),
     );
     ui.add_space(4.0);
+    let estimate = match estimate_gap {
+        Some(gap) => t!(
+            "widgets.calibration.estimate_stale",
+            ms = format_ms(estimate_ms),
+            gap = gap.text()
+        ),
+        None => t!("widgets.calibration.estimate", ms = format_ms(estimate_ms)),
+    };
     ui.add(
         egui::Label::new(
-            RichText::new(match estimate_gap {
-                Some(gap) => format!(
-                    "Estimated latency now {} (derived; {gap}). It is a different leg, not this measurement's error.",
-                    format_ms(estimate_ms)
-                ),
-                None => format!(
-                    "Estimated latency now {} (derived; input buffer, bridge buffer, chain, output buffer and after-node). It is a different leg, not this measurement's error.",
-                    format_ms(estimate_ms)
-                ),
-            })
-            .font(font(Face::Sans, TypeRole::Secondary))
-            .color(colours.text3),
+            RichText::new(estimate)
+                .font(font(Face::Sans, TypeRole::Secondary))
+                .color(colours.text3),
         )
         .wrap(),
     );
     ui.add_space(4.0);
     ui.add(
         egui::Label::new(
-            RichText::new(crate::app::budget::LEGS_NOTE)
+            RichText::new(crate::app::budget::legs_note_text())
                 .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text3),
         )

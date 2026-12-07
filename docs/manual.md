@@ -12,7 +12,7 @@ levels line up across the screen.
 ![The console](screenshots/console.png)
 
 **Title bar.** The session menu, bridge start and stop, the estimated
-latency, Rec, the metronome, the *Mixer* / *Board* view switch, Tuner, Setup
+latency, REC, the metronome, the *Mixer* / *Board* view switch, Tuner, Setup
 and Mute. The view switch stays on every screen: *Mixer* or *Board* opens
 the console there. The dot beside the bridge reads *Stopped*, *Starting…*,
 *Running*, *Demo*, *Stopping…* or *Error*.
@@ -362,8 +362,10 @@ On the right:
   alignment included.
 - **Clock**: drift, *Drift correction*, the bridge buffer and dropouts.
 - **Start**: *Start the bridge when RigWerk opens*.
-- **Appearance**: theme *System*, *Dark* or *Light*, and size 80–150 %.
-  *System* follows the desktop's setting, with dark as the fallback.
+- **Appearance**: theme *System*, *Dark* or *Light*, language *English*,
+  *Deutsch* or *Español*, and size 80–150 %.
+  *System* follows the desktop's setting, with dark as the fallback.  The
+  language applies at once and is named in itself.
   **Ctrl++**, **Ctrl+−** and **Ctrl+0** change the size from any screen.
 - **Effects**: whether a double-click opens the *Editor* or the
   *Controls*, the plugin folders that are scanned, and *Rescan plugins*.
@@ -386,14 +388,14 @@ session of that name, the menu shows *edited*, and loading over it needs a
 second click. Loading replaces the setup and reopens the devices. It
 leaves the metronome and each output's click channels alone.
 
-**Rec** records the clock output, or on Windows the virtual output when
+**REC** records the clock output, or on Windows the virtual output when
 there is one, after its level, limiter and mute, to a WAV file named after
 the session. Writing happens on its own thread, so a slow disk does not
-cause dropouts. The Rec menu shows the elapsed time, the lost samples and
+cause dropouts. The REC menu shows the elapsed time, the lost samples and
 the path of the last take. The folder is set in Setup › Recordings and
 defaults to `Recordings` in your home folder.
 
-**Dry take and reamping.** Tick *Also record the dry input* in the Rec
+**Dry take and reamping.** Tick *Also record the dry input* in the REC
 menu and each take gets a second file beside it, `<take name> dry.wav`:
 the input channels that reach the paths (In 1, In 2 or both), as you
 played them, before the input gain and any path, lined up sample for
@@ -405,8 +407,8 @@ With In 1 and In 2 both off, the menu reads `Dry input: none (In 1 and
 In 2 are off)` and no dry file is written.
 
 To play a dry take back through the paths, pick *Reamp this take* in the
-Rec menu once the take has finished. The input strip switches to *File*,
-loads the dry file and waits at `0:00`; press Rec and the file starts
+REC menu once the take has finished. The input strip switches to *File*,
+loads the dry file and waits at `0:00`; press REC and the file starts
 with the take, so the new take lines up with the old one: sample for
 sample on a PipeWire duplex graph, or when the bridge runs without drift
 correction at one rate. With drift correction on two devices, the start

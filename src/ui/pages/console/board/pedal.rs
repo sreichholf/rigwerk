@@ -14,6 +14,7 @@ use crate::ui::widgets::{
     arrows, dashed_rect, fit_text, palette_focus, row_info, row_menu, ChainEvent, EffectDrag,
     NamDrag, RowMenu,
 };
+use rigwerk_audio::MAX_EFFECTS;
 
 const LED_R: f32 = 4.0;
 const READOUT_H: f32 = 22.0;
@@ -104,17 +105,17 @@ impl StageSnap {
         }
     }
 
-    fn state_word(&self) -> &'static str {
+    fn state_word(&self) -> String {
         if self.failed {
-            "!"
+            "!".to_owned()
         } else if self.paused {
-            "Paused"
+            t!("common.paused").to_string()
         } else if self.on {
-            "On"
+            t!("common.on").to_string()
         } else if self.bypass {
-            "Bypass"
+            t!("common.bypass").to_string()
         } else {
-            "Off"
+            t!("common.off").to_string()
         }
     }
 
@@ -316,8 +317,10 @@ pub(super) fn paint_pedal(
     let menu_on = snap.menu_on();
     if let Some(led) = &led {
         let (name, on) = match snap.stage {
-            ChainStage::Double | ChainStage::Pitch => (format!("{} on", snap.name), snap.on),
-            _ => (format!("Bypass {}", snap.name), !snap.on),
+            ChainStage::Double | ChainStage::Pitch => {
+                (t!("common.name_on", name = &snap.name), snap.on)
+            }
+            _ => (t!("common.bypass_name", name = &snap.name), !snap.on),
         };
         row_info(led, egui::Role::Button, true, name, Some(on), None);
         palette_focus(ui, led, led_hit);
@@ -465,9 +468,9 @@ fn footswitch(
         painter.circle_stroke(centre, FOOT_R + 4.0, Stroke::new(1.5, colours.accent));
     }
     let name = match snap.stage {
-        ChainStage::Effect(_) => format!("Bypass {}", snap.name),
-        _ if snap.on => format!("Turn {} off", snap.name),
-        _ => format!("Turn {} on", snap.name),
+        ChainStage::Effect(_) => t!("common.bypass_name", name = &snap.name),
+        _ if snap.on => t!("console.board.label.turn_off", name = &snap.name),
+        _ => t!("console.board.label.turn_on", name = &snap.name),
     };
     row_info(
         &response,
@@ -541,6 +544,7 @@ pub(super) fn paint_add(
         (true, false) => colours.text2,
         (true, true) => colours.text,
     };
+    let label = t!("console.board.pedal.add");
     painter.text(
         pos2(rect.center().x, rect.center().y - 12.0),
         egui::Align2::CENTER_CENTER,
@@ -551,22 +555,15 @@ pub(super) fn paint_add(
     painter.text(
         pos2(rect.center().x, rect.center().y + 12.0),
         egui::Align2::CENTER_CENTER,
-        "Add effect",
+        label.as_ref(),
         font(Face::Sans, TypeRole::Secondary),
         ink,
     );
-    row_info(
-        &response,
-        egui::Role::Button,
-        enabled,
-        "Add effect",
-        None,
-        None,
-    );
+    row_info(&response, egui::Role::Button, enabled, label, None, None);
     let response = if enabled {
-        response.on_hover_text("Open the effect browser at the end of the chain")
+        response.on_hover_text(t!("console.board.pedal.add_hover"))
     } else {
-        response.on_hover_text("32 effects is the most")
+        response.on_hover_text(t!("common.count_effects_is_the_most", count = MAX_EFFECTS))
     };
     enabled && response.clicked()
 }

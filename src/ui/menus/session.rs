@@ -18,11 +18,9 @@ const ROW_GAP: f32 = 4.0;
 pub(crate) const SESSION_FILTER_FROM: usize = 8;
 pub(crate) const SESSION_SCROLL_AFTER: usize = 12;
 
-const LOAD_WARNING: &str = "Load and lose changes";
-const LIVE_HOVER: &str = "This is the clock output estimate.";
-const BUFFERS_HOVER: &str = "Buffers only. Open the session to include the chain.";
-const DELETE_LABEL: &str = "Delete";
-const DELETE_CONFIRM: &str = "Delete session";
+fn load_warning() -> String {
+    t!("menus.session.load_warning").to_string()
+}
 
 pub(crate) fn session_list_shows_filter(saved: usize) -> bool {
     saved >= SESSION_FILTER_FROM
@@ -115,15 +113,23 @@ pub(crate) fn buffers_only_ms(
     input_ms + output_ms + bridge
 }
 
-pub(crate) fn session_detail(devices: &str, load_warning: bool) -> String {
-    if load_warning {
-        format!("{devices}\n{LOAD_WARNING}")
+pub(crate) fn session_detail(devices: &str, confirm: bool) -> String {
+    if confirm {
+        format!("{devices}\n{}", load_warning())
     } else {
         devices.to_owned()
     }
 }
 
-/// A second line is "Load and lose changes" while that load needs a confirm.
+/// Which confirm a row is armed for.  A load and a delete can both be
+/// waiting on the same row.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct RowConfirm {
+    pub(crate) delete: bool,
+    pub(crate) load: bool,
+}
+
+/// A second line carries the load warning while that load needs a confirm.
 /// `live_estimate` selects the clock-output hover; otherwise the hover says
 /// the figure is buffers only.
 pub(crate) fn session_row(
@@ -132,24 +138,25 @@ pub(crate) fn session_row(
     detail: &str,
     facts: &str,
     selected: bool,
-    confirming_delete: bool,
+    confirm: RowConfirm,
     live_estimate: bool,
 ) -> (SessionAction, bool) {
-    let (devices, warning) = match detail.split_once('\n') {
-        Some((devices, warning)) if warning == LOAD_WARNING => (devices, LOAD_WARNING),
-        _ => (detail, ""),
+    let (devices, warning) = if confirm.load {
+        detail.split_once('\n').unwrap_or((detail, ""))
+    } else {
+        (detail, "")
     };
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, SESSION_ROW_H), Sense::click());
     let card = Rect::from_min_size(rect.min, Vec2::new(rect.width(), rect.height() - ROW_GAP));
     // Registered after the row, so a click here is delete and not load.
-    let delete_label = if confirming_delete {
-        DELETE_CONFIRM
+    let delete_label = if confirm.delete {
+        t!("menus.session.delete_confirm").to_string()
     } else {
-        DELETE_LABEL
+        t!("menus.session.delete").to_string()
     };
     let delete_font = font(Face::Sans, TypeRole::Secondary);
-    let delete_w = measure(ui, delete_label, &delete_font) + 16.0;
+    let delete_w = measure(ui, &delete_label, &delete_font) + 16.0;
     let delete_rect = Rect::from_min_size(
         egui::pos2(card.right() - 8.0 - delete_w, card.top() + 8.0),
         Vec2::new(delete_w, 24.0),
@@ -237,7 +244,7 @@ pub(crate) fn session_row(
 
     // Confirm stays the error wash.  An unconfirmed delete is the clear
     // face, so hover is the accent border.
-    let (delete_fill, delete_stroke, delete_ink) = if confirming_delete {
+    let (delete_fill, delete_stroke, delete_ink) = if confirm.delete {
         (
             with_alpha(colours.error, 48),
             Stroke::new(1.0, colours.error),
@@ -264,7 +271,7 @@ pub(crate) fn session_row(
     painter.text(
         delete_rect.center(),
         Align2::CENTER_CENTER,
-        delete_label,
+        &delete_label,
         delete_font,
         delete_ink,
     );
@@ -289,15 +296,15 @@ pub(crate) fn session_row(
         response
     } else {
         response.on_hover_text(if live_estimate {
-            LIVE_HOVER
+            t!("menus.session.live_hover").to_string()
         } else {
-            BUFFERS_HOVER
+            t!("menus.session.buffers_hover").to_string()
         })
     };
-    let delete = delete.on_hover_text(if confirming_delete {
-        "Delete this session for good."
+    let delete = delete.on_hover_text(if confirm.delete {
+        t!("menus.session.delete_hover_final").to_string()
     } else {
-        "Delete this session."
+        t!("menus.session.delete_hover").to_string()
     });
     palette_focus(ui, &response, card);
     palette_focus(ui, &delete, delete_rect);
@@ -305,10 +312,8 @@ pub(crate) fn session_row(
     // release can still take it.
     let pressed = ui.input(|i| i.pointer.any_pressed());
     let held = pressed
-        && ((confirming_delete && delete.contains_pointer())
-            || (warning == LOAD_WARNING
-                && response.contains_pointer()
-                && !delete.contains_pointer()));
+        && ((confirm.delete && delete.contains_pointer())
+            || (confirm.load && response.contains_pointer() && !delete.contains_pointer()));
     let action = if delete.clicked() {
         SessionAction::Delete
     } else if response.clicked() {
@@ -352,12 +357,12 @@ impl RigWerkApp {
     /// the edited mark when that is needed.
     pub(crate) fn session_label(&self) -> String {
         let name = if self.session_name.trim().is_empty() {
-            "Untitled session".to_owned()
+            t!("common.untitled_session").to_string()
         } else {
             self.session_name.clone()
         };
         if self.session_edited() {
-            format!("{name} · edited")
+            format!("{name} · {}", t!("menus.session.edited"))
         } else {
             name
         }
@@ -399,34 +404,38 @@ impl RigWerkApp {
     fn session_menu(&mut self, ui: &mut egui::Ui) -> Option<(usize, SessionAction)> {
         menu_corners(ui);
         ui.horizontal_wrapped(|ui| {
-            if OutlineButton::new("Save")
+            let save = t!("menus.session.save");
+            if OutlineButton::new(&save)
                 .show(ui)
-                .on_hover_text("Update the saved session of this name, or add it.")
+                .on_hover_text(t!("menus.session.save_hover").to_string())
                 .clicked()
             {
                 self.save_session();
             }
-            if OutlineButton::new("Save as new session")
+            let save_as = t!("menus.session.save_as");
+            if OutlineButton::new(&save_as)
                 .show(ui)
-                .on_hover_text("Add the setup as another session.")
+                .on_hover_text(t!("menus.session.save_as_hover").to_string())
                 .clicked()
             {
                 self.chrome.session_draft = Some(crate::app::screen::SessionDraft::SaveAs(
                     self.unused_session_name(&self.session_name),
                 ));
             }
-            if OutlineButton::new("Rename")
+            let rename = t!("common.rename");
+            if OutlineButton::new(&rename)
                 .show(ui)
-                .on_hover_text("Rename the saved session and the current name.")
+                .on_hover_text(t!("menus.session.rename_hover").to_string())
                 .clicked()
             {
                 self.chrome.session_draft = Some(crate::app::screen::SessionDraft::Rename(
                     self.session_name.clone(),
                 ));
             }
-            if OutlineButton::new("Start new session")
+            let start_new = t!("menus.session.start_new");
+            if OutlineButton::new(&start_new)
                 .show(ui)
-                .on_hover_text("Name this setup Untitled session. Nothing else changes.")
+                .on_hover_text(t!("menus.session.start_new_hover").to_string())
                 .clicked()
             {
                 self.start_new_session();
@@ -445,8 +454,9 @@ impl RigWerkApp {
                     text = self.unused_session_name(current);
                 }
             }
-            let response = TextField::new(&mut text, "Session name")
-                .hint("Session name")
+            let name_label = t!("menus.session.name");
+            let response = TextField::new(&mut text, &name_label)
+                .hint(&name_label)
                 .width(280.0)
                 .show(ui);
             if self.chrome.open_session_menu {
@@ -484,7 +494,7 @@ impl RigWerkApp {
         if self.sessions.is_empty() {
             let colours = palette(ui.ctx());
             ui.label(
-                RichText::new("No saved sessions yet")
+                RichText::new(t!("menus.session.none"))
                     .font(font(Face::Sans, TypeRole::Body))
                     .color(colours.text2),
             );
@@ -540,14 +550,18 @@ impl RigWerkApp {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for (index, name, devices, facts, live) in &shown {
                     let load = ConfirmAction::LoadSession(*index);
-                    let detail = session_detail(devices, self.confirm_armed(load));
+                    let confirm_load = self.confirm_armed(load);
+                    let detail = session_detail(devices, confirm_load);
                     let (action, held) = session_row(
                         ui,
                         name,
                         &detail,
                         facts,
                         Some(*index) == self.selected_session,
-                        self.confirm_armed(ConfirmAction::DeleteSession(*index)),
+                        RowConfirm {
+                            delete: self.confirm_armed(ConfirmAction::DeleteSession(*index)),
+                            load: confirm_load,
+                        },
                         *live,
                     );
                     if held {
@@ -614,7 +628,8 @@ fn session_filter(ui: &mut egui::Ui) -> String {
         .ctx()
         .data(|data| data.get_temp::<String>(id))
         .unwrap_or_default();
-    TextField::new(&mut text, "Filter").hint("Filter").show(ui);
+    let filter = t!("menus.session.filter");
+    TextField::new(&mut text, &filter).hint(&filter).show(ui);
     ui.ctx().data_mut(|data| data.insert_temp(id, text.clone()));
     text
 }

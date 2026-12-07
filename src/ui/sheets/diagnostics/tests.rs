@@ -37,6 +37,57 @@ fn a_callback_count_is_pluralised() {
 }
 
 #[test]
+fn the_card_lines_read_the_same_as_the_report_in_english() {
+    use rigwerk_audio::{DspTime, LockStats, PluginLockReport};
+
+    assert_eq!(super::dsp_card_text(None), "not running");
+    let time = DspTime {
+        avg_ns: 210_000,
+        peak_ns: 428_000,
+        block_ns: 10_700_000,
+    };
+    assert_eq!(
+        super::dsp_card_text(Some(time)),
+        super::dsp_text(Some(time))
+    );
+
+    for count in [0, 1, 2] {
+        assert_eq!(
+            super::callback_card_text(count),
+            super::callback_text(count)
+        );
+    }
+
+    let report = PluginLockReport {
+        chain: LockStats {
+            attempts: 4,
+            skips: 1,
+        },
+        effects: vec![LockStats {
+            attempts: 2,
+            skips: 1,
+        }],
+        chain_poisoned: false,
+    };
+    assert_eq!(
+        super::chain_lock_card_text(&report),
+        super::chain_lock_text(&report)
+    );
+    assert_eq!(
+        super::effect_card_text("Delay", &report.effects[0]),
+        "Delay: 1 paused of 2 callbacks (50%)"
+    );
+    let poisoned = PluginLockReport {
+        chain_poisoned: true,
+        ..report
+    };
+    assert_eq!(
+        super::chain_lock_card_text(&poisoned),
+        super::chain_lock_text(&poisoned)
+    );
+}
+
+#[test]
 fn a_skip_that_rounds_to_zero_reads_below_one_percent() {
     let stats = |attempts, skips| rigwerk_audio::LockStats { attempts, skips };
     assert_eq!(super::percent_text(&stats(1_000, 0)), "0%");
@@ -111,8 +162,8 @@ fn a_poisoned_chain_is_named_instead_of_a_skip_rate() {
 fn every_diagnostics_tab_has_a_ribbon_row() {
     use crate::app::screen::DiagnosticsTab;
 
-    for (index, &(label, tab)) in super::TABS.iter().enumerate() {
-        assert!(!label.is_empty(), "{tab:?}");
+    for (index, &tab) in super::TABS.iter().enumerate() {
+        assert!(!super::tab_label(tab).is_empty(), "{tab:?}");
         assert_eq!(super::tab_index(tab), index, "{tab:?}");
     }
     // `tab_index` matches every variant, so a new one fails to compile until
@@ -170,7 +221,7 @@ fn the_report_includes_status_notes_and_the_log() {
             peak_ns: 428_000,
             block_ns: 10_700_000,
         })),
-        "0.21 ms avg · 0.43 ms peak of 10.7 ms · 2% / 4%"
+        "0.21 ms avg · 0.43 ms peak of 10.7 ms · 2 % / 4 %"
     );
 }
 

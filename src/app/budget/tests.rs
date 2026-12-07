@@ -1,4 +1,4 @@
-use super::LatencySource;
+use super::{BudgetLabel, LatencySource};
 use crate::app::blank_app;
 use crate::app::latency::{LoopbackKind, MeasuredLatency};
 use rigwerk_audio::EngineState;
@@ -51,15 +51,15 @@ fn the_budget_adds_the_reported_parts_and_labels_their_origin() {
         "estimate {}",
         budget.estimate_ms
     );
-    let labels: Vec<&str> = budget.parts.iter().map(|part| part.label).collect();
+    let labels: Vec<BudgetLabel> = budget.parts.iter().map(|part| part.label).collect();
     assert_eq!(
         labels,
         vec![
-            "Input buffer",
-            "Bridge buffer",
-            "Plugin chain",
-            "Output buffer",
-            "After playback node"
+            BudgetLabel::InputBuffer,
+            BudgetLabel::BridgeBuffer,
+            BudgetLabel::PluginChain,
+            BudgetLabel::OutputBuffer,
+            BudgetLabel::AfterPlaybackNode
         ]
     );
     assert_eq!(
@@ -87,21 +87,21 @@ fn the_budget_adds_the_reported_parts_and_labels_their_origin() {
 fn a_stopped_budget_labels_planned_buffers_and_leaves_out_the_unknown_part() {
     let app = blank_app();
     let budget = app.latency_budget();
-    let source = |label: &str| {
+    let source = |label: BudgetLabel| {
         budget
             .parts
             .iter()
             .find(|part| part.label == label)
-            .unwrap_or_else(|| panic!("missing {label}"))
+            .unwrap_or_else(|| panic!("missing {label:?}"))
             .source
     };
-    assert_eq!(source("Input buffer"), LatencySource::Planned);
-    assert_eq!(source("Output buffer"), LatencySource::Planned);
-    assert_eq!(source("Bridge buffer"), LatencySource::Setting);
+    assert_eq!(source(BudgetLabel::InputBuffer), LatencySource::Planned);
+    assert_eq!(source(BudgetLabel::OutputBuffer), LatencySource::Planned);
+    assert_eq!(source(BudgetLabel::BridgeBuffer), LatencySource::Setting);
     assert!(budget
         .parts
         .iter()
-        .any(|part| part.label == "After playback node" && part.ms.is_none()));
+        .any(|part| part.label == BudgetLabel::AfterPlaybackNode && part.ms.is_none()));
     let text = budget.text_lines().join("\n");
     assert!(
         text.contains("After playback node unknown, left out of the sum"),
@@ -127,22 +127,34 @@ fn a_measured_block_over_an_unread_rate_stays_planned() {
     app.snapshot.output_step_frames = 128;
     app.snapshot.output_step_reported = true;
     app.snapshot.target_frames = 256;
-    let source = |app: &crate::app::RigWerkApp, label: &str| {
+    let source = |app: &crate::app::RigWerkApp, label: BudgetLabel| {
         app.latency_budget()
             .parts
             .into_iter()
             .find(|part| part.label == label)
-            .unwrap_or_else(|| panic!("missing {label}"))
+            .unwrap_or_else(|| panic!("missing {label:?}"))
             .source
     };
-    assert_eq!(source(&app, "Input buffer"), LatencySource::Planned);
-    assert_eq!(source(&app, "Output buffer"), LatencySource::Planned);
+    assert_eq!(
+        source(&app, BudgetLabel::InputBuffer),
+        LatencySource::Planned
+    );
+    assert_eq!(
+        source(&app, BudgetLabel::OutputBuffer),
+        LatencySource::Planned
+    );
 
     // Both format handlers report their rate: the labels follow.
     app.snapshot.input_rate_reported = true;
     app.snapshot.output_rate_reported = true;
-    assert_eq!(source(&app, "Input buffer"), LatencySource::Reported);
-    assert_eq!(source(&app, "Output buffer"), LatencySource::Reported);
+    assert_eq!(
+        source(&app, BudgetLabel::InputBuffer),
+        LatencySource::Reported
+    );
+    assert_eq!(
+        source(&app, BudgetLabel::OutputBuffer),
+        LatencySource::Reported
+    );
 }
 
 #[test]
@@ -197,7 +209,7 @@ fn heard_estimate_uses_the_slowest_audible_path_on_the_clock_output() {
     let chain = heard
         .parts
         .iter()
-        .find(|part| part.label == "Chain")
+        .find(|part| part.kind == crate::app::budget::HeardPartKind::Chain)
         .and_then(|part| part.ms)
         .expect("chain");
     // 960 samples at 48 kHz, not the selected path's 480.
@@ -210,7 +222,7 @@ fn heard_estimate_uses_the_slowest_audible_path_on_the_clock_output() {
         .latency_budget()
         .parts
         .into_iter()
-        .find(|part| part.label == "Plugin chain")
+        .find(|part| part.label == BudgetLabel::PluginChain)
         .and_then(|part| part.ms)
         .expect("selected chain");
     assert!((selected - 10.0).abs() < 0.05, "selected {selected}");
@@ -220,7 +232,7 @@ fn heard_estimate_uses_the_slowest_audible_path_on_the_clock_output() {
     let chain = heard
         .parts
         .iter()
-        .find(|part| part.label == "Chain")
+        .find(|part| part.kind == crate::app::budget::HeardPartKind::Chain)
         .and_then(|part| part.ms)
         .expect("chain");
     assert!(

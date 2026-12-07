@@ -4,6 +4,8 @@
 //! a path that stops being a return takes every send to it along.  A
 //! return is solo-safe and has no solo of its own.
 
+use std::borrow::Cow;
+
 use crate::app::cab::CabInstall;
 use crate::app::chain::{ChainSelection, ChainStage};
 use crate::app::nam::NamInstall;
@@ -374,6 +376,24 @@ pub(crate) fn heaviest_path(times: &[(usize, u64)]) -> Option<usize> {
     heaviest.filter(|(_, most)| *most > 0).map(|(slot, _)| slot)
 }
 
+/// Why another path or a double cannot be added.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PathBlocker {
+    MaxPaths,
+    FadingOut,
+    ReturnHasNoDouble,
+}
+
+impl PathBlocker {
+    pub(crate) fn text(self) -> Cow<'static, str> {
+        match self {
+            Self::MaxPaths => t!("app.paths.blocker_max"),
+            Self::FadingOut => t!("app.paths.blocker_fading"),
+            Self::ReturnHasNoDouble => t!("app.paths.blocker_return"),
+        }
+    }
+}
+
 impl RigWerkApp {
     /// The live path slots in display order.  Never empty.
     pub(crate) fn path_slots(&self) -> Vec<usize> {
@@ -654,13 +674,13 @@ impl RigWerkApp {
     }
 
     /// Why another path does not fit, or `None` while one does.
-    pub(crate) fn add_path_blocker(&self) -> Option<&'static str> {
+    pub(crate) fn add_path_blocker(&self) -> Option<PathBlocker> {
         if self.can_add_path() {
             None
         } else if self.path_count() >= MAX_PATHS {
-            Some("Four paths is the most RigWerk runs.")
+            Some(PathBlocker::MaxPaths)
         } else {
-            Some("A removed path is still fading out. Try again in a moment.")
+            Some(PathBlocker::FadingOut)
         }
     }
 
@@ -817,14 +837,14 @@ impl RigWerkApp {
     }
 
     /// Why path `slot` cannot be duplicated as a double, if it cannot.
-    pub(crate) fn double_blocker(&self, slot: usize) -> Option<&'static str> {
+    pub(crate) fn double_blocker(&self, slot: usize) -> Option<PathBlocker> {
         if self
             .paths
             .get(slot)
             .and_then(Option::as_ref)
             .is_some_and(|path| path.mix.is_return())
         {
-            Some("A return has no Double stage.")
+            Some(PathBlocker::ReturnHasNoDouble)
         } else {
             self.add_path_blocker()
         }
@@ -1259,23 +1279,28 @@ impl RigWerkApp {
                 })
                 .count();
             return match senders {
-                0 => "Sends · none yet".to_owned(),
-                1 => "Sends · 1 path".to_owned(),
-                count => format!("Sends · {count} paths"),
+                0 => t!("app.paths.sends_none").into_owned(),
+                1 => t!("app.paths.sends_one").into_owned(),
+                count => t!("app.paths.sends_many", count = count).into_owned(),
             };
         }
         let fed = |input: usize| mix.routes[input][0] || mix.routes[input][1];
         let inputs = match (fed(0), fed(1)) {
-            (true, true) => "In 1 + In 2",
-            (true, false) => "In 1",
-            (false, true) => "In 2",
-            (false, false) => "No input",
+            (true, true) => "In 1 + In 2".to_owned(),
+            (true, false) => "In 1".to_owned(),
+            (false, true) => "In 2".to_owned(),
+            (false, false) => t!("app.paths.source_none").into_owned(),
         };
-        let mut label = format!("{inputs} · {}", if mix.mono { "mono" } else { "stereo" });
+        let mono = if mix.mono {
+            t!("app.paths.source_mono")
+        } else {
+            t!("app.paths.source_stereo")
+        };
+        let mut label = format!("{inputs} · {mono}");
         match mix.output_enabled {
-            [true, false] => label.push_str(" · L only"),
-            [false, true] => label.push_str(" · R only"),
-            [false, false] => label.push_str(" · silent"),
+            [true, false] => label.push_str(&t!("app.paths.source_left")),
+            [false, true] => label.push_str(&t!("app.paths.source_right")),
+            [false, false] => label.push_str(&t!("common.silent")),
             [true, true] => {}
         }
         label

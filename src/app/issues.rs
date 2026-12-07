@@ -3,6 +3,7 @@
 //! extra-output slot changes.
 
 use crate::app::LogTone;
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -194,11 +195,11 @@ impl IssueFilter {
     pub(crate) const ALL: [IssueFilter; 3] =
         [IssueFilter::All, IssueFilter::Warnings, IssueFilter::Errors];
 
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> Cow<'static, str> {
         match self {
-            IssueFilter::All => "All",
-            IssueFilter::Warnings => "Warnings",
-            IssueFilter::Errors => "Errors",
+            IssueFilter::All => t!("common.all"),
+            IssueFilter::Warnings => t!("issues.filter.warnings"),
+            IssueFilter::Errors => t!("issues.filter.errors"),
         }
     }
 
@@ -210,11 +211,13 @@ impl IssueFilter {
         }
     }
 
-    pub(crate) fn empty_note(self) -> &'static str {
+    /// One sentence per filter: a note plus a fixed suffix would not agree
+    /// across languages.
+    pub(crate) fn empty_note(self) -> Cow<'static, str> {
         match self {
-            IssueFilter::All => "No issues",
-            IssueFilter::Warnings => "No warnings",
-            IssueFilter::Errors => "No errors",
+            IssueFilter::All => t!("issues.empty.all"),
+            IssueFilter::Warnings => t!("issues.empty.warnings"),
+            IssueFilter::Errors => t!("issues.empty.errors"),
         }
     }
 }
@@ -312,27 +315,80 @@ pub(crate) enum StopReason {
     Error,
 }
 
-impl StopReason {
-    fn title(self) -> &'static str {
+/// An alert body, or an issue row's detail, apart from its words.
+///
+/// The alert stays on screen across a language change, so the sentence is
+/// chosen when it is drawn.  A detail the engine wrote stays English.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum AlertBody {
+    Unplugged {
+        names: Vec<String>,
+        /// The alert reports that the bridge stopped.
+        stopped: bool,
+    },
+    /// A start while the previous run still owns its device.
+    Releasing,
+    /// A caught callback failure, after the engine's detail if it gave one.
+    CallbackStopped(Option<String>),
+    /// A device lost under a running bridge, after the engine's detail.
+    DeviceStopped(Option<String>),
+    Engine(String),
+}
+
+impl AlertBody {
+    pub(crate) fn text(&self) -> String {
         match self {
-            Self::DeviceLost => "The bridge stopped: a device was disconnected",
-            Self::Callback(_) => "The bridge stopped: a real-time audio callback failed",
-            Self::Error => "The bridge stopped: an error ended the run",
+            Self::Unplugged { names, stopped } => {
+                let many = names.len() > 1;
+                let names = names.join(&t!("issues.list.and"));
+                match (stopped, many) {
+                    (true, true) => t!("alerts.device.stopped_many", names = names).into_owned(),
+                    (true, false) => t!("alerts.device.stopped_one", name = names).into_owned(),
+                    (false, true) => t!("alerts.device.unplugged_many", names = names).into_owned(),
+                    (false, false) => t!("alerts.device.unplugged_one", name = names).into_owned(),
+                }
+            }
+            Self::Releasing => t!("alerts.start.releasing").into_owned(),
+            Self::CallbackStopped(detail) => t!(
+                "alerts.device.callback_stopped",
+                reason = reason_or_default(detail)
+            )
+            .into_owned(),
+            Self::DeviceStopped(detail) => t!(
+                "alerts.device.lost_stopped",
+                reason = reason_or_default(detail)
+            )
+            .into_owned(),
+            Self::Engine(detail) => detail.clone(),
+        }
+    }
+}
+
+fn reason_or_default(detail: &Option<String>) -> Cow<'_, str> {
+    match detail {
+        Some(detail) => Cow::Borrowed(detail.as_str()),
+        None => t!("alerts.device.default_reason"),
+    }
+}
+
+impl StopReason {
+    fn title(self) -> Cow<'static, str> {
+        match self {
+            Self::DeviceLost => t!("issues.stop.device_lost"),
+            Self::Callback(_) => t!("issues.stop.callback"),
+            Self::Error => t!("issues.stop.error"),
         }
     }
 
     /// A lost device's alert already ends with its reconnect step.  A
     /// malformed block is not a plugin's fault, so it must not blame one.
-    fn next_step(self) -> Option<&'static str> {
+    fn next_step(self) -> Option<Cow<'static, str>> {
         match self {
             Self::DeviceLost | Self::Error => None,
-            Self::Callback(CallbackFailure::Panic) => {
-                Some("Disable the plugin that failed, then start the bridge again.")
+            Self::Callback(CallbackFailure::Panic) => Some(t!("issues.stop.callback_next_step")),
+            Self::Callback(CallbackFailure::BadBlock) => {
+                Some(t!("issues.stop.bad_block_next_step"))
             }
-            Self::Callback(CallbackFailure::BadBlock) => Some(
-                "Start the bridge again; if it comes back, the device is handing over blocks \
-                 that do not line up.",
-            ),
         }
     }
 }
@@ -352,16 +408,17 @@ pub(crate) struct IssueState {
     extra_output_ids: Option<[String; MAX_EXTRA_OUTPUTS]>,
     pub(crate) silence: SilenceWatch,
     /// Until the next bridge start.
-    pub(crate) stopped: Option<(StopReason, String)>,
+    pub(crate) stopped: Option<(StopReason, AlertBody)>,
     /// The engine error of a start that never became live, until the next
     /// start.
-    pub(crate) start_failed: Option<String>,
+    pub(crate) start_failed: Option<AlertBody>,
     /// The error the alert window was raised for, so dismissing it does not
     /// bring it back while the engine stays in `Error`.
     pub(crate) bridge_error: Option<String>,
     /// Titles from the last tick, so a new error is distinct from one
-    /// already announced.
-    seen_errors: Vec<String>,
+    /// already announced.  The key, not the text: a language change must not
+    /// announce every open error again.
+    seen_errors: Vec<IssueKey>,
     pub(crate) filter: IssueFilter,
     /// Until they clear or the run ends.
     dismissed: Vec<IssueKey>,
@@ -435,20 +492,26 @@ pub(crate) enum IssueAction {
 impl IssueAction {
     pub(crate) fn label(self) -> String {
         match self {
-            IssueAction::AlignDevice(_) => "Align paths".to_owned(),
-            IssueAction::ShowRouting(_) | IssueAction::OpenRouting => "Show output".to_owned(),
-            IssueAction::OpenDiagnostics => "Open diagnostics".to_owned(),
-            IssueAction::OpenDevices => "Open Setup".to_owned(),
-            IssueAction::CheckDriver => "Check driver".to_owned(),
-            IssueAction::SetOutputBuffer(frames) => format!("Set buffer to {frames}"),
-            IssueAction::LowLatencyOff => "Turn Low latency off".to_owned(),
-            IssueAction::SharedOutput => "Use Shared output".to_owned(),
-            IssueAction::AutoBridgeBuffer | IssueAction::ExtraOutputAutoBridgeBuffer(_) => {
-                "Use Auto bridge buffer".to_owned()
+            IssueAction::AlignDevice(_) => t!("issues.action.align_paths").into_owned(),
+            IssueAction::ShowRouting(_) | IssueAction::OpenRouting => {
+                t!("issues.action.show_output").into_owned()
             }
-            IssueAction::RestartForDsp(frames) => format!("Restart at {frames} frames"),
+            IssueAction::OpenDiagnostics => t!("common.open_diagnostics").into_owned(),
+            IssueAction::OpenDevices => t!("common.open_setup").into_owned(),
+            IssueAction::CheckDriver => t!("common.check_driver").into_owned(),
+            IssueAction::SetOutputBuffer(frames) => {
+                t!("issues.action.set_buffer", frames = frames).into_owned()
+            }
+            IssueAction::LowLatencyOff => t!("issues.action.low_latency_off").into_owned(),
+            IssueAction::SharedOutput => t!("issues.action.shared_output").into_owned(),
+            IssueAction::AutoBridgeBuffer | IssueAction::ExtraOutputAutoBridgeBuffer(_) => {
+                t!("issues.action.auto_bridge_buffer").into_owned()
+            }
+            IssueAction::RestartForDsp(frames) => {
+                t!("issues.action.restart_for_dsp", frames = frames).into_owned()
+            }
             IssueAction::ShowExtraOutput(_) | IssueAction::ShowOutput(_) => {
-                "Show output".to_owned()
+                t!("issues.action.show_output").into_owned()
             }
         }
     }
@@ -471,16 +534,55 @@ pub(crate) struct LiveIssue {
     pub(crate) severity: IssueSeverity,
     pub(crate) title: String,
     pub(crate) detail: String,
-    /// Sentence case: a path name, "Clock output", an extra output,
-    /// "Master" or "Setup".
+    /// Sentence case: a path name, the clock output, an extra output,
+    /// master or setup, in the interface language.
     pub(crate) place: String,
     pub(crate) anchor: Anchor,
     pub(crate) action: IssueAction,
+    body: IssueBody,
+    place_kind: IssuePlace,
 }
 
 impl LiveIssue {
+    fn new(
+        key: IssueKey,
+        severity: IssueSeverity,
+        body: IssueBody,
+        place: IssuePlace,
+        anchor: Anchor,
+        action: IssueAction,
+    ) -> Self {
+        let mut issue = Self {
+            key,
+            severity,
+            title: String::new(),
+            detail: String::new(),
+            place: String::new(),
+            anchor,
+            action,
+            body,
+            place_kind: place,
+        };
+        issue.retranslate();
+        issue
+    }
+
+    /// A row outlives a language change; the stored text is only the last
+    /// render of `body`.
+    fn retranslate(&mut self) {
+        self.place = self.place_kind.word();
+        let (title, detail) = self.body.render(&self.place);
+        self.title = title;
+        self.detail = detail;
+    }
+
     pub(crate) fn action_name(&self) -> String {
-        format!("{}: {}", self.action.label(), self.title)
+        t!(
+            "issues.name.action",
+            action = self.action.label(),
+            title = self.title
+        )
+        .into_owned()
     }
 
     /// The safety ceiling stays while a device is still against it.
@@ -489,15 +591,438 @@ impl LiveIssue {
     }
 
     pub(crate) fn dismiss_name(&self) -> String {
-        format!("Dismiss: {}", self.title)
+        t!("issues.name.dismiss", title = self.title).into_owned()
     }
 
-    pub(crate) fn show_label(&self) -> &'static str {
-        "Show"
+    pub(crate) fn show_label(&self) -> Cow<'static, str> {
+        t!("issues.button.show")
     }
 
     pub(crate) fn show_name(&self) -> String {
-        format!("Show: {}", self.title)
+        t!("issues.name.show", title = self.title).into_owned()
+    }
+}
+
+/// The control a row points at, kept as a kind so a language change can
+/// reword it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum IssuePlace {
+    Setup,
+    Master,
+    Clock,
+    Name(String),
+}
+
+impl IssuePlace {
+    fn word(&self) -> String {
+        match self {
+            Self::Setup => t!("common.setup").into_owned(),
+            Self::Master => t!("common.master").into_owned(),
+            Self::Clock => t!("common.clock_output").into_owned(),
+            Self::Name(name) => name.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DspBuffer {
+    Graph,
+    Output,
+}
+
+/// The remedy a dropout row offers, matching its action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LatencyRemedy {
+    AutoBuffer,
+    LowLatencyOff,
+    Shared,
+    Buffer(usize),
+    Diagnostics,
+}
+
+impl LatencyRemedy {
+    fn of(action: IssueAction) -> Self {
+        match action {
+            IssueAction::AutoBridgeBuffer => Self::AutoBuffer,
+            IssueAction::LowLatencyOff => Self::LowLatencyOff,
+            IssueAction::SharedOutput => Self::Shared,
+            IssueAction::SetOutputBuffer(frames) => Self::Buffer(frames),
+            _ => Self::Diagnostics,
+        }
+    }
+
+    fn word(self) -> String {
+        match self {
+            Self::AutoBuffer => t!("issues.dropout.remedy_auto").into_owned(),
+            Self::LowLatencyOff => t!("issues.dropout.remedy_low").into_owned(),
+            Self::Shared => t!("issues.dropout.remedy_shared").into_owned(),
+            Self::Buffer(frames) => {
+                t!("issues.dropout.remedy_buffer", frames = frames).into_owned()
+            }
+            Self::Diagnostics => t!("issues.dropout.remedy_diagnostics").into_owned(),
+        }
+    }
+}
+
+/// An extra output's dropout row, whose remedies are its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExtraRemedy {
+    AutoBuffer,
+    Buffer(usize),
+    Diagnostics,
+}
+
+impl ExtraRemedy {
+    fn of(action: IssueAction) -> Self {
+        match action {
+            IssueAction::ExtraOutputAutoBridgeBuffer(_) => Self::AutoBuffer,
+            IssueAction::SetOutputBuffer(frames) => Self::Buffer(frames),
+            _ => Self::Diagnostics,
+        }
+    }
+
+    fn word(self, name: &str) -> String {
+        match self {
+            Self::AutoBuffer => t!("issues.extra.dropout.remedy_auto", name = name).into_owned(),
+            Self::Buffer(frames) => t!(
+                "issues.extra.dropout.remedy_buffer",
+                frames = frames,
+                name = name
+            )
+            .into_owned(),
+            Self::Diagnostics => t!("issues.extra.dropout.remedy_diagnostics").into_owned(),
+        }
+    }
+}
+
+/// What a row says, apart from its words.
+#[derive(Clone, Debug, PartialEq)]
+enum IssueBody {
+    Stop(StopReason, AlertBody),
+    StartFailed(AlertBody),
+    UnalignedSum {
+        output: String,
+        paths: Vec<String>,
+        channels: Vec<usize>,
+        spread_ms: f32,
+        align: bool,
+    },
+    PastAlignment {
+        names: Vec<String>,
+        limit_ms: f32,
+        output: String,
+    },
+    RoutedNowhere {
+        path: String,
+        audible: bool,
+    },
+    Dsp {
+        buffer: DspBuffer,
+        avg_share: f32,
+        block_ms: f32,
+        peak_share: f32,
+        heaviest_ms: Option<f32>,
+        /// The current graph buffer and the DSP-safe size.
+        restart: Option<(u32, u32)>,
+    },
+    QuantumNotTaken(String),
+    #[cfg(target_os = "linux")]
+    QuantumUnknown(String),
+    #[cfg(target_os = "linux")]
+    QuantumMisfit {
+        output_samples: u32,
+        graph_samples: u32,
+        larger: bool,
+    },
+    #[cfg(target_os = "linux")]
+    QuantumNotLow {
+        graph_samples: u32,
+        ms: f32,
+        asked: u32,
+    },
+    Driver,
+    Dropout {
+        count: u64,
+        since_last: Duration,
+        run: u64,
+        burst: bool,
+        remedy: LatencyRemedy,
+    },
+    Silent {
+        name: String,
+        dropouts: bool,
+    },
+    SafetyCeiling {
+        name: String,
+        reduction_db: f32,
+    },
+    ExtraSilent {
+        name: String,
+        retrying: bool,
+    },
+    ExtraDropout {
+        name: String,
+        count: u64,
+        since_last: Duration,
+        run: u64,
+        burst: bool,
+        remedy: ExtraRemedy,
+    },
+    ExtraDrift {
+        name: String,
+        ppm: f32,
+    },
+}
+
+impl IssueBody {
+    fn render(&self, place: &str) -> (String, String) {
+        match self {
+            Self::Stop(reason, body) => {
+                let detail = match reason.next_step() {
+                    // The engine's detail is English; keep the translated
+                    // instruction in its own paragraph.
+                    Some(next) => format!("{}\n\n{next}", body.text()),
+                    None => body.text(),
+                };
+                (reason.title().into_owned(), detail)
+            }
+            Self::StartFailed(body) => (
+                t!("common.the_bridge_did_not_start").into_owned(),
+                body.text(),
+            ),
+            Self::UnalignedSum {
+                output,
+                paths,
+                channels,
+                spread_ms,
+                align,
+            } => {
+                let alignment = if *align {
+                    t!("issues.unaligned.trims_pull")
+                } else {
+                    t!("issues.unaligned.align_off")
+                };
+                let detail = t!(
+                    "issues.unaligned.detail",
+                    paths = paths.join(&t!("issues.list.and")),
+                    channels = crate::app::alignment::channel_list(channels),
+                    spread = format!("{spread_ms:.1}"),
+                    alignment = alignment,
+                );
+                (
+                    t!("issues.unaligned.title", output = output).into_owned(),
+                    detail.into_owned(),
+                )
+            }
+            Self::PastAlignment {
+                names,
+                limit_ms,
+                output,
+            } => (
+                t!(
+                    "issues.past_alignment.title",
+                    paths = names.join(&t!("issues.list.and"))
+                )
+                .into_owned(),
+                t!(
+                    "issues.past_alignment.detail",
+                    ms = format!("{limit_ms:.0}"),
+                    samples = MAX_ALIGN,
+                    output = output,
+                )
+                .into_owned(),
+            ),
+            Self::RoutedNowhere { path, audible } => {
+                let title = if *audible {
+                    t!("issues.routed.audible.title", path = path)
+                } else {
+                    t!("issues.routed.nowhere.title", path = path)
+                };
+                let detail = if *audible {
+                    t!("issues.routed.audible.detail")
+                } else {
+                    t!("issues.routed.nowhere.detail")
+                };
+                (title.into_owned(), detail.into_owned())
+            }
+            Self::Dsp {
+                buffer,
+                avg_share,
+                block_ms,
+                peak_share,
+                heaviest_ms,
+                restart,
+            } => {
+                let buffer_word = match buffer {
+                    DspBuffer::Graph => t!("issues.dsp.buffer_graph"),
+                    DspBuffer::Output => t!("issues.dsp.buffer_output"),
+                };
+                let shares = t!(
+                    "issues.dsp.shares",
+                    avg = format!("{:.0}", avg_share * 100.0),
+                    ms = format!("{block_ms:.1}"),
+                    buffer = buffer_word.as_ref(),
+                    peak = format!("{:.0}", peak_share * 100.0),
+                );
+                let title = t!("issues.dsp.title", buffer = buffer_word.as_ref());
+                let mut detail = match heaviest_ms {
+                    Some(ms) => t!(
+                        "issues.dsp.detail_most",
+                        shares = shares,
+                        place = place,
+                        ms = format!("{ms:.2}"),
+                        buffer = buffer_word.as_ref(),
+                    )
+                    .into_owned(),
+                    None => t!("issues.dsp.detail", shares = shares).into_owned(),
+                };
+                if let Some((frames, target)) = restart {
+                    detail = format!(
+                        "{detail} {}",
+                        t!("issues.dsp.restart_note", frames = frames, target = target)
+                    );
+                }
+                (title.into_owned(), detail)
+            }
+            Self::QuantumNotTaken(detail) => (
+                t!("issues.quantum.not_taken.title").into_owned(),
+                detail.clone(),
+            ),
+            #[cfg(target_os = "linux")]
+            Self::QuantumUnknown(detail) => (
+                t!("issues.quantum.unknown.title").into_owned(),
+                detail.clone(),
+            ),
+            #[cfg(target_os = "linux")]
+            Self::QuantumMisfit {
+                output_samples,
+                graph_samples,
+                larger,
+            } => {
+                let detail = if *larger {
+                    t!(
+                        "issues.quantum.misfit.larger",
+                        output = output_samples,
+                        graph = graph_samples
+                    )
+                } else {
+                    t!(
+                        "issues.quantum.misfit.divides",
+                        output = output_samples,
+                        graph = graph_samples
+                    )
+                };
+                (
+                    t!("issues.quantum.misfit.title").into_owned(),
+                    detail.into_owned(),
+                )
+            }
+            #[cfg(target_os = "linux")]
+            Self::QuantumNotLow {
+                graph_samples,
+                ms,
+                asked,
+            } => (
+                t!("issues.quantum.not_low.title").into_owned(),
+                t!(
+                    "issues.quantum.not_low.detail",
+                    graph = graph_samples,
+                    ms = format!("{ms:.1}"),
+                    asked = asked,
+                )
+                .into_owned(),
+            ),
+            Self::Driver => (
+                t!("issues.driver.title").into_owned(),
+                t!("issues.driver.detail").into_owned(),
+            ),
+            Self::Dropout {
+                count,
+                since_last,
+                run,
+                burst,
+                remedy,
+            } => {
+                let title = if *burst {
+                    t!("issues.dropout.title_burst")
+                } else {
+                    t!("issues.dropout.title")
+                };
+                (
+                    title.into_owned(),
+                    t!(
+                        "issues.dropout.detail",
+                        dropouts = dropout_text(*count),
+                        when = ago_text(*since_last),
+                        run = dropout_text(*run),
+                        remedy = remedy.word(),
+                    )
+                    .into_owned(),
+                )
+            }
+            Self::Silent { name, dropouts } => {
+                let title = if *dropouts {
+                    t!("issues.silent.title_error")
+                } else {
+                    t!("issues.silent.title_warning")
+                };
+                let detail = if *dropouts {
+                    t!("issues.silent.detail_error", name = name)
+                } else {
+                    t!("issues.silent.detail_warning", name = name)
+                };
+                (title.into_owned(), detail.into_owned())
+            }
+            Self::SafetyCeiling { name, reduction_db } => (
+                t!("issues.ceiling.title", name = name).into_owned(),
+                t!(
+                    "issues.ceiling.detail",
+                    ceiling = format!("{:.1}", -SAFETY_CEILING_DB),
+                    reduction = format!("{reduction_db:.1}"),
+                )
+                .into_owned(),
+            ),
+            Self::ExtraSilent { name, retrying } => {
+                let detail = if *retrying {
+                    t!("issues.extra.retrying.detail")
+                } else {
+                    t!("issues.extra.not_listed.detail")
+                };
+                (
+                    t!("issues.extra.silent.title", name = name).into_owned(),
+                    detail.into_owned(),
+                )
+            }
+            Self::ExtraDropout {
+                name,
+                count,
+                since_last,
+                run,
+                burst,
+                remedy,
+            } => {
+                let title = if *burst {
+                    t!("issues.extra.dropout.title_burst", name = name)
+                } else {
+                    t!("issues.extra.dropout.title", name = name)
+                };
+                (
+                    title.into_owned(),
+                    t!(
+                        "issues.extra.dropout.detail",
+                        dropouts = dropout_text(*count),
+                        when = ago_text(*since_last),
+                        run = dropout_text(*run),
+                        remedy = remedy.word(name),
+                    )
+                    .into_owned(),
+                )
+            }
+            Self::ExtraDrift { name, ppm } => (
+                t!("issues.extra.drift.title", name = name).into_owned(),
+                t!("issues.extra.drift.detail", ppm = format!("{ppm:.0}")).into_owned(),
+            ),
+        }
     }
 }
 
@@ -605,35 +1130,37 @@ impl RigWerkApp {
     /// A new error returns a warnings-only filter to All.  Only a stop or an
     /// overload raises the banner; the rest stay in the drawer.
     fn open_on_new_error(&mut self, issues: &[LiveIssue]) {
-        let errors: Vec<String> = issues
+        let errors: Vec<IssueKey> = issues
             .iter()
             .filter(|issue| issue.severity == IssueSeverity::Error)
-            .map(|issue| issue.title.clone())
+            .map(|issue| issue.key)
             .collect();
-        let banners: Vec<String> = issues
+        let banners: Vec<&LiveIssue> = issues
             .iter()
             .filter(|issue| issue.severity == IssueSeverity::Error && issue.key.raises_banner())
-            .map(|issue| issue.title.clone())
             .collect();
         let fresh = errors
             .iter()
-            .any(|title| !self.issue_state.seen_errors.contains(title));
+            .any(|key| !self.issue_state.seen_errors.contains(key));
         if fresh && !self.issue_state.filter.admits(IssueSeverity::Error) {
             self.issue_state.filter = IssueFilter::All;
         }
-        if fresh && !banners.is_empty() {
-            self.chrome.error_title = banners.first().cloned();
-            self.chrome.error_dismissed = false;
-        } else if banners.is_empty() {
+        if banners.is_empty() {
             self.chrome.error_title = None;
+            self.chrome.error_key = None;
             self.chrome.error_dismissed = false;
-        } else if self
-            .chrome
-            .error_title
-            .as_ref()
-            .is_some_and(|title| !banners.iter().any(|item| item == title))
-        {
-            self.chrome.error_title = None;
+        } else if fresh {
+            let first = banners[0];
+            self.chrome.error_title = Some(first.title.clone());
+            self.chrome.error_key = Some(first.key);
+            self.chrome.error_dismissed = false;
+        } else if let Some(key) = self.chrome.error_key {
+            if let Some(issue) = banners.iter().find(|issue| issue.key == key) {
+                self.chrome.error_title = Some(issue.title.clone());
+            } else {
+                self.chrome.error_title = None;
+                self.chrome.error_key = None;
+            }
         }
         self.issue_state.seen_errors = errors;
     }
@@ -641,11 +1168,14 @@ impl RigWerkApp {
     pub(crate) fn issue_view(&self) -> IssueView {
         let issues = &self.issue_state.current;
         let total = issues.len();
-        let visible: Vec<LiveIssue> = issues
+        let mut visible: Vec<LiveIssue> = issues
             .iter()
             .filter(|issue| !self.issue_state.hides(issue))
             .cloned()
             .collect();
+        for issue in &mut visible {
+            issue.retranslate();
+        }
         IssueView {
             hidden: total - visible.len(),
             visible,
@@ -730,24 +1260,20 @@ impl RigWerkApp {
         if self.device_alert.is_some() || self.start_alert.is_some() {
             return;
         }
-        let detail = match reason.next_step() {
-            Some(next) => format!("{detail} {next}"),
-            None => detail.clone(),
+        let action = match reason {
+            StopReason::DeviceLost => IssueAction::OpenDevices,
+            StopReason::Callback(_) | StopReason::Error => IssueAction::OpenDiagnostics,
         };
-        issues.push(LiveIssue {
-            key: IssueKey::BridgeStopped,
-            severity: IssueSeverity::Error,
-            title: reason.title().to_owned(),
-            detail,
-            place: "Setup".to_owned(),
+        issues.push(LiveIssue::new(
+            IssueKey::BridgeStopped,
+            IssueSeverity::Error,
+            IssueBody::Stop(*reason, detail.clone()),
+            IssuePlace::Setup,
             // No diagnostics anchor yet: the row keeps Setup until there is
             // one, even when its action opens Diagnostics.
-            anchor: Anchor::Setup(crate::app::screen::SetupSection::Devices),
-            action: match reason {
-                StopReason::DeviceLost => IssueAction::OpenDevices,
-                StopReason::Callback(_) | StopReason::Error => IssueAction::OpenDiagnostics,
-            },
-        });
+            Anchor::Setup(crate::app::screen::SetupSection::Devices),
+            action,
+        ));
     }
 
     /// The alert window is the hard stop; the row is what stays once it is
@@ -759,15 +1285,14 @@ impl RigWerkApp {
         if self.device_alert.is_some() || self.start_alert.is_some() {
             return;
         }
-        issues.push(LiveIssue {
-            key: IssueKey::BridgeStartFailed,
-            severity: IssueSeverity::Error,
-            title: "The bridge did not start".to_owned(),
-            detail: detail.clone(),
-            place: "Setup".to_owned(),
-            anchor: Anchor::Setup(crate::app::screen::SetupSection::Devices),
-            action: IssueAction::OpenDevices,
-        });
+        issues.push(LiveIssue::new(
+            IssueKey::BridgeStartFailed,
+            IssueSeverity::Error,
+            IssueBody::StartFailed(detail.clone()),
+            IssuePlace::Setup,
+            Anchor::Setup(crate::app::screen::SetupSection::Devices),
+            IssueAction::OpenDevices,
+        ));
     }
 
     fn unaligned_sum_issues(&self, rows: &[OutputDeviceRow], issues: &mut Vec<LiveIssue>) {
@@ -802,28 +1327,24 @@ impl RigWerkApp {
                 - arrivals.iter().copied().fold(f32::MAX, f32::min);
             let spread = if arrivals.is_empty() { 0.0 } else { spread };
             let align = self.device_align(device);
-            issues.push(LiveIssue {
-                key: IssueKey::UnalignedSum(device),
-                severity: IssueSeverity::Warning,
-                title: format!("Paths add up unaligned on {}", row.name),
-                detail: format!(
-                    "{} meet on {} up to {spread:.1} ms apart: a comb filter (thin, hollow sound). {}",
-                    names.join(" and "),
-                    crate::app::alignment::channel_list(&warning.channels),
-                    if align {
-                        "Their trims pull them apart."
-                    } else {
-                        "Alignment is off on this device."
-                    }
-                ),
-                place: output_place(rows, device),
-                anchor: Anchor::Output(device),
-                action: if align {
+            issues.push(LiveIssue::new(
+                IssueKey::UnalignedSum(device),
+                IssueSeverity::Warning,
+                IssueBody::UnalignedSum {
+                    output: row.name.clone(),
+                    paths: names,
+                    channels: warning.channels,
+                    spread_ms: spread,
+                    align,
+                },
+                output_place(rows, device),
+                Anchor::Output(device),
+                if align {
                     IssueAction::ShowRouting(device)
                 } else {
                     IssueAction::AlignDevice(device)
                 },
-            });
+            ));
         }
     }
 
@@ -853,19 +1374,18 @@ impl RigWerkApp {
                 })
                 .map(|info| info.name.as_str())
                 .collect();
-            issues.push(LiveIssue {
-                key: IssueKey::PastAlignment(device),
-                severity: IssueSeverity::Warning,
-                title: format!("{} is past the alignment limit", names.join(" and ")),
-                detail: format!(
-                    "Its chain is longer than the {:.0} ms ({MAX_ALIGN} samples) the alignment covers on {}, so it arrives late against the other paths.",
-                    MAX_ALIGN as f32 * 1000.0 / rate as f32,
-                    row.name
-                ),
-                place: output_place(rows, device),
-                anchor: Anchor::Output(device),
-                action: IssueAction::ShowRouting(device),
-            });
+            issues.push(LiveIssue::new(
+                IssueKey::PastAlignment(device),
+                IssueSeverity::Warning,
+                IssueBody::PastAlignment {
+                    names: names.into_iter().map(str::to_owned).collect(),
+                    limit_ms: MAX_ALIGN as f32 * 1000.0 / rate as f32,
+                    output: row.name.clone(),
+                },
+                output_place(rows, device),
+                Anchor::Output(device),
+                IssueAction::ShowRouting(device),
+            ));
         }
     }
 
@@ -891,26 +1411,17 @@ impl RigWerkApp {
             if played(info.slot) || through_return {
                 continue;
             }
-            let (title, detail) = if info.routed {
-                (
-                    format!("{} is routed nowhere audible", info.name),
-                    "Every device it plays on is muted.".to_owned(),
-                )
-            } else {
-                (
-                    format!("{} is routed nowhere", info.name),
-                    "Its chain runs, but no output plays it. Map it, or mute it.".to_owned(),
-                )
-            };
-            issues.push(LiveIssue {
-                key: IssueKey::RoutedNowhere(info.slot),
-                severity: IssueSeverity::Warning,
-                title,
-                detail,
-                place: info.name.clone(),
-                anchor: Anchor::Path(info.slot),
-                action: IssueAction::OpenRouting,
-            });
+            issues.push(LiveIssue::new(
+                IssueKey::RoutedNowhere(info.slot),
+                IssueSeverity::Warning,
+                IssueBody::RoutedNowhere {
+                    path: info.name.clone(),
+                    audible: info.routed,
+                },
+                IssuePlace::Name(info.name.clone()),
+                Anchor::Path(info.slot),
+                IssueAction::OpenRouting,
+            ));
         }
     }
 
@@ -994,67 +1505,51 @@ impl RigWerkApp {
                 heaviest = Some((info.slot, info.name.clone(), most));
             }
         }
-        let buffer_name = if self.snapshot.direct {
-            "graph buffer"
-        } else {
-            "output buffer"
+        let (anchor, place, heaviest_ms) = match heaviest {
+            Some((slot, name, most)) => {
+                (Anchor::Path(slot), IssuePlace::Name(name), Some(most / 1e6))
+            }
+            None => (Anchor::Master, IssuePlace::Master, None),
         };
-        let (anchor, place, most) = match heaviest {
-            Some((slot, name, most)) => (Anchor::Path(slot), name, most),
-            None => (Anchor::Master, "Master".to_owned(), 0.0),
-        };
-        let shares = format!(
-            "{:.0}% of the {:.1} ms {buffer_name} on average, {:.0}% at peak",
-            avg_share * 100.0,
-            buffer_ns / 1e6,
-            peak_share * 100.0
-        );
         #[cfg(target_os = "linux")]
         let restart = self.dsp_restart_target();
         #[cfg(not(target_os = "linux"))]
         let restart: Option<u32> = None;
-        let restart_note = restart.map_or_else(String::new, |target| {
-            format!(
-                " The {}-frame graph buffer is fixed until the bridge restarts; the DSP-safe size is {target} frames.",
-                self.snapshot.output_step_frames.max(1)
-            )
-        });
-        let detail = if infos.len() > 1 {
-            format!(
-                "{shares}; the heaviest path, {place}, takes {:.2} ms of the {buffer_name}. Remove an effect or raise the buffer.{restart_note}",
-                most / 1e6
-            )
-        } else {
-            format!("{shares}. Remove an effect or raise the buffer.{restart_note}")
-        };
-        let action = match restart {
-            Some(target) => IssueAction::RestartForDsp(target),
-            None => self.safer_latency_action(),
-        };
-        issues.push(LiveIssue {
-            key: IssueKey::Dsp,
+        let action =
+            restart.map_or_else(|| self.safer_latency_action(), IssueAction::RestartForDsp);
+        issues.push(LiveIssue::new(
+            IssueKey::Dsp,
             severity,
-            title: format!("The callback overloads the {buffer_name}"),
-            detail,
+            IssueBody::Dsp {
+                buffer: if self.snapshot.direct {
+                    DspBuffer::Graph
+                } else {
+                    DspBuffer::Output
+                },
+                avg_share,
+                block_ms: buffer_ns / 1e6,
+                peak_share,
+                heaviest_ms,
+                restart: restart.map(|target| (self.snapshot.output_step_frames.max(1), target)),
+            },
             place,
             anchor,
             action,
-        });
+        ));
     }
 
     /// One row: a failed change, a misfit and a buffer that is not low are
     /// one problem.
     fn quantum_issue(&self, issues: &mut Vec<LiveIssue>) {
         if let Some(note) = self.engine.quantum_note() {
-            issues.push(LiveIssue {
-                key: IssueKey::QuantumNotTaken,
-                severity: IssueSeverity::Warning,
-                title: "PipeWire did not take the buffer change".to_owned(),
-                detail: note.to_owned(),
-                place: "Setup".to_owned(),
-                anchor: Anchor::Setup(crate::app::screen::SetupSection::Clock),
-                action: IssueAction::OpenDiagnostics,
-            });
+            issues.push(LiveIssue::new(
+                IssueKey::QuantumNotTaken,
+                IssueSeverity::Warning,
+                IssueBody::QuantumNotTaken(note.to_owned()),
+                IssuePlace::Setup,
+                Anchor::Setup(crate::app::screen::SetupSection::Clock),
+                IssueAction::OpenDiagnostics,
+            ));
         } else {
             #[cfg(target_os = "linux")]
             if let Some(issue) = self
@@ -1074,14 +1569,15 @@ impl RigWerkApp {
         let graph_samples = info.quantum;
         let anchor = Anchor::Setup(crate::app::screen::SetupSection::Clock);
         if !info.available || graph_samples == 0 {
-            return self.low_latency_output.then(|| LiveIssue {
-                key: IssueKey::QuantumUnknown,
-                severity: IssueSeverity::Warning,
-                title: "PipeWire's graph buffer size is unknown".to_owned(),
-                detail: info.note.clone(),
-                place: "Setup".to_owned(),
-                anchor,
-                action: IssueAction::OpenDiagnostics,
+            return self.low_latency_output.then(|| {
+                LiveIssue::new(
+                    IssueKey::QuantumUnknown,
+                    IssueSeverity::Warning,
+                    IssueBody::QuantumUnknown(info.note.clone()),
+                    IssuePlace::Setup,
+                    anchor,
+                    IssueAction::OpenDiagnostics,
+                )
             });
         }
         let output_samples = info.alsa_period;
@@ -1097,38 +1593,33 @@ impl RigWerkApp {
                 _ if self.low_latency_output => IssueAction::LowLatencyOff,
                 _ => IssueAction::OpenDiagnostics,
             };
-            let detail = if output_samples > graph_samples {
-                format!(
-                    "The output buffer ({output_samples} samples) is larger than the PipeWire graph buffer ({graph_samples} samples), so the coarser buffer sets the latency."
-                )
-            } else {
-                format!(
-                    "The output buffer ({output_samples} samples) does not divide the PipeWire graph buffer ({graph_samples} samples), so the two clocks drift against each other and can cause a dropout."
-                )
-            };
-            return Some(LiveIssue {
-                key: IssueKey::QuantumMisfit,
-                severity: IssueSeverity::Warning,
-                title: "The buffer sizes do not line up".to_owned(),
-                detail,
-                place: "Setup".to_owned(),
+            return Some(LiveIssue::new(
+                IssueKey::QuantumMisfit,
+                IssueSeverity::Warning,
+                IssueBody::QuantumMisfit {
+                    output_samples,
+                    graph_samples,
+                    larger: output_samples > graph_samples,
+                },
+                IssuePlace::Setup,
                 anchor,
                 action,
-            });
+            ));
         }
         let running = self.engine.state == EngineState::Running;
-        (!info.low_latency && self.low_latency_output && running).then(|| LiveIssue {
-            key: IssueKey::QuantumNotLow,
-            severity: IssueSeverity::Warning,
-            title: "Low latency is on, but the graph buffer is not".to_owned(),
-            detail: format!(
-                "The desktop PipeWire graph runs {graph_samples} samples ({:.1} ms), not the {} samples RigWerk asked for. Another app may hold the graph buffer.",
-                graph_samples as f32 / info.rate.max(1) as f32 * 1000.0,
-                self.low_latency_frames()
-            ),
-            place: "Setup".to_owned(),
-            anchor,
-            action: IssueAction::OpenDiagnostics,
+        (!info.low_latency && self.low_latency_output && running).then(|| {
+            LiveIssue::new(
+                IssueKey::QuantumNotLow,
+                IssueSeverity::Warning,
+                IssueBody::QuantumNotLow {
+                    graph_samples,
+                    ms: graph_samples as f32 / info.rate.max(1) as f32 * 1000.0,
+                    asked: self.low_latency_frames(),
+                },
+                IssuePlace::Setup,
+                anchor,
+                IssueAction::OpenDiagnostics,
+            )
         })
     }
 
@@ -1142,15 +1633,14 @@ impl RigWerkApp {
         {
             return;
         }
-        issues.push(LiveIssue {
-            key: IssueKey::Driver,
-            severity: IssueSeverity::Warning,
-            title: "Output driver not checked yet".to_owned(),
-            detail: "Ask the sound system which rate and buffer size this output allows before trusting the output mode. Opens no audio.".to_owned(),
-            place: "Setup".to_owned(),
-            anchor: Anchor::Setup(crate::app::screen::SetupSection::Devices),
-            action: IssueAction::CheckDriver,
-        });
+        issues.push(LiveIssue::new(
+            IssueKey::Driver,
+            IssueSeverity::Warning,
+            IssueBody::Driver,
+            IssuePlace::Setup,
+            Anchor::Setup(crate::app::screen::SetupSection::Devices),
+            IssueAction::CheckDriver,
+        ));
     }
 
     fn dropout_issue(&self, issues: &mut Vec<LiveIssue>) {
@@ -1161,42 +1651,25 @@ impl RigWerkApp {
         let Some(episode) = watch.episode() else {
             return;
         };
-        let when = ago_text(episode.since_last);
         let action = self.safer_latency_action();
-        let remedy = match action {
-            IssueAction::AutoBridgeBuffer => {
-                "An Auto bridge buffer grows after each dropout.".to_owned()
-            }
-            IssueAction::LowLatencyOff => {
-                "Turning Low latency off gives the output a larger buffer.".to_owned()
-            }
-            IssueAction::SharedOutput => {
-                "Shared output uses the chosen buffer instead of the driver's smallest one."
-                    .to_owned()
-            }
-            IssueAction::SetOutputBuffer(frames) => {
-                format!("A {frames}-sample output buffer gives it more room.")
-            }
-            _ => "Check the DSP load and the driver in Diagnostics.".to_owned(),
-        };
-        let (severity, title) = if episode.burst {
-            (IssueSeverity::Error, "Dropouts on the output")
-        } else {
-            (IssueSeverity::Warning, "The output had a dropout")
-        };
-        issues.push(LiveIssue {
-            key: IssueKey::Dropouts,
-            severity,
-            title: title.to_owned(),
-            detail: format!(
-                "{}, the last {when} ({} this run): the output played gaps. {remedy}",
-                dropout_text(episode.count),
-                dropout_text(watch.run_count())
-            ),
-            place: "Clock output".to_owned(),
-            anchor: Anchor::Output(0),
+        issues.push(LiveIssue::new(
+            IssueKey::Dropouts,
+            if episode.burst {
+                IssueSeverity::Error
+            } else {
+                IssueSeverity::Warning
+            },
+            IssueBody::Dropout {
+                count: episode.count,
+                since_last: episode.since_last,
+                run: watch.run_count(),
+                burst: episode.burst,
+                remedy: LatencyRemedy::of(action),
+            },
+            IssuePlace::Clock,
+            Anchor::Output(0),
             action,
-        });
+        ));
     }
 
     /// An error only with recent dropouts.  Without them the stream may
@@ -1207,32 +1680,19 @@ impl RigWerkApp {
         }
         let name = self.selected_output().name.clone();
         let device = rows.iter().position(|row| row.name == name).unwrap_or(0);
-        let (severity, title, detail) = if self.issue_state.dropouts.episode().is_some() {
-            (
-                IssueSeverity::Error,
-                "Output went silent under low latency",
-                format!(
-                    "RigWerk sends signal to {name}, but PipeWire's monitor of that output hears nothing, and the output had a dropout. The graph buffer is too small for this system; turning Low latency off gives it a larger one."
-                ),
-            )
-        } else {
-            (
-                IssueSeverity::Warning,
-                "Output may be silent under low latency",
-                format!(
-                    "RigWerk sends signal to {name}, but PipeWire's monitor of that output hears nothing. The RigWerk stream may be muted or turned down in the desktop mixer; if not, the graph buffer is too small, and turning Low latency off gives it a larger one."
-                ),
-            )
-        };
-        issues.push(LiveIssue {
-            key: IssueKey::SinkSilent,
-            severity,
-            title: title.to_owned(),
-            detail,
-            place: output_place(rows, device),
-            anchor: Anchor::Output(device),
-            action: IssueAction::LowLatencyOff,
-        });
+        let dropouts = self.issue_state.dropouts.episode().is_some();
+        issues.push(LiveIssue::new(
+            IssueKey::SinkSilent,
+            if dropouts {
+                IssueSeverity::Error
+            } else {
+                IssueSeverity::Warning
+            },
+            IssueBody::Silent { name, dropouts },
+            output_place(rows, device),
+            Anchor::Output(device),
+            IssueAction::LowLatencyOff,
+        ));
     }
 
     /// Muted, missing and switched-off virtual devices are not playing.
@@ -1256,15 +1716,17 @@ impl RigWerkApp {
         let Some((device, name, gr)) = worst else {
             return;
         };
-        issues.push(LiveIssue {
-            key: IssueKey::SafetyCeiling,
-            severity: IssueSeverity::Warning,
-            title: format!("{name} is against the safety ceiling"),
-            detail: format!("−{:.1} dB · {gr:.1} dB reduction.", -SAFETY_CEILING_DB),
-            place: output_place(rows, device),
-            anchor: Anchor::Output(device),
-            action: IssueAction::ShowOutput(device),
-        });
+        issues.push(LiveIssue::new(
+            IssueKey::SafetyCeiling,
+            IssueSeverity::Warning,
+            IssueBody::SafetyCeiling {
+                name,
+                reduction_db: gr,
+            },
+            output_place(rows, device),
+            Anchor::Output(device),
+            IssueAction::ShowOutput(device),
+        ));
     }
 
     /// A missing extra output plays nothing, so it gets that one row only.
@@ -1291,69 +1753,58 @@ impl RigWerkApp {
                 continue;
             }
             if retrying || row.missing {
-                issues.push(LiveIssue {
-                    key: if retrying {
+                issues.push(LiveIssue::new(
+                    if retrying {
                         IssueKey::ExtraOutputRetrying(slot)
                     } else {
                         IssueKey::ExtraOutputNotListed(slot)
                     },
-                    severity: IssueSeverity::Warning,
-                    title: format!("{name} is not playing"),
-                    detail: if retrying {
-                        "It failed to open or was disconnected. RigWerk keeps retrying it; the clock output and the other outputs play on.".to_owned()
-                    } else {
-                        "It is not among the output devices right now. The clock output and the other outputs play on.".to_owned()
+                    IssueSeverity::Warning,
+                    IssueBody::ExtraSilent {
+                        name: name.clone(),
+                        retrying,
                     },
                     place,
                     anchor,
-                    action: IssueAction::ShowExtraOutput(slot),
-                });
+                    IssueAction::ShowExtraOutput(slot),
+                ));
                 continue;
             }
             let watch = &self.issue_state.extra_output_dropouts[slot];
             if let Some(episode) = watch.episode() {
                 let action = self.extra_output_safer_action(slot);
-                let remedy = match action {
-                    IssueAction::ExtraOutputAutoBridgeBuffer(_) => {
-                        format!("An Auto bridge buffer on {name} grows after each dropout.")
-                    }
-                    IssueAction::SetOutputBuffer(frames) => format!(
-                        "Extra outputs ask for the output buffer: {frames} samples give {name} more room."
-                    ),
-                    _ => "Check the extra output and its driver in Diagnostics.".to_owned(),
-                };
-                let (severity, title) = if episode.burst {
-                    (IssueSeverity::Error, format!("Dropouts on {name}"))
-                } else {
-                    (IssueSeverity::Warning, format!("{name} had a dropout"))
-                };
-                issues.push(LiveIssue {
-                    key: IssueKey::ExtraOutputDropouts(slot),
-                    severity,
-                    title,
-                    detail: format!(
-                        "{}, the last {} ({} since it opened): it played gaps. {remedy}",
-                        dropout_text(episode.count),
-                        ago_text(episode.since_last),
-                        dropout_text(watch.run_count())
-                    ),
-                    place: place.clone(),
+                issues.push(LiveIssue::new(
+                    IssueKey::ExtraOutputDropouts(slot),
+                    if episode.burst {
+                        IssueSeverity::Error
+                    } else {
+                        IssueSeverity::Warning
+                    },
+                    IssueBody::ExtraDropout {
+                        name: name.clone(),
+                        count: episode.count,
+                        since_last: episode.since_last,
+                        run: watch.run_count(),
+                        burst: episode.burst,
+                        remedy: ExtraRemedy::of(action),
+                    },
+                    place.clone(),
                     anchor,
                     action,
-                });
+                ));
             }
             if self.issue_state.extra_output_drift[slot].raised() {
-                issues.push(LiveIssue {
-                    key: IssueKey::ExtraOutputDrift(slot),
-                    severity: IssueSeverity::Warning,
-                    title: format!("{name} drifts too far to follow"),
-                    detail: format!(
-                        "Its drift correction is at the {EXTRA_OUTPUT_DRIFT_LIMIT_PPM:.0} ppm limit, so its bridge buffer keeps filling or emptying. The device may run at another rate than it reports."
-                    ),
+                issues.push(LiveIssue::new(
+                    IssueKey::ExtraOutputDrift(slot),
+                    IssueSeverity::Warning,
+                    IssueBody::ExtraDrift {
+                        name: name.clone(),
+                        ppm: EXTRA_OUTPUT_DRIFT_LIMIT_PPM,
+                    },
                     place,
                     anchor,
-                    action: IssueAction::OpenDiagnostics,
-                });
+                    IssueAction::OpenDiagnostics,
+                ));
             }
         }
     }
@@ -1471,14 +1922,13 @@ impl RigWerkApp {
     }
 }
 
-fn output_place(rows: &[OutputDeviceRow], device: usize) -> String {
+fn output_place(rows: &[OutputDeviceRow], device: usize) -> IssuePlace {
     if device == 0 {
-        "Clock output".to_owned()
-    } else {
-        rows.get(device)
-            .map(|row| row.name.clone())
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| "Clock output".to_owned())
+        return IssuePlace::Clock;
+    }
+    match rows.get(device).map(|row| row.name.as_str()) {
+        Some(name) if !name.is_empty() => IssuePlace::Name(name.to_owned()),
+        _ => IssuePlace::Clock,
     }
 }
 
@@ -1493,16 +1943,16 @@ fn same_strip(issue: Anchor, anchor: Anchor) -> bool {
 
 fn dropout_text(count: u64) -> String {
     if count == 1 {
-        "1 dropout".to_owned()
+        t!("common.dropout_one").into_owned()
     } else {
-        format!("{count} dropouts")
+        t!("common.dropout_other", count = count).into_owned()
     }
 }
 
 fn ago_text(since: Duration) -> String {
     match since.as_secs() {
-        0 => "just now".to_owned(),
-        ago => format!("{ago} s ago"),
+        0 => t!("issues.ago.now").into_owned(),
+        ago => t!("issues.ago.seconds", seconds = ago).into_owned(),
     }
 }
 

@@ -37,13 +37,18 @@ impl RigWerkApp {
             rect,
             egui::Role::Button,
             true,
-            format!("{} output", row.name),
+            t!("common.name_output", name = row.name).to_string(),
             None,
             None,
         );
         let mini = matches!(layout.step, DensityStep::MiniOutputs | DensityStep::Scroll);
         let badge = self.output_badge(device);
-        let detail = format!("{} · {} ch", row.backend, row.channels);
+        let detail = t!(
+            "common.backend_channels_ch",
+            backend = row.backend,
+            channels = row.channels
+        )
+        .to_string();
         let buffer = self.output_buffer_line(device);
 
         let marked = self.anchor_severity(crate::app::issues::Anchor::Output(device));
@@ -59,7 +64,7 @@ impl RigWerkApp {
                 strip_name(ui, &row.name, colours.text).on_hover_text(hover);
             });
             if let Some(severity) = marked {
-                issue_marker(ui, severity, "This output has an issue");
+                issue_marker(ui, severity, &t!("common.this_output_has_an_issue"));
             }
         });
         if !mini {
@@ -77,7 +82,7 @@ impl RigWerkApp {
             horizontal_meter(
                 &mut top,
                 crate::app::output_devices::loudest(&levels, row.channels),
-                &format!("{} meter", row.name),
+                &t!("common.name_meter", name = row.name),
             );
         }
 
@@ -92,7 +97,7 @@ impl RigWerkApp {
             strip_detail(&mut top, &loudness_line(row.loudness));
         }
 
-        let trim_line = trim_line("trim", row.settings.loudness.trim_db);
+        let trim_line = trim_line(&t!("common.trim"), row.settings.loudness.trim_db);
         let events = level_block(
             &mut bottom,
             layout,
@@ -138,7 +143,7 @@ impl RigWerkApp {
             ui.spacing_mut().item_spacing.x = 2.0;
             if label {
                 ui.label(
-                    RichText::new("Plays")
+                    RichText::new(t!("console.outputs.plays"))
                         .font(font(Face::Sans, TypeRole::Secondary))
                         .color(colours.text3),
                 );
@@ -147,11 +152,11 @@ impl RigWerkApp {
             for (slot, colour, name) in paths {
                 let plays = self.path_reaches_device(slot, device);
                 let hover = if plays {
-                    format!("{name} plays here.  A click on a plain Out 1/2 clears it; any other map opens the output sheet.")
+                    t!("console.outputs.plays_hover", name = name).to_string()
                 } else {
-                    format!("{name} does not play here.  A click plays it on Out 1/2.")
+                    t!("console.outputs.empty_hover", name = name).to_string()
                 };
-                if path_dot(ui, colour, plays, &format!("{name} plays"))
+                if path_dot(ui, colour, plays, &t!("console.outputs.dot", name = name))
                     .on_hover_text(hover)
                     .clicked()
                 {
@@ -174,7 +179,7 @@ pub(super) fn loudness_line(reading: LoudnessReading) -> String {
 pub(super) fn badge_chip(ui: &mut egui::Ui, badge: OutputBadge) {
     let colours = palette(ui.ctx());
     let text_font = font(Face::SansMedium, TypeRole::GridHeader);
-    let label = badge.label();
+    let label = badge.label().into_owned();
     let ink = if badge.warns() {
         colours.warn
     } else {
@@ -182,7 +187,7 @@ pub(super) fn badge_chip(ui: &mut egui::Ui, badge: OutputBadge) {
     };
     let width = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), text_font.clone(), ink)
+        .layout_no_wrap(label.clone(), text_font.clone(), ink)
         .size()
         .x
         + 12.0;
@@ -200,7 +205,7 @@ pub(super) fn badge_chip(ui: &mut egui::Ui, badge: OutputBadge) {
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
-        label,
+        &label,
         text_font,
         ink,
     );
@@ -235,15 +240,16 @@ pub(super) fn badge_icon(ui: &mut egui::Ui, badge: OutputBadge) {
         font(Face::MonoMedium, TypeRole::GridHeader),
         ink,
     );
+    let label = badge.label().into_owned();
     row_info(
         &response,
         egui::Role::Label,
         true,
-        badge.label(),
+        label.clone(),
         None,
         None,
     );
-    let _ = response.on_hover_text(badge.label());
+    let _ = response.on_hover_text(label);
 }
 
 pub(super) fn metronome_toggle(ui: &mut egui::Ui, on: bool, mini: bool) -> egui::Response {
@@ -284,7 +290,7 @@ pub(super) fn metronome_toggle(ui: &mut egui::Ui, on: bool, mini: bool) -> egui:
         ui.painter().text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
-            "Metronome",
+            t!("console.outputs.metronome").to_string(),
             text_font,
             ink,
         );
@@ -293,15 +299,15 @@ pub(super) fn metronome_toggle(ui: &mut egui::Ui, on: bool, mini: bool) -> egui:
         &response,
         egui::Role::Button,
         true,
-        "Metronome",
+        t!("console.outputs.metronome"),
         Some(on),
         None,
     );
     crate::ui::widgets::palette_focus(ui, &response, rect);
     response.on_hover_text(if on {
-        "The metronome plays here.  Off keeps its channels for next time."
+        t!("console.outputs.metronome_hover")
     } else {
-        "Play the metronome here"
+        t!("console.outputs.metronome_off_hover")
     })
 }
 
@@ -325,11 +331,11 @@ pub(super) fn limiter_bar(ui: &mut egui::Ui, reduction_db: f32) {
         &response,
         egui::Role::Meter,
         true,
-        "Limiter reduction",
+        t!("common.limiter_reduction").to_string(),
         None,
         Some(value.clone()),
     );
-    let _ = response.on_hover_text(format!("Limiter reduction: {value}"));
+    let _ = response.on_hover_text(t!("console.outputs.limiter_hover", value = value));
 }
 
 fn issue_marker(ui: &mut egui::Ui, severity: crate::app::issues::IssueSeverity, hover: &str) {

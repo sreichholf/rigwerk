@@ -23,9 +23,9 @@ impl RigWerkApp {
     pub(super) fn input_group_label(&self, ui: &egui::Ui, at: egui::Pos2) -> f32 {
         let colours = palette(ui.ctx());
         if self.file_input.is_file() {
-            group_label_in(ui, at, "File", colours.accent_text)
+            group_label_in(ui, at, &t!("common.file"), colours.accent_text)
         } else {
-            group_label_in(ui, at, "Input", colours.text3)
+            group_label_in(ui, at, &t!("common.input"), colours.text3)
         }
     }
 
@@ -41,7 +41,7 @@ impl RigWerkApp {
             horizontal_meter(
                 &mut top,
                 self.meters.in_l.max(self.meters.in_r),
-                "Input meter",
+                &t!("common.name_meter", name = t!("common.input")),
             );
         }
 
@@ -75,7 +75,7 @@ impl RigWerkApp {
                     min_db: INPUT_GAIN_MIN_DB,
                     max_db: INPUT_GAIN_MAX_DB,
                 },
-                name: "Input gain",
+                name: &t!("common.input_gain"),
                 show_scale: true,
                 mute: None,
                 solo: None,
@@ -114,9 +114,11 @@ impl RigWerkApp {
                         )
                     })
                     .inner
-                    .on_hover_text(format!("{}: open Setup › Devices", device.name));
+                    .on_hover_text(
+                        t!("console.input.device_hover", name = device.name).to_string(),
+                    );
                 if let Some(severity) = marked {
-                    issue_marker(ui, severity, "The input has an issue");
+                    issue_marker(ui, severity, &t!("console.input.issue"));
                 }
                 name
             })
@@ -134,21 +136,26 @@ impl RigWerkApp {
         }
         strip_detail(
             ui,
-            &format!("{} · {} ch", device.backend, device.channels.max(1)),
+            &t!(
+                "common.backend_channels_ch",
+                backend = device.backend,
+                channels = device.channels.max(1)
+            ),
         );
     }
 
     /// Device or File.  The device stays the clock either way.
     pub(super) fn input_source_switch(&mut self, ui: &mut egui::Ui) {
         let mut choice = usize::from(self.file_input.is_file());
+        let device = t!("console.input.device");
+        let file = t!("common.file");
+        let device_hint = t!("console.input.device_hint");
+        let file_hint = t!("console.input.file_hint");
         let response = segmented_hinted(
             ui,
             &mut choice,
-            &["Device", "File"],
-            &[
-                "The input device plays into the paths",
-                "A WAV file plays into the paths.  The device stays the clock, and the tuner keeps listening to it.",
-            ],
+            &[device.as_ref(), file.as_ref()],
+            &[device_hint.as_ref(), file_hint.as_ref()],
         );
         if response.changed() {
             self.set_input_source(if choice == 1 {
@@ -167,7 +174,7 @@ impl RigWerkApp {
         let response = ui
             .add_enabled_ui(present, |ui| chip(ui, &mut on, label))
             .inner
-            .on_disabled_hover_text("A mono file has only In 1");
+            .on_disabled_hover_text(t!("console.input.mono_only"));
         if response.changed() {
             self.set_input_channel(index, on);
         }
@@ -176,10 +183,10 @@ impl RigWerkApp {
     /// The file's name with its menu, and what it is.
     pub(super) fn input_file_name(&mut self, ui: &mut egui::Ui) {
         let colours = palette(ui.ctx());
-        let name = self
-            .file_input
-            .file()
-            .map_or_else(|| "No file".to_owned(), |file| file_name(&file.path));
+        let name = self.file_input.file().map_or_else(
+            || t!("console.input.no_file").to_string(),
+            |file| file_name(&file.path),
+        );
         let name_font = font(Face::SansMedium, TypeRole::Control);
         let caret = " ▾";
         let room = ui.available_width() - text_width(ui, caret, &name_font) - 8.0;
@@ -198,29 +205,33 @@ impl RigWerkApp {
                 )
             })
             .inner
-            .on_hover_text(format!(
-                "{name}: open a file, a recent dry take, or its folder"
-            ));
+            .on_hover_text(t!("console.input.file_hover", name = name).to_string());
         row_info(&button, egui::Role::Button, true, name, None, None);
         popover(ui, &button, |ui| self.input_file_menu(ui));
 
         let resampled = self.file_input.resampled_to();
         let detail = match self.file_input.file() {
-            Some(file) => format!(
-                "WAV · {} ch · {}{}",
-                file.channels,
-                rate_label(file.rate),
-                if resampled.is_some() {
-                    " · resampled"
-                } else {
-                    ""
-                }
-            ),
-            None => "Open a WAV from the menu".to_owned(),
+            Some(file) => if resampled.is_some() {
+                t!(
+                    "console.input.file_detail_resampled",
+                    channels = file.channels,
+                    rate = rate_label(file.rate)
+                )
+            } else {
+                t!(
+                    "console.input.file_detail",
+                    channels = file.channels,
+                    rate = rate_label(file.rate)
+                )
+            }
+            .to_string(),
+            None => t!("console.input.no_file_hint").to_string(),
         };
         let shown = strip_detail(ui, &detail);
         if let Some(run_rate) = resampled {
-            shown.on_hover_text(format!("Resampled to {}", rate_label(run_rate)));
+            shown.on_hover_text(
+                t!("console.input.resampled_hover", rate = rate_label(run_rate)).to_string(),
+            );
         }
     }
 
@@ -232,7 +243,7 @@ impl RigWerkApp {
                 .font(font(Face::Sans, TypeRole::Control))
                 .color(colours.text)
         };
-        if ui.button(item("Open file…")).clicked() {
+        if ui.button(item(&t!("console.input.open_file"))).clicked() {
             ui.close();
             self.browse_input_file();
             return;
@@ -241,7 +252,7 @@ impl RigWerkApp {
         if !takes.is_empty() {
             ui.separator();
             ui.label(
-                egui::RichText::new("Recent dry takes")
+                egui::RichText::new(t!("console.input.recent_takes"))
                     .font(font(Face::Sans, TypeRole::Secondary))
                     .color(colours.text3),
             );
@@ -259,11 +270,12 @@ impl RigWerkApp {
         }
         ui.separator();
         let has_folder = self.input_file_folder().is_some();
-        let button = ui.add_enabled(has_folder, egui::Button::new(item("Show in folder")));
+        let show = t!("console.input.show_in_folder");
+        let button = ui.add_enabled(has_folder, egui::Button::new(item(&show)));
         let button = if has_folder {
             button
         } else {
-            disabled_reason(button, "No file or recordings folder to show")
+            disabled_reason(button, &t!("console.input.no_folder"))
         };
         if button.clicked() {
             ui.close();
@@ -281,9 +293,9 @@ impl RigWerkApp {
             ui.spacing_mut().item_spacing.x = 6.0;
             let play = play_button(ui, self.file_input.status.playing, loaded && running);
             let play = if !loaded {
-                disabled_reason(play, "Open a file to play it")
+                disabled_reason(play, &t!("console.input.play_no_file"))
             } else if !running {
-                disabled_reason(play, "Start the bridge to play the file")
+                disabled_reason(play, &t!("console.input.play_no_bridge"))
             } else {
                 play
             };
@@ -291,8 +303,8 @@ impl RigWerkApp {
                 self.toggle_input_file_playing();
             }
             let mut looping = self.file_input.looping;
-            if chip(ui, &mut looping, "Loop")
-                .on_hover_text("Start again at the end")
+            if chip(ui, &mut looping, &t!("console.input.loop"))
+                .on_hover_text(t!("console.input.loop_hover"))
                 .changed()
             {
                 self.set_input_file_loop(looping);
@@ -363,8 +375,15 @@ impl RigWerkApp {
                 .collect();
             painter.add(egui::Shape::line(points, Stroke::new(1.0, colour)));
         }
-        row_info(&response, egui::Role::Button, true, "Scope", None, None);
-        response.on_hover_text("Scope: input and output, the peaks and the sample count")
+        row_info(
+            &response,
+            egui::Role::Button,
+            true,
+            t!("common.scope"),
+            None,
+            None,
+        );
+        response.on_hover_text(t!("console.input.scope_hover"))
     }
 
     /// Disabled until the bridge runs on that driver, with the reason on hover.
@@ -374,10 +393,10 @@ impl RigWerkApp {
             if asio_panel_chip(
                 ui,
                 ready,
-                "Driver panel",
+                &t!("common.driver_panel"),
                 true,
-                "Available once the bridge runs on this ASIO driver",
-                "Open this ASIO driver's own settings window",
+                &t!("console.input.driver_panel_off"),
+                &t!("console.input.driver_panel_hover"),
             ) {
                 self.request_asio_panel(side);
             }
@@ -430,15 +449,19 @@ fn play_button(ui: &mut egui::Ui, playing: bool, enabled: bool) -> egui::Respons
             Stroke::NONE,
         ));
     }
-    let name = if playing { "Pause" } else { "Play" };
+    let name = if playing {
+        t!("console.input.pause")
+    } else {
+        t!("console.input.play")
+    };
     row_info(&response, egui::Role::Button, enabled, name, None, None);
     // A hover sense keeps this response enabled to egui even when the button
     // is logically disabled; the caller's reason takes the normal hover path.
     if enabled {
         response.on_hover_text(if playing {
-            "Pause the file"
+            t!("console.input.pause_hover")
         } else {
-            "Play the file from here"
+            t!("console.input.play_hover")
         })
     } else {
         response
@@ -476,7 +499,7 @@ fn position_bar(ui: &mut egui::Ui, progress: f32, enabled: bool, time: &str) -> 
         &response,
         egui::Role::Slider,
         enabled,
-        "File position",
+        t!("console.input.position"),
         None,
         Some(time.to_owned()),
     );
@@ -485,7 +508,7 @@ fn position_bar(ui: &mut egui::Ui, progress: f32, enabled: bool, time: &str) -> 
     let response = if enabled {
         response
     } else {
-        disabled_reason(response, "Open a file to seek")
+        disabled_reason(response, &t!("console.input.seek_no_file"))
     };
     if !(response.clicked() || response.dragged()) {
         return None;

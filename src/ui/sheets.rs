@@ -28,28 +28,29 @@ use crate::ui::widgets::{row_info, scroll_fade, segmented, OutlineButton, CONTRO
 impl RigWerkApp {
     pub(crate) fn sheet_title(&self, sheet: Sheet) -> String {
         match sheet {
-            Sheet::Diagnostics => "Diagnostics".to_owned(),
-            Sheet::Scope => "Scope".to_owned(),
+            Sheet::Diagnostics => t!("sheets.title.diagnostics").into_owned(),
+            Sheet::Scope => t!("common.scope").into_owned(),
             Sheet::Double { .. } => "Double".to_owned(),
             Sheet::Pitch { .. } => "Pitch".to_owned(),
             Sheet::Eq { post: false, .. } => "Pre EQ".to_owned(),
             Sheet::Eq { post: true, .. } => "Post EQ".to_owned(),
             Sheet::Gate { .. } => "Gate".to_owned(),
-            Sheet::Compressor { .. } => "Compressor".to_owned(),
+            Sheet::Compressor { .. } => t!("sheets.title.compressor").into_owned(),
             Sheet::Nam { .. } => "NAM".to_owned(),
             Sheet::Cab { .. } => "Cab".to_owned(),
-            Sheet::Path { .. } => "Path".to_owned(),
-            Sheet::MatchPaths => "Match paths".to_owned(),
+            Sheet::Path { .. } => t!("common.path").into_owned(),
+            Sheet::MatchPaths => t!("common.match_paths").into_owned(),
+            // The plugin's own name is the title; only the fallback is ours.
             Sheet::Effect { path, index } => self
                 .engine_plugin_views(path)
                 .get(index)
                 .map(|view| view.name.clone())
-                .unwrap_or_else(|| "Effect".to_owned()),
+                .unwrap_or_else(|| t!("common.effect").into_owned()),
             Sheet::Output { output } => self
                 .output_device_rows()
                 .get(output)
                 .map(|row| row.name.clone())
-                .unwrap_or_else(|| "Output".to_owned()),
+                .unwrap_or_else(|| t!("common.output").into_owned()),
         }
     }
 
@@ -121,36 +122,41 @@ impl RigWerkApp {
                 ui.add_space(8.0);
                 let on = self.stage_on(slot, stage);
                 let mut choice = usize::from(!on);
-                if segmented(ui, &mut choice, &["On", "Bypass"]).changed() {
+                let labels = [t!("common.on"), t!("common.bypass")];
+                let labels: Vec<&str> = labels.iter().map(|label| label.as_ref()).collect();
+                if segmented(ui, &mut choice, &labels).changed() {
                     stage_on = Some((slot, stage, choice == 0));
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let close_hint = t!("common.close");
                 if OutlineButton::new("×")
-                    .name("Close")
+                    .name(&close_hint)
                     .show(ui)
-                    .on_hover_text("Close")
+                    .on_hover_text(&*close_hint)
                     .clicked()
                 {
                     close = true;
                 }
                 if sheet.stage().is_some() {
+                    let next_hint = t!("sheets.header.next_stage");
                     if OutlineButton::new("›")
-                        .name("Next stage")
+                        .name(&next_hint)
                         .enabled(next.is_some())
-                        .disabled_hint("This is the last stage in the chain")
+                        .disabled_hint(t!("sheets.header.last_stage").to_string())
                         .show(ui)
-                        .on_hover_text("Next stage")
+                        .on_hover_text(&*next_hint)
                         .clicked()
                     {
                         step = Some(true);
                     }
+                    let previous_hint = t!("sheets.header.previous_stage");
                     if OutlineButton::new("‹")
-                        .name("Previous stage")
+                        .name(&previous_hint)
                         .enabled(previous.is_some())
-                        .disabled_hint("This is the first stage in the chain")
+                        .disabled_hint(t!("sheets.header.first_stage").to_string())
                         .show(ui)
-                        .on_hover_text("Previous stage")
+                        .on_hover_text(&*previous_hint)
                         .clicked()
                     {
                         step = Some(false);

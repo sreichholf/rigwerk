@@ -174,7 +174,7 @@ impl RigWerkApp {
                         index,
                         shown: (!block.name.is_empty()).then(|| block.name.clone()),
                         mark: if block.model.trim().is_empty() {
-                            "Off".to_owned()
+                            t!("common.off").to_string()
                         } else {
                             format!("{:.0} %", block.load_share(self.nam_rate()) * 100.0)
                         },
@@ -186,7 +186,11 @@ impl RigWerkApp {
                 let cab_none = path.cab_file.trim().is_empty();
                 let cab_shown =
                     (!cab_none && !path.cab_name.is_empty()).then(|| path.cab_name.clone());
-                let cab_mark = if cab_none { "Off" } else { "" };
+                let cab_mark = if cab_none {
+                    t!("common.off").to_string()
+                } else {
+                    String::new()
+                };
                 (
                     path.mix,
                     path.shown,
@@ -362,7 +366,7 @@ impl RigWerkApp {
                     ChainStage::Nam(0),
                     "NAM",
                     None,
-                    ChainMark::Label("Off"),
+                    ChainMark::Label(&t!("common.off")),
                     false,
                     None,
                     show_curve,
@@ -411,7 +415,7 @@ impl RigWerkApp {
                     ChainStage::Cab,
                     "Cab",
                     cab_shown.as_deref(),
-                    ChainMark::Label(cab_mark),
+                    ChainMark::Label(&cab_mark),
                     cab_failed,
                     cab_reason.as_deref(),
                     show_curve,

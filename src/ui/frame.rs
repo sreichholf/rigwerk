@@ -133,7 +133,8 @@ impl eframe::App for RigWerkApp {
         if self.show_about {
             // Fixed outer size so the frame, including its right border, stays
             // on screen.
-            egui::Window::new("About RigWerk")
+            egui::Window::new(&*t!("common.about_rigwerk"))
+                .id(egui::Id::unique("rigwerk.about"))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -158,32 +159,28 @@ impl eframe::App for RigWerkApp {
                             ui.add_space(16.0);
                             ui.heading("RigWerk");
                             ui.label(
-                                RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
-                                    .color(colours.text3),
+                                RichText::new(
+                                    t!("shell.about.version", version = env!("CARGO_PKG_VERSION"))
+                                        .into_owned(),
+                                )
+                                .color(colours.text3),
                             );
                         });
                     });
                     ui.add_space(10.0);
                     ui.label(
-                        RichText::new(
-                            "An independent-clock audio bridge. The input and each output keep their own rate; the bridge buffer absorbs the drift. Extra outputs play the master as well.",
-                        )
-                        .color(colours.text2),
+                        RichText::new(t!("shell.about.bridge").into_owned()).color(colours.text2),
                     );
                     ui.add_space(10.0);
                     ui.label(
-                        RichText::new(
-                            "Windows: ASIO and WASAPI (DirectSound and MME when the host lists them). Mixer can add WASAPI extra outputs; the virtual output uses an installed virtual cable such as VB-Audio Cable. Linux: PipeWire is the low-latency path (own nodes linked to the input and output you pick), with direct ALSA hw: available and PulseAudio on the system side. PipeWire clocks can add extra outputs and RigWerk Out. The ALSA buffer is compared with the PipeWire graph buffer instead of hiding a mismatch.",
-                        )
-                        .font(font(Face::Sans, TypeRole::Secondary))
-                        .color(colours.ok_text),
+                        RichText::new(t!("shell.about.platforms").into_owned())
+                            .font(font(Face::Sans, TypeRole::Secondary))
+                            .color(colours.ok_text),
                     );
                     ui.label(
-                        RichText::new(
-                            "Pick any listed input and output. Whether one interface can do both jobs at once depends on its driver; RigWerk reports what that driver allows instead of guessing.",
-                        )
-                        .font(font(Face::Sans, TypeRole::Secondary))
-                        .color(colours.text2),
+                        RichText::new(t!("shell.about.devices").into_owned())
+                            .font(font(Face::Sans, TypeRole::Secondary))
+                            .color(colours.text2),
                     );
                     ui.add_space(8.0);
                     if ui
@@ -191,7 +188,7 @@ impl eframe::App for RigWerkApp {
                             wash_visuals(ui, 14, 45);
                             ui.add(
                                 egui::Button::new(
-                                    RichText::new("Close")
+                                    RichText::new(t!("common.close").into_owned())
                                         .font(font(Face::Sans, TypeRole::Control))
                                         .color(colours.accent_text),
                                 )
@@ -211,7 +208,8 @@ impl eframe::App for RigWerkApp {
         self.bridge_alert_window(&ctx);
 
         if self.startup.is_some() {
-            egui::Window::new("Starting RigWerk")
+            egui::Window::new(&*t!("shell.starting.title"))
+                .id(egui::Id::unique("rigwerk.starting"))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -225,17 +223,15 @@ impl eframe::App for RigWerkApp {
                 )
                 .show(&ctx, |ui| {
                     ui.label(
-                        RichText::new("Finding audio devices…")
+                        RichText::new(t!("shell.starting.finding").into_owned())
                             .font(font(Face::Sans, TypeRole::Control))
                             .color(colours.text),
                     );
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new(
-                            "The window is ready. Device lists fill in as soon as the scan finishes.",
-                        )
-                        .font(font(Face::Sans, TypeRole::Secondary))
-                        .color(colours.text2),
+                        RichText::new(t!("shell.starting.ready").into_owned())
+                            .font(font(Face::Sans, TypeRole::Secondary))
+                            .color(colours.text2),
                     );
                 });
         }
@@ -414,7 +410,8 @@ impl RigWerkApp {
         let target_ms = prompt.target_frames as f32 / prompt.rate.max(1) as f32 * 1000.0;
         let mut restart = false;
         let mut keep = false;
-        egui::Window::new("DSP buffer")
+        egui::Window::new(&*t!("shell.dsp.title"))
+            .id(egui::Id::unique("rigwerk.dsp_restart"))
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -428,27 +425,35 @@ impl RigWerkApp {
             )
             .show(ctx, |ui| {
                 ui.label(
-                    RichText::new("The callback needs a larger buffer")
+                    RichText::new(t!("shell.dsp.larger").into_owned())
                         .font(font(Face::Sans, TypeRole::Title))
                         .color(colours.text),
                 );
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new(format!(
-                        "RigWerk runs the graph at {} frames ({current_ms:.1} ms). The callback uses {:.0}% of that on average and {:.0}% at peak. A buffer that runs past this window cuts the output.",
-                        prompt.current_frames,
-                        prompt.avg_share * 100.0,
-                        prompt.peak_share * 100.0,
-                    ))
+                    RichText::new(
+                        t!(
+                            "shell.dsp.current",
+                            frames = prompt.current_frames,
+                            ms = current_ms : {:.1},
+                            avg = prompt.avg_share * 100.0 : {:.0},
+                            peak = prompt.peak_share * 100.0 : {:.0},
+                        )
+                        .into_owned(),
+                    )
                     .font(font(Face::Sans, TypeRole::Body))
                     .color(colours.text2),
                 );
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new(format!(
-                        "PipeWire fixes the graph buffer when the bridge opens, so the new size only applies after a restart. Restarting at {} frames ({target_ms:.1} ms) gives the callback that much time per buffer.",
-                        prompt.target_frames,
-                    ))
+                    RichText::new(
+                        t!(
+                            "shell.dsp.restart",
+                            frames = prompt.target_frames,
+                            ms = target_ms : {:.1},
+                        )
+                        .into_owned(),
+                    )
                     .font(font(Face::Sans, TypeRole::Body))
                     .color(colours.text2),
                 );
@@ -460,10 +465,13 @@ impl RigWerkApp {
                                 wash_visuals(ui, 18, 55);
                                 ui.add(
                                     egui::Button::new(
-                                        RichText::new(format!(
-                                            "Restart at {} frames",
-                                            prompt.target_frames
-                                        ))
+                                        RichText::new(
+                                            t!(
+                                                "shell.dsp.restart_at",
+                                                frames = prompt.target_frames
+                                            )
+                                            .into_owned(),
+                                        )
                                         .font(font(Face::Sans, TypeRole::Control))
                                         .color(colours.accent_text),
                                     )
@@ -478,10 +486,10 @@ impl RigWerkApp {
                         if ui
                             .add(
                                 egui::Button::new(
-                                    RichText::new(format!(
-                                        "Keep {} frames",
-                                        prompt.current_frames
-                                    ))
+                                    RichText::new(
+                                        t!("shell.dsp.keep", frames = prompt.current_frames)
+                                            .into_owned(),
+                                    )
                                     .font(font(Face::Sans, TypeRole::Secondary))
                                     .color(colours.text),
                                 )

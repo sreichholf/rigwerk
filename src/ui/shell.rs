@@ -84,14 +84,15 @@ impl RigWerkApp {
             ui.spacing_mut().item_spacing.x = BAR_GAP;
             ui.set_height(BAR_CONTROL_H);
             let fit = title_bar_fit(self.title_bar_widths(ui, heard));
+            let about = t!("common.about_rigwerk").into_owned();
             let mark = brand::texture(ui.ctx(), brand::Mark::Compact);
             let response = ui
                 .add(
                     egui::Image::new(egui::load::SizedTexture::new(mark.id(), Vec2::splat(LOGO)))
                         .sense(egui::Sense::click())
-                        .alt_text("About RigWerk"),
+                        .alt_text(&about),
                 )
-                .on_hover_text("About RigWerk");
+                .on_hover_text(&about);
             if response.clicked() {
                 self.open_about();
             }
@@ -102,7 +103,7 @@ impl RigWerkApp {
                     .color(colours.text)
                     .strong(),
             )
-            .on_hover_text("About RigWerk")
+            .on_hover_text(&about)
             .clicked()
             {
                 self.open_about();
@@ -115,7 +116,11 @@ impl RigWerkApp {
             self.record_control(ui);
             self.metronome_control(ui, fit.show_beat);
             let mut which = usize::from(self.chrome.board);
-            let view = segmented(ui, &mut which, &["Mixer", "Board"]);
+            let views = [
+                t!("shell.title.mixer").into_owned(),
+                t!("shell.title.board").into_owned(),
+            ];
+            let view = segmented(ui, &mut which, &[views[0].as_str(), views[1].as_str()]);
             // A click on the view that is already chosen still leaves Tuner
             // or Setup; the switch is the console's navigation option.
             if view.clicked() || view.changed() {
@@ -128,9 +133,10 @@ impl RigWerkApp {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 self.mute_button(ui);
+                let setup = t!("common.setup").into_owned();
                 let on_setup = self.page == Page::Setup;
-                if bar_button(ui, "Setup", on_setup)
-                    .on_hover_text("Setup")
+                if bar_button(ui, &setup, on_setup)
+                    .on_hover_text(&setup)
                     .clicked()
                 {
                     if on_setup {
@@ -139,7 +145,8 @@ impl RigWerkApp {
                         self.open_setup(SetupSection::Devices);
                     }
                 }
-                self.screen_button(ui, "Tuner", self.page == Page::Tuner, Page::Tuner);
+                let tuner = t!("shell.title.tuner").into_owned();
+                self.screen_button(ui, &tuner, self.page == Page::Tuner, Page::Tuner);
             });
         });
     }
@@ -160,22 +167,34 @@ impl RigWerkApp {
 
         let beat = self.metronome_label(true);
         let plain = self.metronome_label(false);
-        let mute = if self.mute { "Muted" } else { "Mute" };
-        let verb = if self.is_active() { "Stop" } else { "Start" };
+        let mute = if self.mute {
+            t!("shell.title.muted").into_owned()
+        } else {
+            t!("common.mute").into_owned()
+        };
+        let verb = if self.is_active() {
+            t!("shell.title.stop").into_owned()
+        } else {
+            t!("common.start").into_owned()
+        };
+        let mixer = t!("shell.title.mixer").into_owned();
+        let board = t!("shell.title.board").into_owned();
+        let setup = t!("common.setup").into_owned();
+        let tuner = t!("shell.title.tuner").into_owned();
         let items = [
             LOGO,
             text_width(ui, "RigWerk", &title_font) + pad,
             STATE_DOT,
-            label_width(engine_state_label(self.engine_state()), &control_font),
-            button(verb, &control_font),
+            label_width(&engine_state_label(self.engine_state()), &control_font),
+            button(&verb, &control_font),
             button(&self.record_label(), &control_font),
             arrow("▾"),
             button(&plain, &control_font),
             arrow("▾"),
-            label_width("Mixer", &control_font) + pad + label_width("Board", &control_font) + pad,
-            button(mute, &control_font),
-            button("Setup", &control_font),
-            button("Tuner", &control_font),
+            label_width(&mixer, &control_font) + pad + label_width(&board, &control_font) + pad,
+            button(&mute, &control_font),
+            button(&setup, &control_font),
+            button(&tuner, &control_font),
         ];
         let gap = ui.spacing().item_spacing.x;
         TitleBarWidths {
@@ -218,9 +237,13 @@ impl RigWerkApp {
         );
         let stopping = self.engine_state() == EngineState::Stopping;
         let active = self.is_active();
-        let verb = if active { "Stop" } else { "Start" };
+        let verb = if active {
+            t!("shell.title.stop").into_owned()
+        } else {
+            t!("common.start").into_owned()
+        };
         if ui
-            .add_enabled_ui(!stopping, |ui| bar_button(ui, verb, active))
+            .add_enabled_ui(!stopping, |ui| bar_button(ui, &verb, active))
             .inner
             .clicked()
         {
@@ -251,12 +274,12 @@ impl RigWerkApp {
 
     fn mute_button(&mut self, ui: &mut egui::Ui) {
         let (label, on) = if self.mute {
-            ("Muted", true)
+            (t!("shell.title.muted").into_owned(), true)
         } else {
-            ("Mute", false)
+            (t!("common.mute").into_owned(), false)
         };
-        if bar_button(ui, label, on)
-            .on_hover_text("Mute the master")
+        if bar_button(ui, &label, on)
+            .on_hover_text(t!("shell.title.mute_hover").into_owned())
             .clicked()
         {
             self.toggle_mute();
@@ -275,7 +298,7 @@ impl RigWerkApp {
             .error_title
             .clone()
             .filter(|_| !self.chrome.error_dismissed);
-        let Some(text) = device.as_ref().map(|(text, _)| text.clone()).or(error) else {
+        let Some(text) = device.as_ref().map(|(body, _)| body.text()).or(error) else {
             return;
         };
         ui.horizontal(|ui| {
@@ -285,16 +308,16 @@ impl RigWerkApp {
                     .color(colours.error_text),
             );
             if device.is_some() {
-                if banner_button(ui, "Rescan").clicked() {
+                if banner_button(ui, &t!("common.rescan")).clicked() {
                     self.rescan();
                 }
-                if banner_button(ui, "Open Setup").clicked() {
+                if banner_button(ui, &t!("common.open_setup")).clicked() {
                     self.open_setup(SetupSection::Devices);
                 }
-                if banner_button(ui, "Dismiss").clicked() {
+                if banner_button(ui, &t!("common.dismiss")).clicked() {
                     self.device_alert = None;
                 }
-            } else if banner_button(ui, "Dismiss").clicked() {
+            } else if banner_button(ui, &t!("common.dismiss")).clicked() {
                 self.dismiss_error_banner();
             }
         });
@@ -304,9 +327,17 @@ impl RigWerkApp {
     /// the person acts on it or dismisses it.
     pub(crate) fn bridge_alert_window(&mut self, ctx: &egui::Context) {
         let alert = if let Some(reason) = self.start_alert.clone() {
-            Some(("The bridge did not start", reason, None))
+            Some((
+                t!("common.the_bridge_did_not_start").into_owned(),
+                reason.text(),
+                None,
+            ))
         } else if let Some((reason, Some(stop))) = self.device_alert.clone() {
-            Some(("The bridge stopped", reason, Some(stop)))
+            Some((
+                t!("shell.alert.stopped").into_owned(),
+                reason.text(),
+                Some(stop),
+            ))
         } else {
             None
         };
@@ -315,7 +346,7 @@ impl RigWerkApp {
         };
         let colours = palette(ctx);
         let mut action = None;
-        egui::Window::new(title)
+        egui::Window::new(&title)
             .id(egui::Id::unique("bridge_alert"))
             // Above the drawer, which is `Foreground` too.
             .order(egui::Order::Foreground)
@@ -345,36 +376,36 @@ impl RigWerkApp {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         match stop {
                             None => {
-                                if banner_button(ui, "Open Setup").clicked() {
+                                if banner_button(ui, &t!("common.open_setup")).clicked() {
                                     action = Some(BridgeAlertAction::Setup);
                                 }
-                                if banner_button(ui, "Open diagnostics").clicked() {
+                                if banner_button(ui, &t!("common.open_diagnostics")).clicked() {
                                     action = Some(BridgeAlertAction::Diagnostics);
                                 }
                             }
                             Some(StopReason::DeviceLost) => {
-                                if banner_button(ui, "Rescan").clicked() {
+                                if banner_button(ui, &t!("common.rescan")).clicked() {
                                     action = Some(BridgeAlertAction::Rescan);
                                 }
-                                if banner_button(ui, "Open Setup").clicked() {
+                                if banner_button(ui, &t!("common.open_setup")).clicked() {
                                     action = Some(BridgeAlertAction::Setup);
                                 }
                             }
                             Some(StopReason::Callback(_)) => {
-                                if banner_button(ui, "Open diagnostics").clicked() {
+                                if banner_button(ui, &t!("common.open_diagnostics")).clicked() {
                                     action = Some(BridgeAlertAction::Diagnostics);
                                 }
                             }
                             Some(StopReason::Error) => {
-                                if banner_button(ui, "Open Setup").clicked() {
+                                if banner_button(ui, &t!("common.open_setup")).clicked() {
                                     action = Some(BridgeAlertAction::Setup);
                                 }
-                                if banner_button(ui, "Open diagnostics").clicked() {
+                                if banner_button(ui, &t!("common.open_diagnostics")).clicked() {
                                     action = Some(BridgeAlertAction::Diagnostics);
                                 }
                             }
                         }
-                        if banner_button(ui, "Dismiss").clicked() {
+                        if banner_button(ui, &t!("common.dismiss")).clicked() {
                             action = Some(BridgeAlertAction::Dismiss);
                         }
                     });
@@ -403,20 +434,22 @@ impl RigWerkApp {
             .iter()
             .take(warning.suggested.clamp(1, 3))
             .map(|block| {
-                format!(
-                    "{} · {} at {:.0} %",
-                    block.path,
-                    block.name,
-                    block.share * 100.0
+                t!(
+                    "shell.banner.nam_block",
+                    path = block.path,
+                    name = block.name,
+                    load = block.share * 100.0 : {:.0}
                 )
             })
             .collect::<Vec<_>>()
             .join(", ");
-        let text = format!(
-            "The NAM models use {:.0} % of the buffer's time.  Heaviest: {heaviest}.",
-            warning.load * 100.0
-        );
-        let label = format!("Bypass suggested ({})", warning.suggested);
+        let text = t!(
+            "shell.banner.nam_load",
+            load = warning.load * 100.0 : {:.0},
+            heaviest = heaviest
+        )
+        .into_owned();
+        let label = t!("shell.banner.bypass_suggested", count = warning.suggested);
         let mut bypass = false;
         let mut dismiss = false;
         ui.horizontal(|ui| {
@@ -428,7 +461,7 @@ impl RigWerkApp {
             if banner_button(ui, &label).clicked() {
                 bypass = true;
             }
-            if banner_button(ui, "Dismiss").clicked() {
+            if banner_button(ui, &t!("common.dismiss")).clicked() {
                 dismiss = true;
             }
         });
@@ -458,7 +491,7 @@ impl RigWerkApp {
         ui.spacing_mut().item_spacing.x = 14.0;
         ui.spacing_mut().button_padding = egui::vec2(4.0, 0.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if status_label(ui, "Log ▴").clicked() {
+            if status_label(ui, &format!("{} ▴", t!("common.log"))).clicked() {
                 if self.chrome.sheet == Some(Sheet::Diagnostics) {
                     self.close_sheet();
                 } else {
@@ -489,14 +522,14 @@ impl RigWerkApp {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let drivers = self.drivers_line();
                 if status_label(ui, &drivers)
-                    .on_hover_text("Input, then the clock output")
+                    .on_hover_text(t!("shell.status.drivers_hover").into_owned())
                     .clicked()
                 {
                     self.open_setup(SetupSection::Devices);
                 }
                 let buffers = self.buffers_line();
                 if status_label(ui, &buffers)
-                    .on_hover_text("Input buffer, then the clock output")
+                    .on_hover_text(t!("shell.status.buffers_hover").into_owned())
                     .clicked()
                 {
                     self.open_setup(SetupSection::Devices);
@@ -508,7 +541,7 @@ impl RigWerkApp {
                     .as_ref()
                     .and_then(|measured| measured.stale_reason(&self.latency_conditions()));
                 if let Some(reason) = &stale {
-                    latency_response.clone().on_hover_text(reason);
+                    latency_response.clone().on_hover_text(reason.text());
                 }
                 if latency_response.clicked() {
                     self.open_setup(SetupSection::Latency);
@@ -571,7 +604,7 @@ impl RigWerkApp {
             rates_label(Some(in_rate), Some(out_rate))
         };
         if self.file_input.is_file() {
-            format!("File → {} · {rates}", output.backend)
+            format!("{} → {} · {rates}", t!("common.file"), output.backend)
         } else if input.backend == output.backend {
             format!("{} · {rates}", input.backend)
         } else {
@@ -601,21 +634,24 @@ impl RigWerkApp {
         let estimated = format_ms(heard.total_ms);
         match self.measured_latency.as_ref() {
             Some(measured) => match measured.stale_reason(&self.latency_conditions()) {
-                None => format!(
-                    "Estimated {estimated} · Measured {}",
-                    format_ms(measured.latency_ms)
-                ),
-                Some(_) => format!("Estimated {estimated} · stale"),
+                None => t!(
+                    "shell.status.estimated_measured",
+                    estimated = estimated,
+                    measured = format_ms(measured.latency_ms)
+                )
+                .into_owned(),
+                Some(_) => t!("shell.status.estimated_stale", estimated = estimated).into_owned(),
             },
-            None => format!("Estimated {estimated} · not measured"),
+            None => t!("shell.status.estimated_not_measured", estimated = estimated).into_owned(),
         }
     }
 
     fn dropout_hover(&self) -> String {
-        let mut lines = vec![format!(
-            "Clock output: {}",
-            dropout_line(self.snapshot.dropouts)
-        )];
+        let mut lines = vec![t!(
+            "shell.status.dropout_clock",
+            count = dropout_line(self.snapshot.dropouts)
+        )
+        .into_owned()];
         for (index, extra) in self.extra_outputs.iter().enumerate() {
             let count = self
                 .snapshot
@@ -679,9 +715,13 @@ impl RigWerkApp {
                 // A splitter, not a slider: the edge has no value to set or
                 // step from a screen reader, only a drag.
                 grab.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Splitter, true, "Sheet height")
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Splitter,
+                        true,
+                        &*t!("shell.sheet.height"),
+                    )
                 });
-                let grab = grab.on_hover_text("Drag to change the height");
+                let grab = grab.on_hover_text(t!("shell.sheet.drag_height").into_owned());
                 if grab.dragged() {
                     let low = available.min(SHEET_MIN);
                     height = (height - grab.drag_delta().y).clamp(low, available);
@@ -766,7 +806,7 @@ impl RigWerkApp {
                             // The browser's own header names its path.
                             if drawer == Some(Drawer::Issues) {
                                 ui.label(
-                                    RichText::new("Issues")
+                                    RichText::new(t!("shell.drawer.issues").into_owned())
                                         .font(font(Face::Sans, TypeRole::Title))
                                         .color(colours.text)
                                         .strong(),
@@ -774,15 +814,16 @@ impl RigWerkApp {
                             }
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let close = banner_button(ui, "×");
+                                let name = t!("common.close").into_owned();
                                 row_info(
                                     &close,
                                     egui::Role::Button,
                                     true,
-                                    "Close",
+                                    name.clone(),
                                     None,
                                     Some("×".to_owned()),
                                 );
-                                if close.on_hover_text("Close").clicked() {
+                                if close.on_hover_text(&name).clicked() {
                                     self.close_drawer();
                                 }
                             });
@@ -890,36 +931,31 @@ fn size_half(size: Option<usize>) -> String {
 
 fn dropout_line(count: u64) -> String {
     if count == 1 {
-        "1 dropout".to_owned()
+        t!("common.dropout_one").into_owned()
     } else {
-        format!("{count} dropouts")
+        t!("common.dropout_other", count = count).into_owned()
     }
 }
 
 fn issue_count_label(issues: &[crate::app::issues::LiveIssue]) -> String {
-    if issues.is_empty() {
-        return "No issues".to_owned();
-    }
     let errors = issues
         .iter()
         .filter(|issue| issue.severity == crate::app::issues::IssueSeverity::Error)
         .count();
     let warnings = issues.len() - errors;
-    let plural = |count: usize, word: &str| {
-        if count == 1 {
-            format!("1 {word}")
-        } else {
-            format!("{count} {word}s")
-        }
+    let error_label = |errors: usize| match errors {
+        1 => t!("shell.status.error_one").into_owned(),
+        _ => t!("shell.status.error_other", count = errors).into_owned(),
+    };
+    let warning_label = |warnings: usize| match warnings {
+        1 => t!("shell.status.warning_one").into_owned(),
+        _ => t!("shell.status.warning_other", count = warnings).into_owned(),
     };
     match (errors, warnings) {
-        (0, warnings) => plural(warnings, "warning"),
-        (errors, 0) => plural(errors, "error"),
-        (errors, warnings) => format!(
-            "{} · {}",
-            plural(errors, "error"),
-            plural(warnings, "warning")
-        ),
+        (0, 0) => t!("shell.status.no_issues").into_owned(),
+        (errors, 0) => error_label(errors),
+        (0, warnings) => warning_label(warnings),
+        (errors, warnings) => format!("{} · {}", error_label(errors), warning_label(warnings)),
     }
 }
 

@@ -29,18 +29,22 @@ impl RigWerkApp {
         };
 
         ui.horizontal(|ui| {
-            legend(ui, colours, colours.meter, "Input");
+            legend(ui, colours, colours.meter, &t!("common.input"));
             ui.add_space(8.0);
-            legend(ui, colours, colours.accent, "Output");
+            legend(ui, colours, colours.accent, &t!("common.output"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
-                    RichText::new(if active { "Running" } else { "Stopped" })
-                        .font(font(Face::Mono, TypeRole::GridHeader))
-                        .color(if active {
-                            colours.accent_text
-                        } else {
-                            colours.text3
-                        }),
+                    RichText::new(if active {
+                        t!("common.running")
+                    } else {
+                        t!("common.stopped")
+                    })
+                    .font(font(Face::Mono, TypeRole::GridHeader))
+                    .color(if active {
+                        colours.accent_text
+                    } else {
+                        colours.text3
+                    }),
                 );
             });
         });
@@ -61,17 +65,27 @@ impl RigWerkApp {
         let peak_out = amp_to_db(self.meters.peak_out_l.max(self.meters.peak_out_r));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 24.0;
-            stat(ui, "Peak in", &format!("{peak_in:.1} dBFS"), colours);
-            stat(ui, "Peak out", &format!("{peak_out:.1} dBFS"), colours);
             stat(
                 ui,
-                "Estimated",
+                &t!("sheets.scope.peak_in"),
+                &format!("{peak_in:.1} dBFS"),
+                colours,
+            );
+            stat(
+                ui,
+                &t!("sheets.scope.peak_out"),
+                &format!("{peak_out:.1} dBFS"),
+                colours,
+            );
+            stat(
+                ui,
+                &t!("sheets.scope.estimated"),
                 &format_ms(self.heard_estimate().total_ms),
                 colours,
             );
             stat(
                 ui,
-                "Samples",
+                &t!("sheets.scope.samples"),
                 &if frames == 0 {
                     "—".to_owned()
                 } else {
@@ -81,7 +95,7 @@ impl RigWerkApp {
             );
         });
         ui.label(
-            RichText::new("Input and output share one time base. The peaks hold the highest sample since the last reset.")
+            RichText::new(t!("sheets.scope.caption"))
                 .font(font(Face::Sans, TypeRole::GridHeader))
                 .color(colours.text3),
         );
@@ -147,7 +161,7 @@ fn draw(ui: &egui::Ui, rect: Rect, input: &[f32], output: &[f32], active: bool, 
         painter.text(
             inner.center(),
             Align2::CENTER_CENTER,
-            "Start the bridge to see the scope",
+            t!("sheets.scope.start"),
             font(Face::Sans, TypeRole::Secondary),
             colours.text3,
         );

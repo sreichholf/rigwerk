@@ -2,6 +2,7 @@
 //! the pattern is the integral of that speed, so a new reading cannot jump
 //! the discs.  Each disc is clipped to its own band.
 
+use std::borrow::Cow;
 use std::f32::consts::PI;
 
 use eframe::egui;
@@ -139,7 +140,7 @@ impl StrobeMotion {
 /// that strobe's motion.
 pub(super) struct GaugeFace {
     pub(super) column: Option<usize>,
-    pub(super) title: &'static str,
+    pub(super) title: Cow<'static, str>,
     pub(super) cents: f32,
     pub(super) state: TuneState,
     pub(super) valid: bool,
@@ -207,7 +208,7 @@ pub(super) fn strobe(
         strobe_scale(span, span),
         &GaugeFace {
             column: None,
-            title: "STROBE",
+            title: t!("tuner.gauge.strobe_title"),
             cents,
             state,
             valid,
@@ -289,7 +290,7 @@ fn paint_column_header(
     painter.text(
         egui::pos2(rect.center().x, rect.top() + 6.0),
         Align2::CENTER_TOP,
-        face.title,
+        &*face.title,
         font(Face::Mono, TypeRole::TunerString),
         colours.text,
     );
@@ -326,7 +327,7 @@ fn paint_strobe(
         painter.text(
             egui::pos2(rect.left() + 14.0, rect.top() + 12.0),
             Align2::LEFT_CENTER,
-            face.title,
+            &*face.title,
             font(Face::Sans, TypeRole::Micro),
             colours.text3,
         );
@@ -394,7 +395,7 @@ fn paint_strobe(
         painter.text(
             egui::pos2(rect.center().x, rect.bottom() - 10.0),
             Align2::CENTER_CENTER,
-            "Flat moves left, sharp moves right",
+            t!("tuner.gauge.strobe_legend"),
             font(Face::Sans, TypeRole::Micro),
             colours.text3,
         );
@@ -481,7 +482,7 @@ pub(super) fn needle(
     painter.text(
         egui::pos2(rect.left() + 14.0, rect.top() + 12.0),
         Align2::LEFT_CENTER,
-        "NEEDLE · ±50 CENTS",
+        t!("tuner.gauge.needle_title"),
         font(Face::Sans, TypeRole::Micro),
         colours.text3,
     );
@@ -630,14 +631,14 @@ fn paint_needle_dial(
         painter.text(
             egui::pos2(rect.left() + 16.0, rect.bottom() - 11.0),
             Align2::LEFT_CENTER,
-            "FLAT",
+            t!("tuner.gauge.flat"),
             font(Face::Sans, TypeRole::Micro),
             colours.text3,
         );
         painter.text(
             egui::pos2(rect.right() - 16.0, rect.bottom() - 11.0),
             Align2::RIGHT_CENTER,
-            "SHARP",
+            t!("tuner.gauge.sharp"),
             font(Face::Sans, TypeRole::Micro),
             colours.text3,
         );

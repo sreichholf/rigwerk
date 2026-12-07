@@ -4,7 +4,9 @@
 use eframe::egui;
 use egui::{Align, CornerRadius, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
-use crate::app::plugins::{category_tags, position_phrase, EffectFilter, PluginCandidate};
+use crate::app::plugins::{
+    category_tags, position_phrase, EffectFilter, NoticeTone, PluginCandidate,
+};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, row_fill, tune_button_visuals, TypeRole};
@@ -28,7 +30,7 @@ impl RigWerkApp {
             .get(path)
             .and_then(|slot| slot.as_ref())
             .map(|slot| slot.name.clone())
-            .unwrap_or_else(|| "Path".to_owned());
+            .unwrap_or_else(|| t!("common.path").into_owned());
         let names: Vec<String> = self
             .engine_plugin_views(path)
             .iter()
@@ -115,7 +117,7 @@ impl RigWerkApp {
 
 fn header(ui: &mut egui::Ui, path_name: &str, phrase: &str, change: &mut bool) {
     let colours = palette(ui.ctx());
-    let title = format!("Add to {path_name}");
+    let title = t!("drawers.browser.add_to", path = path_name).into_owned();
     let heading = ui.label(
         RichText::new(title.clone())
             .font(font(Face::SansSemibold, TypeRole::Title))
@@ -129,6 +131,8 @@ fn header(ui: &mut egui::Ui, path_name: &str, phrase: &str, change: &mut bool) {
         None,
         Some(phrase.to_owned()),
     );
+    let change_label = t!("drawers.browser.change");
+    let change_hover = t!("drawers.browser.change_hover");
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(phrase)
@@ -146,7 +150,7 @@ fn header(ui: &mut egui::Ui, path_name: &str, phrase: &str, change: &mut bool) {
                 tune_button_visuals(ui, true, colours.slot, colours.accent_text);
                 ui.add(
                     egui::Button::new(
-                        RichText::new("change")
+                        RichText::new(change_label.as_ref())
                             .font(font(Face::Sans, TypeRole::Secondary))
                             .color(colours.accent_text),
                     )
@@ -158,19 +162,20 @@ fn header(ui: &mut egui::Ui, path_name: &str, phrase: &str, change: &mut bool) {
             &response,
             egui::Role::Button,
             true,
-            "change",
+            change_label.as_ref(),
             None,
             Some(phrase.to_owned()),
         );
         if response.clicked() {
             *change = true;
         }
-        response.on_hover_text("Change where the next effect is added");
+        response.on_hover_text(change_hover.as_ref());
     });
 }
 
 fn search_field(ui: &mut egui::Ui, search: &mut String, focus: bool) -> egui::Response {
-    let response = TextField::new(search, "Search").hint("Search").show(ui);
+    let name = t!("common.search");
+    let response = TextField::new(search, &name).hint(&name).show(ui);
     if focus {
         response.request_focus();
     }
@@ -180,9 +185,19 @@ fn search_field(ui: &mut egui::Ui, search: &mut String, focus: bool) -> egui::Re
 fn filters(ui: &mut egui::Ui, app: &mut RigWerkApp, tags: &[String]) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-        filter_chip(ui, app, "All", EffectFilter::All);
-        filter_chip(ui, app, "Favourites", EffectFilter::Favourites);
-        filter_chip(ui, app, "Recent", EffectFilter::Recent);
+        filter_chip(ui, app, &t!("common.all"), EffectFilter::All);
+        filter_chip(
+            ui,
+            app,
+            &t!("drawers.browser.filter_favourites"),
+            EffectFilter::Favourites,
+        );
+        filter_chip(
+            ui,
+            app,
+            &t!("drawers.browser.filter_recent"),
+            EffectFilter::Recent,
+        );
         for tag in tags {
             filter_chip(ui, app, tag, EffectFilter::Category(tag.clone()));
         }
@@ -247,7 +262,7 @@ fn list(
             ui.set_min_height(list_h);
             if app.plugin_browser.scanning && app.plugin_browser.library.is_empty() {
                 ui.label(
-                    RichText::new("Scanning…")
+                    RichText::new(t!("common.scanning"))
                         .font(font(Face::Sans, TypeRole::Body))
                         .color(colours.text2),
                 );
@@ -255,7 +270,7 @@ fn list(
             }
             if rows.is_empty() {
                 ui.label(
-                    RichText::new("No effects match.")
+                    RichText::new(t!("drawers.browser.no_match"))
                         .font(font(Face::Sans, TypeRole::Body))
                         .color(colours.text2),
                 );
@@ -414,7 +429,7 @@ fn effect_row(
         },
         favourite,
     );
-    let star_name = format!("Favourite {}", candidate.name);
+    let star_name = t!("drawers.browser.favourite", name = candidate.name).into_owned();
     row_info(
         &star_response,
         egui::Role::Button,
@@ -434,9 +449,9 @@ fn effect_row(
     palette_focus(ui, &response, rect);
     let pointer = response.interact_pointer_pos();
     let response = response.on_hover_text(if candidate.scan_error.is_some() {
-        "Enter shows why this bundle cannot be added."
+        t!("drawers.browser.hover_error")
     } else {
-        "Enter adds this effect. Shift+Enter also opens its editor."
+        t!("drawers.browser.hover_add")
     });
     let on_star = pointer.is_some_and(|pos| star.contains(pos));
     if star_response.clicked() || (on_star && response.clicked()) {
@@ -530,48 +545,38 @@ fn detail_line(candidate: &PluginCandidate, holders: &[String]) -> String {
     parts.push(candidate.format.label().to_owned());
     if let Some(channels) = candidate.channels {
         parts.push(match channels {
-            1 => "mono".to_owned(),
-            2 => "stereo".to_owned(),
+            1 => t!("drawers.browser.channels_mono").into_owned(),
+            2 => t!("drawers.browser.channels_stereo").into_owned(),
             other => other.to_string(),
         });
     }
-    let mut line = parts.join(" · ");
     if !holders.is_empty() {
-        if !line.is_empty() {
-            line.push_str(" · ");
-        }
-        line.push_str("in ");
-        line.push_str(&holders.join(", "));
+        parts.push(t!("drawers.browser.in_paths", paths = holders.join(", ")).into_owned());
     }
-    line
+    parts.join(" · ")
 }
 
 fn notice(ui: &mut egui::Ui, app: &RigWerkApp) {
-    let Some((text, at)) = &app.plugin_browser.notice else {
+    let Some(notice) = &app.plugin_browser.notice else {
         return;
     };
-    if at.elapsed().as_secs() >= NOTICE_SECS {
+    if notice.at.elapsed().as_secs() >= NOTICE_SECS {
         return;
     }
     let colours = palette(ui.ctx());
-    let bad = {
-        let lower = text.to_lowercase();
-        lower.contains("could not") || lower.contains("does not") || lower.contains("failed")
-    };
     let response = ui.label(
-        RichText::new(text)
+        RichText::new(&notice.text)
             .font(font(Face::Sans, TypeRole::Secondary))
-            .color(if bad {
-                colours.error_text
-            } else {
-                colours.text
+            .color(match notice.tone {
+                NoticeTone::Info => colours.text,
+                NoticeTone::Error => colours.error_text,
             }),
     );
     row_info(
         &response,
         egui::Role::Status,
         true,
-        text.clone(),
+        notice.text.clone(),
         None,
         None,
     );
@@ -585,28 +590,45 @@ fn footer(
     rescan: &mut bool,
 ) {
     let colours = palette(ui.ctx());
+    let add_from_path = t!("drawers.browser.add_from_path");
     ui.label(
-        RichText::new("Add from path")
+        RichText::new(add_from_path.as_ref())
             .font(font(Face::Sans, TypeRole::Secondary))
             .color(colours.text2),
     );
     ui.horizontal(|ui| {
         let mut path = app.plugin_browser.path_input.clone();
-        let field = TextField::new(&mut path, "Add from path")
-            .hint("Path to a .vst3, .clap or .lv2 bundle")
+        let hint = t!("drawers.browser.add_from_path_hint");
+        let add = t!("drawers.browser.add");
+        let rescan_label = t!("common.rescan");
+        let scanning_label = t!("common.scanning");
+        let control_font = font(Face::Sans, TypeRole::Control);
+        let reserve = crate::ui::widgets::text_width(ui, &add, &control_font)
+            + crate::ui::widgets::text_width(ui, &rescan_label, &control_font).max(
+                crate::ui::widgets::text_width(ui, &scanning_label, &control_font),
+            )
+            + 4.0 * ui.spacing().button_padding.x
+            + 2.0 * ui.spacing().item_spacing.x
+            + 4.0;
+        let field = TextField::new(&mut path, &add_from_path)
+            .hint(&hint)
             .id(path_id)
-            .width((ui.available_width() - 150.0).max(80.0))
+            .width((ui.available_width() - reserve).max(80.0))
             .show(ui);
         app.plugin_browser.path_input = path;
         if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
             *add_path = true;
         }
-        if OutlineButton::new("Add").show(ui).clicked() {
+        if OutlineButton::new(&add).show(ui).clicked() {
             *add_path = true;
         }
         let scanning = app.plugin_browser.scanning;
-        let label = if scanning { "Scanning…" } else { "Rescan" };
-        let response = OutlineButton::new(label).enabled(!scanning).show(ui);
+        let label = if scanning {
+            t!("common.scanning")
+        } else {
+            t!("common.rescan")
+        };
+        let response = OutlineButton::new(&label).enabled(!scanning).show(ui);
         if response.clicked() {
             *rescan = true;
         }

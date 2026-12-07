@@ -484,7 +484,8 @@ Settings are RON in eframe storage (`app/settings`).
   anything else opens the console. `RIGWERK_SHEET` (`double`, `pitch`, `eq`,
   `gate`, `comp`, `nam`, `cab`, `effect`, `path`, `output`, `match-paths`,
   `scope`, `diagnostics`) opens a sheet on the selected path and
-  `RIGWERK_DRAWER` (`browser`, `issues`) a drawer.
+  `RIGWERK_DRAWER` (`browser`, `issues`) a drawer.  `RIGWERK_LANG` (`en`,
+  `de`, `es`) picks the interface language for one run.
   Screenshot mode drops Wayland so the requested window size sticks.
   The README set and how to retake it: `docs/screenshots/README.md`.
 
@@ -497,6 +498,8 @@ Settings are RON in eframe storage (`app/settings`).
   `git push --force-with-lease`). Never rewrite `master` or someone
   else's branch.
 - Subject: imperative, sentence case, no trailing period, under ~70 chars.
+  Drop the article after the verb: `Translate menus`, not `Translate the
+  menus`.
 - Body: a few terse bullets describing the basic change. No essays, no
   test logs, no review history.
 
@@ -513,8 +516,6 @@ Flush subnormal floats in the audio callbacks
   `docs/refresh-readme-screenshots`).  Push a generated session branch
   under such a name before opening the PR.
 - Title: same style as a commit subject.
-- Body: short bullets only:
-  - **What**: the basic change, a few bullets.
-  - **Testing**: what was run (and what was not, e.g. no hardware).
-  - **Open**: known limits, only if any.
+- Body: a few short bullets for an engineer, what changed and, only if any,
+  a known limit.  No Testing section, no test log.
 - No restating the diff, no review transcript.

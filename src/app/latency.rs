@@ -3,6 +3,8 @@
 //! [`MeasuredLatency::sanitized`] drops a stored value that cannot
 //! describe a real path.
 
+use std::borrow::Cow;
+
 use serde::Deserialize;
 
 use crate::app::screen::format_ms;
@@ -21,21 +23,99 @@ pub(crate) enum LoopbackKind {
 }
 
 impl LoopbackKind {
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> Cow<'static, str> {
+        match self {
+            Self::Cable => t!("app.latency.loopback_cable"),
+            Self::Microphone => t!("app.latency.loopback_microphone"),
+        }
+    }
+
+    /// The report's word, in English.
+    pub(crate) fn word(self) -> &'static str {
         match self {
             Self::Cable => "cable",
             Self::Microphone => "microphone",
         }
     }
 
-    pub(crate) fn advice(self) -> &'static str {
+    pub(crate) fn advice(self) -> Cow<'static, str> {
         match self {
-            Self::Cable => {
-                "Connect a cable from the chosen output to the chosen input. The click leaves on the output and returns on the input, so the measurement includes both converters and the device buffers; there is no room in between."
+            Self::Cable => t!("app.latency.advice_cable"),
+            Self::Microphone => t!("app.latency.advice_microphone"),
+        }
+    }
+}
+
+/// Why a stored measurement no longer describes the live rig.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum StaleReason {
+    Input(String),
+    Output(String),
+    InputRate { from: u32, to: u32 },
+    OutputRate { from: u32, to: u32 },
+    InputBuffer { from: u32, to: u32 },
+    OutputBuffer { from: u32, to: u32 },
+    OutputMode { from: String, to: String },
+}
+
+impl StaleReason {
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Self::Input(name) => t!("app.latency.stale_input", name = name).into_owned(),
+            Self::Output(name) => t!("app.latency.stale_output", name = name).into_owned(),
+            Self::InputRate { from, to } => t!(
+                "app.latency.stale_input_rate",
+                from = rate_label(*from),
+                to = rate_label(*to)
+            )
+            .into_owned(),
+            Self::OutputRate { from, to } => t!(
+                "app.latency.stale_output_rate",
+                from = rate_label(*from),
+                to = rate_label(*to)
+            )
+            .into_owned(),
+            Self::InputBuffer { from, to } => {
+                t!("app.latency.stale_input_buffer", from = from, to = to).into_owned()
             }
-            Self::Microphone => {
-                "Put a microphone in front of the speaker on the chosen output and point it at the chosen input. The room, the speaker and the microphone add to the loopback's delay."
+            Self::OutputBuffer { from, to } => {
+                t!("app.latency.stale_output_buffer", from = from, to = to).into_owned()
             }
+            Self::OutputMode { from, to } => t!(
+                "app.latency.stale_output_mode",
+                from = output_mode_phrase_from_key(from),
+                to = output_mode_phrase_from_key(to)
+            )
+            .into_owned(),
+        }
+    }
+
+    /// The report's text, in English.
+    pub(crate) fn word(&self) -> String {
+        match self {
+            Self::Input(name) => format!("the input changed to {name}"),
+            Self::Output(name) => format!("the output changed to {name}"),
+            Self::InputRate { from, to } => format!(
+                "the input rate changed from {} to {}",
+                rate_label(*from),
+                rate_label(*to)
+            ),
+            Self::OutputRate { from, to } => format!(
+                "the output rate changed from {} to {}",
+                rate_label(*from),
+                rate_label(*to)
+            ),
+            Self::InputBuffer { from, to } => {
+                format!("the input buffer changed from {from} to {to} frames")
+            }
+            Self::OutputBuffer { from, to } => {
+                format!("the output buffer changed from {from} to {to} frames")
+            }
+            Self::OutputMode { from, to } => format!(
+                "the output mode changed from {} to {}",
+                output_mode_phrase_from_key_word(from),
+                output_mode_phrase_from_key_word(to)
+            ),
         }
     }
 }
@@ -91,72 +171,97 @@ impl MeasuredLatency {
 
     /// Device identity is the id, not the display name: a renamed device
     /// measured the same path.
-    pub(crate) fn stale_reason(&self, now: &LatencyConditions) -> Option<String> {
+    pub(crate) fn stale_reason(&self, now: &LatencyConditions) -> Option<StaleReason> {
         if self.input_id != now.input_id {
-            return Some(format!(
-                "the input changed to {}",
-                display_name(&now.input_name, &now.input_id)
-            ));
+            return Some(StaleReason::Input(display_name(
+                &now.input_name,
+                &now.input_id,
+            )));
         }
         if self.output_id != now.output_id {
-            return Some(format!(
-                "the output changed to {}",
-                display_name(&now.output_name, &now.output_id)
-            ));
+            return Some(StaleReason::Output(display_name(
+                &now.output_name,
+                &now.output_id,
+            )));
         }
         if self.input_rate != now.input_rate {
-            return Some(format!(
-                "the input rate changed from {} to {}",
-                rate_label(self.input_rate),
-                rate_label(now.input_rate)
-            ));
+            return Some(StaleReason::InputRate {
+                from: self.input_rate,
+                to: now.input_rate,
+            });
         }
         if self.output_rate != now.output_rate {
-            return Some(format!(
-                "the output rate changed from {} to {}",
-                rate_label(self.output_rate),
-                rate_label(now.output_rate)
-            ));
+            return Some(StaleReason::OutputRate {
+                from: self.output_rate,
+                to: now.output_rate,
+            });
         }
         if self.input_buffer != now.input_buffer {
-            return Some(format!(
-                "the input buffer changed from {} to {} frames",
-                self.input_buffer, now.input_buffer
-            ));
+            return Some(StaleReason::InputBuffer {
+                from: self.input_buffer,
+                to: now.input_buffer,
+            });
         }
         if self.output_step != now.output_step {
-            return Some(format!(
-                "the output buffer changed from {} to {} frames",
-                self.output_step, now.output_step
-            ));
+            return Some(StaleReason::OutputBuffer {
+                from: self.output_step,
+                to: now.output_step,
+            });
         }
         if self.output_mode != now.output_mode {
-            return Some(format!(
-                "the output mode changed from {} to {}",
-                output_mode_phrase_from_key(&self.output_mode),
-                output_mode_phrase_from_key(&now.output_mode)
-            ));
+            return Some(StaleReason::OutputMode {
+                from: self.output_mode.clone(),
+                to: now.output_mode.clone(),
+            });
         }
         None
     }
 
-    pub(crate) fn summary(&self, stale: Option<&str>) -> String {
+    /// The UI's line for the measurement and its stale reason.
+    pub(crate) fn summary_text(&self, stale: Option<&StaleReason>) -> String {
+        let in_out = t!(
+            "app.latency.measured_in_out",
+            input_buffer = self.input_buffer,
+            output_buffer = self.output_step
+        );
+        let mut text = t!(
+            "app.latency.measured_line",
+            ms = format_ms(self.latency_ms),
+            samples = self.samples,
+            output = display_name(&self.output_name, &self.output_id),
+            loopback = self.loopback.label(),
+            input = display_name(&self.input_name, &self.input_id),
+            in_rate = rate_label(self.input_rate),
+            out_rate = rate_label(self.output_rate),
+            in_out = in_out,
+            mode = output_mode_phrase_from_key(&self.output_mode),
+            stamp = utc_stamp(self.measured_at)
+        )
+        .into_owned();
+        if let Some(reason) = stale {
+            text.push_str(&t!("app.latency.stale_suffix", reason = reason.text()));
+        }
+        text
+    }
+
+    /// The report's line, in English.
+    pub(crate) fn summary_word(&self, stale: Option<&StaleReason>) -> String {
         let mut text = format!(
             "{} · {} smp · Output {} → {} → Input {} · {} / {} · {} in, {} out · {}",
             format_ms(self.latency_ms),
             self.samples,
             display_name(&self.output_name, &self.output_id),
-            self.loopback.label(),
+            self.loopback.word(),
             display_name(&self.input_name, &self.input_id),
             rate_label(self.input_rate),
             rate_label(self.output_rate),
             self.input_buffer,
             self.output_step,
-            output_mode_phrase_from_key(&self.output_mode)
+            output_mode_phrase_from_key_word(&self.output_mode)
         );
         text.push_str(&format!(" · {}", utc_stamp(self.measured_at)));
         if let Some(reason) = stale {
-            text.push_str(&format!(" · stale: {reason}"));
+            text.push_str(&format!(" · stale: {}", reason.word()));
         }
         text
     }
@@ -302,14 +407,33 @@ pub(crate) fn output_mode_from_key(key: &str) -> Option<OutputMode> {
 
 /// The display text for a stored key.  A saved key this build does not know
 /// reads `unknown`, never the raw token.
-pub(crate) fn output_mode_phrase_from_key(key: &str) -> &'static str {
+pub(crate) fn output_mode_phrase_from_key(key: &str) -> Cow<'static, str> {
     output_mode_from_key(key)
         .map(output_mode_phrase)
+        .unwrap_or_else(|| t!("common.unknown"))
+}
+
+/// The report's phrase for a stored key, in English.
+pub(crate) fn output_mode_phrase_from_key_word(key: &str) -> &'static str {
+    output_mode_from_key(key)
+        .map(output_mode_phrase_word)
         .unwrap_or("unknown")
 }
 
 /// Display text.  The stored key stays [`output_mode_key`].
-pub(crate) fn output_mode_phrase(mode: OutputMode) -> &'static str {
+pub(crate) fn output_mode_phrase(mode: OutputMode) -> Cow<'static, str> {
+    match mode {
+        OutputMode::Standard => t!("setup.output.mode_standard"),
+        OutputMode::LowLatency => t!("setup.output.mode_low_latency"),
+        OutputMode::Shared => t!("setup.output.mode_shared"),
+        OutputMode::RealStyle => t!("setup.output.mode_shared_smallest"),
+        OutputMode::Exclusive => t!("setup.output.mode_exclusive"),
+        OutputMode::Asio => Cow::Borrowed("ASIO"),
+    }
+}
+
+/// The report's phrase, in English.
+pub(crate) fn output_mode_phrase_word(mode: OutputMode) -> &'static str {
     match mode {
         OutputMode::Standard => "Standard",
         OutputMode::LowLatency => "Low latency",

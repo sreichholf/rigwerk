@@ -1,6 +1,8 @@
 //! The issues list.  It only draws; a click calls `app::issues` after the
 //! frame.  *Show* closes the drawer and selects the row's anchor.
 
+use std::borrow::Cow;
+
 use eframe::egui;
 use egui::{Align, Color32, CornerRadius, Layout, RichText, Stroke};
 
@@ -26,10 +28,10 @@ fn severity_color(ui: &egui::Ui, severity: IssueSeverity) -> Color32 {
     }
 }
 
-fn severity_word(severity: IssueSeverity) -> &'static str {
+fn severity_word(severity: IssueSeverity) -> Cow<'static, str> {
     match severity {
-        IssueSeverity::Error => "Error",
-        IssueSeverity::Warning => "Warning",
+        IssueSeverity::Error => t!("common.error"),
+        IssueSeverity::Warning => t!("drawers.issues.severity_warning"),
     }
 }
 
@@ -133,17 +135,17 @@ impl RigWerkApp {
             ui.spacing_mut().item_spacing.x = 6.0;
             for choice in IssueFilter::ALL {
                 let count = view.count(choice);
-                let label = match choice {
-                    IssueFilter::All => choice.label().to_owned(),
-                    _ if count == 0 => choice.label().to_owned(),
-                    _ => format!("{} {count}", choice.label()),
+                let label = if choice == IssueFilter::All || count == 0 {
+                    choice.label().into_owned()
+                } else {
+                    format!("{} {count}", choice.label())
                 };
                 let button = choice_button(ui, &label, filter == choice, filter_color(ui, choice));
                 row_info(
                     &button,
                     egui::Role::Button,
                     true,
-                    format!("Issue filter: {}", choice.label()),
+                    t!("issues.filter.name", label = choice.label()),
                     Some(filter == choice),
                     Some(count.to_string()),
                 );
@@ -179,9 +181,9 @@ impl RigWerkApp {
                 }
                 if shown == 0 {
                     let note = if view.visible.is_empty() {
-                        "Every issue here is dismissed.".to_owned()
+                        t!("drawers.issues.every_dismissed")
                     } else {
-                        format!("{} right now.", filter.empty_note())
+                        filter.empty_note()
                     };
                     ui.label(
                         RichText::new(note)
@@ -192,12 +194,13 @@ impl RigWerkApp {
             });
         if view.hidden > 0 {
             ui.add_space(8.0);
-            let button = quiet_button(ui, "Show dismissed");
+            let show_dismissed = t!("drawers.issues.show_dismissed");
+            let button = quiet_button(ui, &show_dismissed);
             row_info(
                 &button,
                 egui::Role::Button,
                 true,
-                "Show dismissed",
+                show_dismissed.as_ref(),
                 None,
                 Some(view.hidden.to_string()),
             );
@@ -265,7 +268,7 @@ fn issue_row(ui: &mut egui::Ui, issue: &LiveIssue) -> Option<RowClick> {
             if button.clicked() {
                 click = Some(RowClick::Action(issue.action));
             }
-            let show = quiet_button(ui, issue.show_label());
+            let show = quiet_button(ui, &issue.show_label());
             row_info(
                 &show,
                 egui::Role::Button,
@@ -278,7 +281,7 @@ fn issue_row(ui: &mut egui::Ui, issue: &LiveIssue) -> Option<RowClick> {
                 click = Some(RowClick::Show(issue.anchor));
             }
             if issue.dismissable() {
-                let button = quiet_button(ui, "Dismiss");
+                let button = quiet_button(ui, &t!("common.dismiss"));
                 row_info(
                     &button,
                     egui::Role::Button,

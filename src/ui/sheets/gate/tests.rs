@@ -2,7 +2,7 @@ use eframe::egui;
 use egui::accesskit::Toggled;
 use egui::{pos2, Event, Modifiers, Pos2};
 
-use super::{gate_position_hint, gate_positions, GATE_CONTROLS};
+use super::{gate_controls, gate_position_hint, gate_positions};
 use crate::app::chain::{chain_stages, ChainStage};
 use crate::app::presence::StagePresence;
 use crate::app::{blank_app, RigWerkApp};
@@ -66,8 +66,8 @@ fn click(ctx: &egui::Context, app: &mut RigWerkApp, at: Pos2) {
 fn every_control_has_a_name() {
     let mut app = blank_app();
     let tree = accesskit_frame(|ui| app.gate_sheet(ui, 0));
-    for control in &GATE_CONTROLS {
-        let _ = node_named(&tree, control.name);
+    for control in &gate_controls() {
+        let _ = node_named(&tree, &control.name);
     }
     for name in ["Reset", "Stage position", "Reduction"] {
         let _ = node_named(&tree, name);
@@ -244,7 +244,11 @@ fn a_missing_path_draws_nothing() {
 fn hover_texts_keep_the_cards_explanations() {
     assert!(gate_position_hint(StagePlacement::BeforeEffects).contains("single-coil"));
     assert!(gate_position_hint(StagePlacement::Output).contains("idle roar"));
-    let hints: Vec<&str> = GATE_CONTROLS.iter().map(|control| control.hint).collect();
+    let controls = gate_controls();
+    let hints: Vec<&str> = controls
+        .iter()
+        .map(|control| control.hint.as_ref())
+        .collect();
     assert!(hints[0].starts_with("Open threshold"));
     assert!(hints[2].contains("Stops chatter"));
     assert!(hints[5].contains("close threshold"));

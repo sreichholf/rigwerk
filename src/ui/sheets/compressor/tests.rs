@@ -2,7 +2,7 @@ use eframe::egui;
 use egui::{pos2, Event, Modifiers, Pos2};
 
 use super::{
-    compressor_position_hint, compressor_positions, reset_compressor, row_mark, COMP_CONTROLS,
+    comp_controls, compressor_position_hint, compressor_positions, reset_compressor, row_mark,
 };
 use crate::app::chain::{chain_stages, ChainStage};
 use crate::app::presence::StagePresence;
@@ -79,8 +79,8 @@ fn comp_position(app: &RigWerkApp, effects: usize) -> usize {
 fn every_control_has_a_name() {
     let mut app = blank_app();
     let tree = accesskit_frame(|ui| app.compressor_sheet(ui, 0));
-    for control in &COMP_CONTROLS {
-        let _ = node_named(&tree, control.name);
+    for control in &comp_controls() {
+        let _ = node_named(&tree, &control.name);
     }
     for name in ["Reset", "Stage position", "Reduction"] {
         let _ = node_named(&tree, name);
@@ -311,7 +311,11 @@ fn hover_texts_name_no_neighbour() {
             assert!(!hint.contains(neighbour), "{hint:?}");
         }
     }
-    let hints: Vec<&str> = COMP_CONTROLS.iter().map(|control| control.hint).collect();
+    let controls = comp_controls();
+    let hints: Vec<&str> = controls
+        .iter()
+        .map(|control| control.hint.as_ref())
+        .collect();
     assert!(hints[0].starts_with("Level above"));
     assert!(hints[1].contains("4:1"));
     assert!(hints[4].starts_with("Width"));

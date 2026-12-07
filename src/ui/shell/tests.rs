@@ -2,7 +2,7 @@ use eframe::egui;
 use egui::{pos2, vec2, Event, Key, Modifiers, Pos2};
 
 use crate::app::blank_app;
-use crate::app::issues::{IssueKey, StopReason};
+use crate::app::issues::{AlertBody, IssueKey, StopReason};
 use crate::app::screen::{format_ms, Drawer, SetupSection, Sheet};
 use crate::app::Page;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
@@ -388,7 +388,7 @@ fn the_bridge_alert_diagnostics_button_on_another_screen_returns_to_the_console(
     let mut app = blank_app();
     app.page = Page::Tuner;
     app.alert_stopped_bridge(
-        "A real-time audio callback panicked. The bridge was stopped.".to_owned(),
+        AlertBody::Engine("A real-time audio callback panicked.".to_owned()),
         StopReason::Callback(CallbackFailure::Panic),
     );
     click_bridge_alert(&mut app, "Open diagnostics");
@@ -429,12 +429,18 @@ fn the_status_bar_names_the_heard_estimate() {
 fn a_stopped_bridge_uses_the_window_and_a_missing_device_the_banner() {
     let mut app = blank_app();
     app.alert_stopped_bridge(
-        "Scarlett 2i2 was unplugged, so the bridge was stopped.".to_owned(),
+        AlertBody::Unplugged {
+            names: vec!["Scarlett 2i2".to_owned()],
+            stopped: true,
+        },
         StopReason::DeviceLost,
     );
     assert!(!app.banner_open(), "the stop has its own window");
     app.device_alert = Some((
-        "Scarlett 2i2 was unplugged. Choose another device before starting the bridge.".to_owned(),
+        AlertBody::Unplugged {
+            names: vec!["Scarlett 2i2".to_owned()],
+            stopped: false,
+        },
         None,
     ));
     assert!(app.banner_open(), "a device gone while stopped is a banner");
@@ -451,8 +457,13 @@ fn the_overload_banner_dismisses() {
 #[test]
 fn a_lost_device_alert_offers_a_rescan() {
     let mut app = blank_app();
-    let reason = "Scarlett 2i2 was unplugged, so the bridge was stopped.";
-    app.alert_stopped_bridge(reason.to_owned(), StopReason::DeviceLost);
+    app.alert_stopped_bridge(
+        AlertBody::Unplugged {
+            names: vec!["Scarlett 2i2".to_owned()],
+            stopped: true,
+        },
+        StopReason::DeviceLost,
+    );
     let tree = bridge_alert_tree(&mut app);
     let _ = node_named(&tree, "The bridge stopped");
     let _ = node_named(&tree, "Rescan");
@@ -463,9 +474,8 @@ fn a_lost_device_alert_offers_a_rescan() {
 #[test]
 fn a_callback_alert_offers_diagnostics_not_a_rescan() {
     let mut app = blank_app();
-    let reason = "A real-time audio callback panicked. The bridge was stopped.";
     app.alert_stopped_bridge(
-        reason.to_owned(),
+        AlertBody::CallbackStopped(Some("A real-time audio callback panicked".to_owned())),
         StopReason::Callback(CallbackFailure::Panic),
     );
     let tree = bridge_alert_tree(&mut app);
@@ -486,7 +496,7 @@ fn a_callback_alert_offers_diagnostics_not_a_rescan() {
 fn a_driver_error_alert_offers_setup_and_diagnostics() {
     let mut app = blank_app();
     app.alert_stopped_bridge(
-        "The ASIO driver asked for a restart.".to_owned(),
+        AlertBody::Engine("The ASIO driver asked for a restart.".to_owned()),
         StopReason::Error,
     );
     let tree = bridge_alert_tree(&mut app);
@@ -500,7 +510,7 @@ fn a_driver_error_alert_offers_setup_and_diagnostics() {
 fn a_start_failure_alert_offers_setup_and_diagnostics() {
     let mut app = blank_app();
     let reason = "Could not open the output device: it is already in use.";
-    app.start_alert = Some(reason.to_owned());
+    app.start_alert = Some(AlertBody::Engine(reason.to_owned()));
     let tree = bridge_alert_tree(&mut app);
     let _ = node_named(&tree, "The bridge did not start");
     let _ = node_named(&tree, "Open Setup");
@@ -511,9 +521,10 @@ fn a_start_failure_alert_offers_setup_and_diagnostics() {
 #[test]
 fn dismissing_the_start_alert_leaves_its_issue_row() {
     let mut app = blank_app();
-    let reason = "Could not open the output device: it is already in use.";
-    app.start_alert = Some(reason.to_owned());
-    app.issue_state.start_failed = Some(reason.to_owned());
+    let reason =
+        AlertBody::Engine("Could not open the output device: it is already in use.".to_owned());
+    app.start_alert = Some(reason.clone());
+    app.issue_state.start_failed = Some(reason);
     click_bridge_alert(&mut app, "Dismiss");
     assert!(app.start_alert.is_none());
     assert!(
@@ -754,7 +765,7 @@ fn a_title_bar_button_is_ghost_at_rest_and_lights_on_hover() {
         .platform_output
         .accesskit_update
         .expect("accesskit tree");
-    let rec = node_named(&tree, "Rec");
+    let rec = node_named(&tree, "REC");
     assert!(rec.is_disabled());
     assert_eq!(rec.description(), Some("Start the bridge to record."));
 }

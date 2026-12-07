@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use eframe::egui;
 use egui::{Align, Layout, Rect, RichText};
 
@@ -29,16 +31,19 @@ impl RigWerkApp {
         } else {
             "—".to_owned()
         };
-        panel(ui, "Clock", section, Some(SetupSection::Clock), |ui| {
+        let title = t!("common.clock");
+        panel(ui, &title, section, Some(SetupSection::Clock), |ui| {
             ui.horizontal(|ui| {
-                hint(ui, "Drift");
+                hint(ui, &t!("common.drift"));
                 ui.label(RichText::new(drift).color(palette(ui.ctx()).text));
             });
             ui.add_space(6.0);
-            hint(ui, "Drift correction");
+            hint(ui, &t!("setup.clock.drift_correction"));
             ui.add_space(4.0);
             let mut index = usize::from(!self.drift);
-            if segmented(ui, &mut index, &["On", "Off"]).changed() {
+            let on = t!("common.on");
+            let off = t!("common.off");
+            if segmented(ui, &mut index, &[&on, &off]).changed() {
                 self.set_drift(index == 0);
                 self.push_log(
                     if self.drift {
@@ -55,9 +60,9 @@ impl RigWerkApp {
             }
             ui.add_space(8.0);
             if direct {
-                hint(ui, "One clock: no bridge buffer needed.");
+                hint(ui, &t!("setup.clock.one_clock"));
             } else {
-                hint(ui, "Bridge buffer");
+                hint(ui, &t!("common.bridge_buffer"));
                 ui.add_space(4.0);
                 let mut mode = self.bridge_buffer_mode;
                 bridge_buffer_mode_picker(ui, &mut mode);
@@ -90,7 +95,11 @@ impl RigWerkApp {
                 ui.add_space(6.0);
                 hint(
                     ui,
-                    &format!("Fill {:.0}% · {}", fill * 100.0, dropout_text(dropouts)),
+                    &t!(
+                        "setup.clock.fill",
+                        fill = format!("{:.0}", fill * 100.0),
+                        dropouts = dropout_text(dropouts)
+                    ),
                 );
             }
             if direct {
@@ -103,27 +112,27 @@ impl RigWerkApp {
 
 fn dropout_text(count: u64) -> String {
     match count {
-        1 => "1 dropout".to_owned(),
-        n => format!("{n} dropouts"),
+        1 => t!("common.dropout_one").into_owned(),
+        n => t!("common.dropout_other", count = n).into_owned(),
     }
 }
 
-fn bridge_buffer_choices() -> [(BufferMode, &'static str, &'static str); 3] {
+fn bridge_buffer_choices() -> [(BufferMode, Cow<'static, str>, Cow<'static, str>); 3] {
     [
         (
             BufferMode::Auto,
-            "Auto",
-            "Twice the input buffer, at least two output blocks. Grows 256 samples per dropout, shrinks 64 after 4 calm seconds.",
+            t!("common.auto"),
+            t!("setup.clock.auto_hint"),
         ),
         (
             BufferMode::Minimum,
-            "Minimum",
-            "One input block plus one output block, the least that can work. Recovers from dropouts in smaller, quicker steps.",
+            t!("common.minimum"),
+            t!("setup.clock.minimum_hint"),
         ),
         (
             BufferMode::Fixed,
-            "Fixed",
-            "A fixed size that never grows on its own. Lower it until dropouts start, then go one notch back up.",
+            t!("common.fixed"),
+            t!("setup.clock.fixed_hint"),
         ),
     ]
 }
@@ -135,11 +144,7 @@ fn bridge_buffer_tab_row_width(ui: &egui::Ui) -> f32 {
         .iter()
         .map(|(_, label, _)| {
             ui.painter()
-                .layout_no_wrap(
-                    (*label).to_owned(),
-                    text_font.clone(),
-                    palette(ui.ctx()).text,
-                )
+                .layout_no_wrap(label.to_string(), text_font.clone(), palette(ui.ctx()).text)
                 .size()
                 .x
                 + 24.0
@@ -161,16 +166,16 @@ fn bridge_buffer_mode_picker(ui: &mut egui::Ui, mode: &mut BufferMode) -> Rect {
             .iter()
             .position(|(option, _, _)| *option == *mode)
             .unwrap_or(0);
-        let labels = choices.map(|(_, label, _)| label);
-        let response = segmented(ui, &mut index, &labels).on_hover_text(choices[index].2);
+        let labels: Vec<&str> = choices.iter().map(|(_, label, _)| label.as_ref()).collect();
+        let response = segmented(ui, &mut index, &labels).on_hover_text(&*choices[index].2);
         *mode = choices[index].0;
         response.rect
     } else {
         let (_, label, hint) = choices
             .iter()
             .find(|(option, _, _)| *option == *mode)
-            .copied()
-            .unwrap_or(choices[0]);
+            .cloned()
+            .unwrap_or_else(|| choices[0].clone());
         let available = ui.available_width();
         egui::ComboBox::from_id_salt("bridge_buffer_mode")
             .width(available)
@@ -181,8 +186,9 @@ fn bridge_buffer_mode_picker(ui: &mut egui::Ui, mode: &mut BufferMode) -> Rect {
                     .color(palette(ui.ctx()).accent_text),
             )
             .show_ui(ui, |ui| {
-                for (option, label, hint) in choices {
-                    ui.selectable_value(mode, option, label).on_hover_text(hint);
+                for (option, label, hint) in &choices {
+                    ui.selectable_value(mode, *option, label.as_ref())
+                        .on_hover_text(hint.as_ref());
                 }
             })
             .response
@@ -197,7 +203,7 @@ fn fixed_bridge_buffer_size(ui: &mut egui::Ui, ms: &mut f32) -> egui::Response {
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("Size")
+            RichText::new(&*t!("common.size"))
                 .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text3),
         );

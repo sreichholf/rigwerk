@@ -3,6 +3,8 @@
 //! or not, after the post EQ and before the level.  Returns follow
 //! their senders, so they start unticked.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 use crate::app::screen::Sheet;
@@ -79,11 +81,11 @@ pub(crate) enum MatchPathReason {
 
 impl MatchPathReason {
     /// The note in the results table.
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> Cow<'static, str> {
         match self {
-            Self::NotHeard => "not heard",
-            Self::TooQuiet => "too quiet",
-            Self::Return => "a return follows its sends",
+            Self::NotHeard => t!("app.match_paths.not_heard"),
+            Self::TooQuiet => t!("app.match_paths.too_quiet"),
+            Self::Return => t!("app.match_paths.follows_sends"),
         }
     }
 
@@ -355,7 +357,8 @@ impl RigWerkApp {
         if changed > 0 {
             self.push_paths_to_engine();
             self.touch_session();
-            self.match_paths_status = Some(format!("Applied: {}.", applied.join(", ")));
+            self.match_paths_status =
+                Some(t!("app.match_paths.applied", list = applied.join(", ")).into_owned());
             self.push_log(
                 format!(
                     "Matched {changed} path(s) to {:.1} LUFS.",
@@ -364,7 +367,7 @@ impl RigWerkApp {
                 LogTone::Teal,
             );
         } else {
-            self.match_paths_status = Some("Nothing to apply.".to_owned());
+            self.match_paths_status = Some(t!("app.match_paths.nothing").into_owned());
         }
     }
 

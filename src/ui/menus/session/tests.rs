@@ -1,7 +1,8 @@
 use super::{
     buffers_only_ms, session_buffer_text, session_detail, session_devices, session_facts,
     session_latency_text, session_list_scroll_height, session_list_shows_filter,
-    session_matches_filter, session_rate_text, session_row, SessionAction, SESSION_ROW_H,
+    session_matches_filter, session_rate_text, session_row, RowConfirm, SessionAction,
+    SESSION_ROW_H,
 };
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
 use eframe::egui::{self, accesskit::Toggled};
@@ -11,7 +12,16 @@ fn a_session_row_exposes_its_name_and_delete_control() {
     let facts = "48 kHz · 64 smp · ≈ 2.7 ms";
     let tree = accesskit_frame(|ui| {
         assert_eq!(
-            session_row(ui, "Clean", "Mic → Phones", facts, true, false, false).0,
+            session_row(
+                ui,
+                "Clean",
+                "Mic → Phones",
+                facts,
+                true,
+                RowConfirm::default(),
+                false
+            )
+            .0,
             SessionAction::None
         );
     });
@@ -36,7 +46,10 @@ fn confirming_delete_reads_delete_session() {
             "Mic → Phones",
             "48 → 44.1 kHz · 64 / 128 smp · ≈ 14 ms",
             false,
-            true,
+            RowConfirm {
+                delete: true,
+                ..RowConfirm::default()
+            },
             false,
         );
     });
@@ -50,7 +63,18 @@ fn load_confirm_is_part_of_the_row_text() {
     let detail = session_detail("Mic → Phones", true);
     let facts = "48 kHz · 64 smp · ≈ 2.7 ms";
     let tree = accesskit_frame(|ui| {
-        let _ = session_row(ui, "Clean", &detail, facts, false, false, true);
+        let _ = session_row(
+            ui,
+            "Clean",
+            &detail,
+            facts,
+            false,
+            RowConfirm {
+                load: true,
+                ..RowConfirm::default()
+            },
+            true,
+        );
     });
     let row = node_named(&tree, "Clean");
     assert_eq!(
@@ -69,7 +93,7 @@ fn enter_on_a_focused_session_row_loads_it() {
             "Mic → Phones",
             "48 kHz · 64 smp · ≈ 2.7 ms",
             false,
-            false,
+            RowConfirm::default(),
             false,
         )
         .0

@@ -1,6 +1,8 @@
 //! The path sheet.  A path and a return edit the same send.  A return has
 //! no solo: it is solo-safe.  Every edit goes through a `RigWerkApp` method.
 
+use std::borrow::Cow;
+
 use eframe::egui;
 use egui::{Align, CornerRadius, Layout, RichText, Sense, Stroke, Vec2};
 
@@ -9,7 +11,7 @@ use crate::app::paths::SignalPath;
 use crate::app::screen::{format_ms, ConfirmAction};
 use crate::app::{LogTone, RigWerkApp};
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, Palette, TypeRole, PATH_COLOUR_NAMES};
+use crate::ui::theme::{font, palette, path_colour_names, Palette, TypeRole};
 use crate::ui::widgets::{
     chip, format_db, format_pan, heading, level_row, pan_slider, row_info, segmented,
     styled_slider, SliderStyle, TextField, ROW_H, VALUE_W,
@@ -20,8 +22,9 @@ use crate::ui::widgets::OutlineButton;
 
 const COLUMN_GAP: f32 = 24.0;
 
-pub(crate) const DOUBLE_HINT: &str = "A copy of this chain with its Double on, playing at once: \
-     the two are panned apart so they sound like two takes";
+pub(crate) fn double_hint() -> Cow<'static, str> {
+    t!("sheets.path.duplicate_double_hint")
+}
 
 /// What the console strip and this sheet read from a path.  Copying the name
 /// and the `PathMix` lets them call app methods; the NAM blocks and the
@@ -90,9 +93,11 @@ impl RigWerkApp {
                 Layout::top_down(Align::LEFT),
                 |ui| {
                     ui.set_width(column_w);
-                    heading(ui, "Name", colours);
-                    let field = TextField::new(&mut draft, "Name")
-                        .hint("Path name")
+                    heading(ui, &t!("sheets.path.name"), colours);
+                    let name_field = t!("sheets.path.name");
+                    let name_hint = t!("sheets.path.name_hint");
+                    let field = TextField::new(&mut draft, &name_field)
+                        .hint(&name_hint)
                         .width(column_w.min(320.0))
                         .show(ui);
                     if (field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)))
@@ -101,12 +106,14 @@ impl RigWerkApp {
                         rename = Some(draft.clone());
                     }
                     ui.add_space(10.0);
-                    heading(ui, "Colour", colours);
+                    heading(ui, &t!("sheets.path.colour"), colours);
                     colour_row(ui, path.colour, colour, &mut colour_pick, colours);
                     ui.add_space(10.0);
-                    heading(ui, "Source", colours);
+                    heading(ui, &t!("common.source"), colours);
+                    let input = t!("common.input");
+                    let sends = t!("sheets.path.sends");
                     let mut choice = usize::from(feed == PathFeed::Sends);
-                    let response = segmented(ui, &mut choice, &["Input", "Sends"]);
+                    let response = segmented(ui, &mut choice, &[&input, &sends]);
                     if response.changed() {
                         feed = if choice == 1 {
                             PathFeed::Sends
@@ -114,17 +121,13 @@ impl RigWerkApp {
                             PathFeed::Input
                         };
                     }
-                    response.on_hover_text(
-                        "Input: the interface, through the grid below.\n\
-                         Sends: the other paths' sends, after their level. One reverb \
-                         or delay here serves every path.",
-                    );
+                    response.on_hover_text(t!("sheets.path.source_hint"));
                     ui.add_space(8.0);
                     if path.mix.is_return() {
-                        heading(ui, "Sends from", colours);
+                        heading(ui, &t!("sheets.path.sends_from"), colours);
                         let senders = self.sender_slots();
                         if senders.is_empty() {
-                            note(ui, "No path plays the input yet.", colours);
+                            note(ui, &t!("sheets.path.no_input"), colours);
                         }
                         for sender in senders {
                             let name = self.paths[sender]
@@ -133,7 +136,7 @@ impl RigWerkApp {
                             let mut level = self.path_send(sender, slot);
                             if send_row(
                                 ui,
-                                &format!("Send from {name}"),
+                                &t!("sheets.path.send_from", name = name),
                                 &name,
                                 &mut level,
                                 colour,
@@ -142,22 +145,20 @@ impl RigWerkApp {
                                 send_edits.push((sender, slot, level));
                             }
                         }
-                        note(
-                            ui,
-                            "Each send is taken after that path's level, mute and solo.",
-                            colours,
-                        );
+                        note(ui, &t!("sheets.path.send_note"), colours);
                     } else {
                         source_grid_widget(ui, &mut routes, colours);
                         ui.add_space(8.0);
+                        let stereo = t!("common.stereo");
+                        let mono_label = t!("common.mono");
                         let mut choice = usize::from(mono);
-                        if segmented(ui, &mut choice, &["Stereo", "Mono"]).changed() {
+                        if segmented(ui, &mut choice, &[&stereo, &mono_label]).changed() {
                             mono = choice == 1;
                         }
                         let returns = self.return_slots();
                         if !returns.is_empty() {
                             ui.add_space(12.0);
-                            heading(ui, "Sends", colours);
+                            heading(ui, &t!("sheets.path.sends"), colours);
                             for ret in returns {
                                 let name = self.paths[ret]
                                     .as_ref()
@@ -165,7 +166,7 @@ impl RigWerkApp {
                                 let mut level = self.path_send(slot, ret);
                                 if send_row(
                                     ui,
-                                    &format!("Send to {name}"),
+                                    &t!("sheets.path.send_to", name = name),
                                     &name,
                                     &mut level,
                                     colour,
@@ -177,11 +178,11 @@ impl RigWerkApp {
                         }
                     }
                     ui.add_space(12.0);
-                    heading(ui, "Path outputs", colours);
+                    heading(ui, &t!("sheets.path.path_outputs"), colours);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         for (side, label) in ["L", "R"].into_iter().enumerate() {
-                            let name = format!("Path output {label}");
+                            let name = t!("sheets.path.output", side = label).to_string();
                             let response = chip(ui, &mut enabled[side], label);
                             let on = enabled[side];
                             row_info(
@@ -199,12 +200,10 @@ impl RigWerkApp {
                     });
                     ui.label(
                         RichText::new(match enabled {
-                            [true, true] => "Both channels are sent to the outputs.",
-                            [true, false] => "Only the left channel is sent to the outputs.",
-                            [false, true] => "Only the right channel is sent to the outputs.",
-                            [false, false] => {
-                                "Neither channel is sent; the path is silent everywhere."
-                            }
+                            [true, true] => t!("sheets.path.both_sent"),
+                            [true, false] => t!("sheets.path.left_sent"),
+                            [false, true] => t!("sheets.path.right_sent"),
+                            [false, false] => t!("sheets.path.neither_sent"),
                         })
                         .font(font(Face::Sans, TypeRole::GridHeader))
                         .color(colours.text3),
@@ -216,22 +215,23 @@ impl RigWerkApp {
                 Layout::top_down(Align::LEFT),
                 |ui| {
                     ui.set_width(column_w);
-                    heading(ui, "Level", colours);
+                    heading(ui, &t!("common.level"), colours);
                     level_row(
                         ui,
                         &mut level,
                         PATH_LEVEL_MIN_DB,
                         PATH_LEVEL_MAX_DB,
                         colour,
-                        "This path's level, before the master",
+                        &t!("sheets.path.level_hint"),
                         colours,
                     );
                     ui.add_space(8.0);
-                    heading(ui, "Pan", colours);
+                    heading(ui, &t!("sheets.path.pan"), colours);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         let width = (ui.available_width() - VALUE_W - 8.0).max(80.0);
-                        if pan_slider(ui, &mut pan, width, colour, "Pan").changed() {
+                        if pan_slider(ui, &mut pan, width, colour, &t!("sheets.path.pan")).changed()
+                        {
                             self.set_path_pan(slot, pan);
                         }
                         ui.allocate_ui_with_layout(
@@ -250,15 +250,15 @@ impl RigWerkApp {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
-                        if chip(ui, &mut mute, "Mute")
-                            .on_hover_text("Silence this path on every output")
+                        if chip(ui, &mut mute, &t!("common.mute"))
+                            .on_hover_text(t!("sheets.path.mute_hint"))
                             .changed()
                         {
                             self.set_path_mute(slot, mute);
                         }
                         if !path.mix.is_return()
-                            && chip(ui, &mut solo, "Solo")
-                                .on_hover_text("While any path is soloed, only soloed paths sound")
+                            && chip(ui, &mut solo, &t!("sheets.path.solo"))
+                                .on_hover_text(t!("sheets.path.solo_hint"))
                                 .changed()
                         {
                             self.set_path_solo(slot, solo);
@@ -268,7 +268,7 @@ impl RigWerkApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         ui.label(
-                            RichText::new("Match")
+                            RichText::new(t!("sheets.path.match"))
                                 .font(font(Face::Sans, TypeRole::Secondary))
                                 .color(colours.text2),
                         );
@@ -285,7 +285,7 @@ impl RigWerkApp {
                             &response,
                             egui::Role::Slider,
                             true,
-                            "Path match",
+                            t!("sheets.path.match_name"),
                             None,
                             Some(format_db(match_db, 1)),
                         );
@@ -296,32 +296,26 @@ impl RigWerkApp {
                             self.set_path_match(slot, match_db);
                         }
                         if match_db.abs() >= 0.05
-                            && OutlineButton::new("Clear")
+                            && OutlineButton::new(&t!("common.clear"))
                                 .show(ui)
-                                .on_hover_text("Set this path's match trim back to 0 dB")
+                                .on_hover_text(t!("sheets.path.clear_hint"))
                                 .clicked()
                         {
                             match_db = 0.0;
                             self.set_path_match(slot, 0.0);
                         }
                         if self.path_slots().len() >= 2
-                            && OutlineButton::new("Match paths…")
+                            && OutlineButton::new(&t!("sheets.path.match_paths"))
                                 .show(ui)
-                            .on_hover_text(
-                                "Measure the paths and set one loudness trim per path",
-                            )
-                            .clicked()
+                                .on_hover_text(t!("sheets.path.match_paths_hint"))
+                                .clicked()
                         {
                             self.open_match_paths();
                         }
                     });
-                    note(
-                        ui,
-                        "Set by Match paths, or drag it. Applied before the fader, so the fader stays your own balance.",
-                        colours,
-                    );
+                    note(ui, &t!("sheets.path.match_note"), colours);
                     ui.add_space(12.0);
-                    heading(ui, "On each output", colours);
+                    heading(ui, &t!("sheets.path.on_each_output"), colours);
                     let rows = self.output_device_rows();
                     let mut played = 0;
                     for (device, row) in rows.iter().enumerate() {
@@ -352,7 +346,7 @@ impl RigWerkApp {
                     }
                     if played == 0 {
                         ui.label(
-                            RichText::new("Plays nowhere: no output has a channel for this path.")
+                            RichText::new(t!("sheets.path.plays_nowhere"))
                                 .font(font(Face::SansMedium, TypeRole::Body))
                                 .color(colours.warn),
                         );
@@ -361,40 +355,45 @@ impl RigWerkApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         let blocker = self.add_path_blocker();
-                        let response = OutlineButton::new("Duplicate (muted)")
+                        let response = OutlineButton::new(&t!("common.duplicate_muted"))
                             .enabled(blocker.is_none())
                             .show(ui);
                         if let Some(reason) = blocker {
-                            response.on_disabled_hover_text(reason);
+                            response.on_disabled_hover_text(reason.text());
                         } else if response
-                            .on_hover_text("A full copy of this chain and its routing, added muted")
+                            .on_hover_text(t!("sheets.path.duplicate_muted_hint"))
                             .clicked()
                         {
                             duplicate = true;
                         }
                         let blocker = self.double_blocker(slot);
-                        let response = OutlineButton::new("Duplicate as double")
+                        let response = OutlineButton::new(&t!("common.duplicate_as_double"))
                             .enabled(blocker.is_none())
                             .show(ui);
                         if let Some(reason) = blocker {
-                            response.on_disabled_hover_text(reason);
-                        } else if response.on_hover_text(DOUBLE_HINT).clicked() {
+                            response.on_disabled_hover_text(reason.text());
+                        } else if response.on_hover_text(double_hint()).clicked() {
                             double = true;
                         }
                     });
                     ui.add_space(6.0);
                     let current = self.current_layout();
                     let caption = match current {
-                        Some(layout) => format!("Apply layout ▸ · {}", layout.label()),
-                        None => format!(
-                            "Apply layout ▸ · {}",
-                            custom_label(self.routing_last_layout)
-                        ),
+                        Some(layout) => t!(
+                            "sheets.path.apply_layout_label",
+                            layout = layout.menu_label()
+                        )
+                        .to_string(),
+                        None => t!(
+                            "sheets.path.apply_layout_label",
+                            layout = custom_label(self.routing_last_layout)
+                        )
+                        .to_string(),
                     };
                     let apply = OutlineButton::new(&caption)
-                        .name("Apply layout")
+                        .name(&t!("sheets.path.apply_layout_name"))
                         .show(ui)
-                        .on_hover_text("Set up paths and routing from a starting point");
+                        .on_hover_text(t!("sheets.path.apply_layout_hint"));
                     let mut layout = None;
                     egui::Popup::menu(&apply)
                         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
@@ -403,7 +402,7 @@ impl RigWerkApp {
                             for choice in PathLayout::ALL {
                                 let response = ui
                                     .add(egui::Button::new(
-                                        RichText::new(choice.label())
+                                        RichText::new(choice.menu_label())
                                             .font(font(Face::Sans, TypeRole::Body))
                                             .color(colours.text),
                                     ))
@@ -426,13 +425,13 @@ impl RigWerkApp {
                     let action = ConfirmAction::RemovePath(slot);
                     let armed = self.confirm_armed(action);
                     let label = if armed {
-                        "Remove: click again"
+                        t!("common.remove_click_again")
                     } else {
-                        "Remove"
+                        t!("common.remove")
                     };
                     let button = if armed {
                         egui::Button::new(
-                            RichText::new(label)
+                            RichText::new(label.clone())
                                 .font(font(Face::SansMedium, TypeRole::Body))
                                 .color(colours.bar),
                         )
@@ -442,7 +441,7 @@ impl RigWerkApp {
                         .min_size(Vec2::new(column_w.min(320.0), ROW_H))
                     } else {
                         egui::Button::new(
-                            RichText::new(label)
+                            RichText::new(label.clone())
                                 .font(font(Face::Sans, TypeRole::Body))
                                 .color(colours.error_text),
                         )
@@ -451,12 +450,13 @@ impl RigWerkApp {
                     };
                     let response = ui.add_enabled(can_remove, button);
                     let response = if can_remove {
-                        response.on_hover_text("Removes the path and its effects")
+                        response.on_hover_text(t!("common.removes_the_path_and_its_effects"))
                     } else {
-                        response.on_disabled_hover_text("The last path cannot be removed")
+                        response.on_disabled_hover_text(t!("sheets.path.remove_last"))
                     };
                     row_info(&response, egui::Role::Button, can_remove, label, None, None);
-                    if armed && response.contains_pointer() && ui.input(|i| i.pointer.any_pressed()) {
+                    if armed && response.contains_pointer() && ui.input(|i| i.pointer.any_pressed())
+                    {
                         self.hold_confirm();
                     }
                     if response.clicked() && self.request_remove_path(slot) {
@@ -528,7 +528,8 @@ fn colour_row(
 ) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        for (index, name) in PATH_COLOUR_NAMES.iter().enumerate() {
+        for (index, name) in path_colour_names().iter().enumerate() {
+            let name = name.as_ref();
             let swatch = colours.path[index];
             let selected = current as usize == index;
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
@@ -556,11 +557,11 @@ fn colour_row(
                 &response,
                 egui::Role::Button,
                 true,
-                *name,
+                name,
                 Some(selected),
                 None,
             );
-            if response.on_hover_text(*name).clicked() {
+            if response.on_hover_text(name).clicked() {
                 *pick = Some(index as u8);
             }
         }
@@ -589,7 +590,7 @@ fn source_grid_widget(ui: &mut egui::Ui, routes: &mut [[bool; 4]; 2], colours: &
                 );
                 for (side, side_name) in ["L", "R"].into_iter().enumerate() {
                     let mut on = routes[input][side];
-                    let name = format!("{label} to {side_name}");
+                    let name = t!("sheets.path.route", input = label, side = side_name).to_string();
                     let response = ui.scope(|ui| chip(ui, &mut on, "")).inner;
                     row_info(
                         &response,
@@ -619,7 +620,7 @@ fn note(ui: &mut egui::Ui, text: &str, colours: &Palette) {
 /// A send level as it reads: *Off* at the bottom of the range.
 pub(crate) fn send_label(db: f32) -> String {
     if db <= SEND_OFF_DB {
-        "Off".to_owned()
+        t!("common.off").to_string()
     } else {
         format_db(db, 1)
     }
@@ -666,7 +667,7 @@ fn send_row(
                 .value(send_label(*level))
                 .width(slider_w),
         )
-        .on_hover_text("Send level, after the sending path's level. All the way down is off.");
+        .on_hover_text(t!("sheets.path.send_hover"));
         changed = response.changed();
         ui.allocate_ui_with_layout(
             Vec2::new(VALUE_W, ROW_H),

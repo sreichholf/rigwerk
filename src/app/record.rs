@@ -90,12 +90,12 @@ pub(crate) fn dry_take_path(take: &Path) -> PathBuf {
     take.with_file_name(format!("{stem} dry.wav"))
 }
 
-pub(crate) fn dry_input_label(input: Option<DryInput>) -> &'static str {
+pub(crate) fn dry_input_label(input: Option<DryInput>) -> String {
     match input {
-        Some(DryInput::In1) => "Dry input: In 1 (mono)",
-        Some(DryInput::In2) => "Dry input: In 2 (mono)",
-        Some(DryInput::Both) => "Dry input: In 1 + In 2",
-        None => "Dry input: none (In 1 and In 2 are off)",
+        Some(DryInput::In1) => t!("app.record.dry_in1").into_owned(),
+        Some(DryInput::In2) => t!("app.record.dry_in2").into_owned(),
+        Some(DryInput::Both) => t!("app.record.dry_both").into_owned(),
+        None => t!("app.record.dry_none").into_owned(),
     }
 }
 
@@ -109,20 +109,24 @@ pub(crate) fn format_elapsed(frames: u64, rate: u32) -> String {
 
 pub(crate) fn lost_samples_label(count: u64) -> String {
     match count {
-        1 => "1 lost sample".to_owned(),
-        n => format!("{n} lost samples"),
+        1 => t!("app.record.lost_one").into_owned(),
+        n => t!("app.record.lost_other", count = n).into_owned(),
     }
 }
 
-/// The Rec button's label while `status` is the take.
+/// The REC button's label while `status` is the take.
 pub(crate) fn take_label(status: &RecordStatus) -> String {
     if matches!(
         status.phase,
         RecordPhase::Recording | RecordPhase::Arming | RecordPhase::Finishing
     ) {
-        format!("Rec {}", format_elapsed(status.frames, status.rate))
+        t!(
+            "menus.record.label_running",
+            time = format_elapsed(status.frames, status.rate)
+        )
+        .into_owned()
     } else {
-        "Rec".to_owned()
+        t!("menus.record.label").into_owned()
     }
 }
 
@@ -272,7 +276,7 @@ fn local_stamp() -> Option<String> {
 }
 
 impl RigWerkApp {
-    /// The Rec button's label: *Rec*, or the running take's elapsed time.
+    /// The REC button's label: *Rec*, or the running take's elapsed time.
     pub(crate) fn record_label(&self) -> String {
         take_label(&self.engine.recording_status())
     }

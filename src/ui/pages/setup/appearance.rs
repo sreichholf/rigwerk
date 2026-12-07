@@ -2,6 +2,7 @@ use eframe::egui;
 use egui::RichText;
 
 use crate::app::appearance::ThemeChoice;
+use crate::app::language;
 use crate::app::settings::EffectOpen;
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
@@ -11,13 +12,13 @@ use crate::ui::widgets::{segmented, styled_slider, SliderStyle, TextField};
 
 impl RigWerkApp {
     pub(super) fn setup_start(&mut self, ui: &mut egui::Ui) {
-        panel(ui, "Start", None, None, |ui| {
+        panel(ui, &t!("setup.start.title"), None, None, |ui| {
             let colours = palette(ui.ctx());
             let mut start = self.auto_start_bridge;
             if ui
                 .checkbox(
                     &mut start,
-                    RichText::new("Start the bridge when RigWerk opens")
+                    RichText::new(&*t!("setup.start.auto"))
                         .font(font(Face::Sans, TypeRole::Body))
                         .color(colours.text),
                 )
@@ -29,16 +30,19 @@ impl RigWerkApp {
     }
 
     pub(super) fn setup_appearance(&mut self, ui: &mut egui::Ui) {
-        panel(ui, "Appearance", None, None, |ui| {
+        panel(ui, &t!("setup.appearance.title"), None, None, |ui| {
             let colours = palette(ui.ctx());
-            hint(ui, "Theme");
+            hint(ui, &t!("setup.appearance.theme"));
             ui.add_space(4.0);
             let mut theme = match self.theme {
                 ThemeChoice::System => 0,
                 ThemeChoice::Dark => 1,
                 ThemeChoice::Light => 2,
             };
-            if segmented(ui, &mut theme, &["System", "Dark", "Light"]).changed() {
+            let system = t!("common.system");
+            let dark = t!("setup.appearance.theme_dark");
+            let light = t!("setup.appearance.theme_light");
+            if segmented(ui, &mut theme, &[&system, &dark, &light]).changed() {
                 let choice = match theme {
                     1 => ThemeChoice::Dark,
                     2 => ThemeChoice::Light,
@@ -46,12 +50,25 @@ impl RigWerkApp {
                 };
                 self.set_theme(ui.ctx(), choice);
             }
-            hint(
-                ui,
-                "The window follows this choice. System uses what the desktop reports, and dark when it reports nothing.",
-            );
+            hint(ui, &t!("setup.appearance.theme_hint"));
             ui.add_space(8.0);
-            hint(ui, "Size");
+            hint(ui, &t!("setup.appearance.language"));
+            ui.add_space(4.0);
+            let mut choice = language::LOCALES
+                .iter()
+                .position(|locale| *locale == self.language)
+                .unwrap_or(0);
+            if segmented(
+                ui,
+                &mut choice,
+                &language::LOCALES.map(language::native_name),
+            )
+            .changed()
+            {
+                self.set_language(language::LOCALES[choice]);
+            }
+            ui.add_space(8.0);
+            hint(ui, &t!("common.size"));
             ui.add_space(4.0);
             let mut percent = (self.ui_size * 100.0).round();
             let response = styled_slider(
@@ -60,7 +77,7 @@ impl RigWerkApp {
                 80.0,
                 150.0,
                 0.0,
-                SliderStyle::named(colours.accent, "Size")
+                SliderStyle::named(colours.accent, &*t!("common.size"))
                     .format(|value| {
                         if value.fract().abs() < 0.05 {
                             format!("{value:.0} %")
@@ -78,14 +95,16 @@ impl RigWerkApp {
     }
 
     pub(super) fn setup_effects(&mut self, ui: &mut egui::Ui) {
-        panel(ui, "Effects", None, None, |ui| {
-            hint(ui, "Double-click an effect opens");
+        panel(ui, &t!("common.effects"), None, None, |ui| {
+            hint(ui, &t!("setup.effects.double_click"));
             ui.add_space(4.0);
             let mut index = match self.effect_double_click {
                 EffectOpen::Editor => 0,
                 EffectOpen::Controls => 1,
             };
-            if segmented(ui, &mut index, &["Editor", "Controls"]).changed() {
+            let editor = t!("common.editor");
+            let controls = t!("common.controls");
+            if segmented(ui, &mut index, &[&editor, &controls]).changed() {
                 self.effect_double_click = if index == 0 {
                     EffectOpen::Editor
                 } else {
@@ -93,7 +112,7 @@ impl RigWerkApp {
                 };
             }
             ui.add_space(8.0);
-            hint(ui, "Plugin folders");
+            hint(ui, &t!("setup.effects.plugin_folders"));
             for folder in crate::app::plugins::plugin_scan_folders() {
                 hint(ui, &folder);
             }
@@ -101,9 +120,9 @@ impl RigWerkApp {
             let colours = palette(ui.ctx());
             let scanning = self.plugin_browser.scanning;
             let label = if scanning {
-                "Scanning…"
+                t!("common.scanning")
             } else {
-                "Rescan plugins"
+                t!("setup.effects.rescan")
             };
             if ui
                 .add_enabled(
@@ -122,11 +141,11 @@ impl RigWerkApp {
     }
 
     pub(super) fn setup_recordings(&mut self, ui: &mut egui::Ui) {
-        panel(ui, "Recordings", None, None, |ui| {
-            hint(ui, "Folder");
+        panel(ui, &t!("setup.recordings.title"), None, None, |ui| {
+            hint(ui, &t!("setup.recordings.folder"));
             ui.add_space(4.0);
             let mut folder = self.record_folder.clone();
-            if TextField::new(&mut folder, "Recordings folder")
+            if TextField::new(&mut folder, &t!("setup.recordings.folder_field"))
                 .show(ui)
                 .changed()
             {

@@ -1,6 +1,8 @@
 //! Colours and the egui style.  Every control reads [`palette`], never a
 //! literal.
 
+use std::borrow::Cow;
+
 use eframe::egui;
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, Theme, Vec2};
 
@@ -83,12 +85,19 @@ pub(crate) struct Palette {
     pub(crate) meter: Color32,
     /// Always `warn`.
     pub(crate) meter_hot: Color32,
-    /// Same order as [`PATH_COLOUR_NAMES`].
+    /// Same order as [`path_colour_names`].
     pub(crate) path: [Color32; rigwerk_audio::MAX_PATHS],
 }
 
-pub(crate) const PATH_COLOUR_NAMES: [&str; rigwerk_audio::MAX_PATHS] =
-    ["Blue", "Violet", "Green", "Rose"];
+/// The path colours' words, in [`Palette::path`] order.
+pub(crate) fn path_colour_names() -> [Cow<'static, str>; rigwerk_audio::MAX_PATHS] {
+    [
+        t!("widgets.path_colour.blue"),
+        t!("widgets.path_colour.violet"),
+        t!("widgets.path_colour.green"),
+        t!("widgets.path_colour.rose"),
+    ]
+}
 
 /// `0xRRGGBB`, so the tokens read like the table in the spec.
 const fn hex(rgb: u32) -> Color32 {

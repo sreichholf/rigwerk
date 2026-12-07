@@ -118,6 +118,8 @@ reads.
   this way).  Drift `+0.4 ppm`.  DSP load `61 %`.
 - Sentence case everywhere.  Upper case only for channel numbers inside a
   grid header.
+- The numbers above keep their format in every interface language; only
+  the words around them are translated.
 
 ## 3. Screens
 
@@ -125,7 +127,7 @@ Three screens and two overlays.  No sidebar.
 
 ```
 ┌ Title bar ──────────────────────────────────────────────────────────────┐
-│ RigWerk │ Session ▾  ·  ● Running [Stop]  ≈ 7.6 ms  ·  ● Rec  ♩ 96 4/4  Mixer Board  Tuner │ Setup  Mute │
+│ RigWerk │ Session ▾  ·  ● Running [Stop]  ≈ 7.6 ms  ·  ● REC  ♩ 96 4/4  Mixer Board  Tuner │ Setup  Mute │
 ├─────────────────────────────────────────────────────────────────────────┤
 │ (Error banner, only while an overload error is open)                      │
 ├─────────────────────────────────────────────────────────────────────────┤
@@ -168,7 +170,7 @@ Left to right:
   *Start* or *Stop*.  The accent is used only while running.
 - **Latency**: `≈ 7.6 ms`, the estimate defined in §3.5.  Hover lists each
   path on the clock output, and the measured latency when there is one.
-- **Rec**: start and stop a take, with the elapsed time and lost samples.
+- **REC**: start and stop a take, with the elapsed time and lost samples.
   The arrow opens: what is recorded (the clock output, or on Windows the
   virtual output when there is one:
   `app::record::record_source`), *Record the metronome and test clicks*,
@@ -188,13 +190,13 @@ Left to right:
     file and parks at `0:00`.  It is hidden while a take runs.  The app
     keeps the last dry take for the rest of its run, so a bridge restart
     does not lose it; it is not saved.
-  - With the file input stopped, Rec starts the file from its position
+  - With the file input stopped, REC starts the file from its position
     (`0:00` after the end), so the take lines up with the dry file.  The
     take holds its first frame until the clock output plays the file's
     first sample: sample for sample on a PipeWire duplex graph and on a
     bridge that runs 1:1 (drift off, one rate); through the drift
     resampler it starts within half a sample and then follows the drift.
-    A file at another rate lines up as the reader resampled it.  Rec
+    A file at another rate lines up as the reader resampled it.  REC
     while the file plays records from there.
 - **Metronome**: tempo, rhythm, and the beat number with the downbeat in the
   accent while it runs.  A click starts or stops it; the arrow
@@ -597,7 +599,8 @@ Right: time and preferences.
   *Minimum* / *Fixed*, the size when fixed, the live fill), and dropouts.
   With one shared clock: *One clock: no bridge buffer needed*.
 - **Start**: *Start the bridge when RigWerk opens*.
-- **Appearance**: *Theme* (System, Dark, Light) and *Size*
+- **Appearance**: *Theme* (System, Dark, Light), *Language* (English,
+  Deutsch, Español; each named in itself, applied at once) and *Size*
   (80–150 %, default 100 %).
 - **Effects**: *Double-click an effect opens* (*Editor* / *Controls*), the
   plugin folders that are scanned, *Rescan plugins*.

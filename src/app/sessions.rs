@@ -92,7 +92,7 @@ impl RigWerkApp {
     }
 
     pub(crate) fn start_new_session(&mut self) {
-        self.session_name = "Untitled session".to_owned();
+        self.session_name = t!("common.untitled_session").into_owned();
         self.selected_session = None;
         self.cancel_confirm();
         self.touch_session();
@@ -185,8 +185,9 @@ impl RigWerkApp {
     /// does not stack suffixes.
     pub(crate) fn unused_session_name(&self, base: &str) -> String {
         let base = base.trim();
+        let fallback = t!("common.untitled_session");
         let base = if base.is_empty() {
-            "Untitled session"
+            fallback.as_ref()
         } else {
             base
         };

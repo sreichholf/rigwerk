@@ -2392,6 +2392,31 @@ fn ui_size_is_sanitized_on_load_and_an_unknown_theme_is_system() {
     assert_eq!(loaded.ui_size, 1.1);
 }
 
+#[test]
+fn a_language_tag_is_kept_as_a_shipped_code_and_none_is_not_saved() {
+    let loaded = load_preferences(Some(r#"(language:Some("de-AT"))"#), BACKUP);
+    assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
+    assert_eq!(
+        loaded.preferences.expect("readable").language.as_deref(),
+        Some("de")
+    );
+
+    let loaded = load_preferences(Some(r#"(language:Some("fr-CA"))"#), BACKUP);
+    assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
+    assert_eq!(loaded.preferences.expect("readable").language, None);
+
+    let text = stored(&Preferences {
+        language: None,
+        ..Preferences::default()
+    });
+    assert!(!text.contains("language"), "{text}");
+    let text = stored(&Preferences {
+        language: Some("de".to_owned()),
+        ..Preferences::default()
+    });
+    assert!(text.contains(r#"language:Some("de")"#), "{text}");
+}
+
 /// One output's settings with every stored field set by hand.
 fn golden_device(level_db: f32, click_mask: u8) -> OutputDeviceSettings {
     let mut path_map = [rigwerk_audio::PathMapSettings::default(); rigwerk_audio::MAX_PATHS];
@@ -2617,6 +2642,7 @@ fn golden_preferences() -> Preferences {
         metronome_rhythm: rigwerk_audio::ClickRhythm::SixEight,
         metronome_level_db: -18.0,
         theme: ThemeChoice::Light,
+        language: None,
         ui_size: 1.2,
         effect_favourites: Vec::new(),
         effect_recent: Vec::new(),

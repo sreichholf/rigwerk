@@ -17,7 +17,8 @@ impl RigWerkApp {
             .as_ref()
             .and_then(|measured| measured.stale_reason(&self.latency_conditions()));
         let measuring = self.calibration.is_measuring();
-        panel(ui, "Latency", section, Some(SetupSection::Latency), |ui| {
+        let title = t!("common.latency");
+        panel(ui, &title, section, Some(SetupSection::Latency), |ui| {
             let colours = palette(ui.ctx());
             ui.label(
                 RichText::new(format!("≈ {}", format_ms(estimate.total_ms)))
@@ -25,12 +26,9 @@ impl RigWerkApp {
                     .color(colours.text),
             );
             if let Some(path) = &estimate.path {
-                hint(
-                    ui,
-                    &format!("Slowest audible path on the clock output: {path}"),
-                );
+                hint(ui, &t!("setup.latency.slowest_path", path = path.as_str()));
             } else {
-                hint(ui, "No audible path on the clock output.");
+                hint(ui, &t!("setup.latency.no_path"));
             }
             ui.add_space(8.0);
             stacked_bar(ui, &estimate);
@@ -38,14 +36,15 @@ impl RigWerkApp {
             match &measured {
                 Some(measured) => {
                     let phrase = output_mode_phrase_from_key(&measured.output_mode);
-                    let line = format!(
-                        "Measured {} · {} / {} · {} / {} samples · {phrase} · {}",
-                        format_ms(measured.latency_ms),
-                        rate_label(measured.input_rate),
-                        rate_label(measured.output_rate),
-                        measured.input_buffer,
-                        measured.output_step,
-                        crate::app::latency::utc_stamp(measured.measured_at),
+                    let line = t!(
+                        "setup.latency.measured",
+                        latency = format_ms(measured.latency_ms),
+                        in_rate = rate_label(measured.input_rate),
+                        out_rate = rate_label(measured.output_rate),
+                        in_buffer = measured.input_buffer,
+                        out_step = measured.output_step,
+                        mode = phrase,
+                        stamp = crate::app::latency::utc_stamp(measured.measured_at)
                     );
                     ui.label(
                         RichText::new(line)
@@ -58,19 +57,19 @@ impl RigWerkApp {
                     );
                     if let Some(reason) = &stale {
                         ui.label(
-                            RichText::new(format!("Stale: {reason}"))
+                            RichText::new(&*t!("setup.latency.stale", reason = reason.text()))
                                 .font(font(Face::Sans, TypeRole::Secondary))
                                 .color(colours.warn),
                         );
                     }
                 }
-                None => hint(ui, "Not measured."),
+                None => hint(ui, &t!("setup.latency.not_measured")),
             }
             ui.add_space(8.0);
             let label = if measuring {
-                "Measuring…"
+                t!("setup.latency.measuring")
             } else {
-                "Measure latency…"
+                t!("setup.latency.measure")
             };
             if ui
                 .add_enabled(
@@ -122,14 +121,14 @@ fn stacked_bar(ui: &mut egui::Ui, estimate: &crate::app::budget::HeardEstimate) 
     for (index, part) in estimate.parts.iter().enumerate() {
         let value = match part.ms {
             Some(ms) => format_ms(ms),
-            None => "unknown".to_owned(),
+            None => t!("common.unknown").into_owned(),
         };
         ui.horizontal(|ui| {
             let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
             ui.painter()
                 .circle_filled(dot.center(), 3.0, swatches[index % swatches.len()]);
             ui.label(
-                RichText::new(format!("{} {value}", part.label))
+                RichText::new(format!("{} {value}", part.kind.label()))
                     .font(font(Face::Sans, TypeRole::Secondary))
                     .color(colours.text2),
             );

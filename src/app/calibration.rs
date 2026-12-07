@@ -15,6 +15,96 @@ use rigwerk_audio::{analyze_channels, CalibrationFailure, CalibrationState, Engi
 /// Longer than the capture window: the input starting, and a callback stall.
 pub(crate) const CALIBRATION_TIMEOUT: Duration = Duration::from_secs(4);
 
+/// Why a measurement cannot start or did not finish.  `word` is the English
+/// the activity log keeps, `text` what the window shows.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum CalibrationBlocker {
+    Preview,
+    BridgeStopped,
+    NotReported,
+    AlreadyRunning,
+    Clipped,
+    TooQuiet {
+        level_db: f32,
+    },
+    NoPeak {
+        score: f32,
+    },
+    TooShort,
+    OutOfWindow,
+    Timing,
+    /// The session the click was armed in ended.
+    Stopped,
+    /// The audio side ended the measurement before the window filled.
+    WindowEnded,
+    /// Four seconds passed without the click.
+    TimedOut,
+    /// The rig changed while the window filled.
+    RigChanged,
+    /// The audio crate's own words, passed through.
+    Audio(String),
+}
+
+impl CalibrationBlocker {
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Self::Preview => t!("app.calibration.blocker_preview").into_owned(),
+            Self::BridgeStopped => t!("app.calibration.blocker_bridge").into_owned(),
+            Self::NotReported => t!("app.calibration.blocker_readings").into_owned(),
+            Self::AlreadyRunning => t!("app.calibration.blocker_running").into_owned(),
+            Self::Clipped => t!("app.calibration.fail_clipped").into_owned(),
+            Self::TooQuiet { level_db } => t!(
+                "app.calibration.fail_too_quiet",
+                level_db = format!("{level_db:.0}")
+            )
+            .into_owned(),
+            Self::NoPeak { score } => t!(
+                "app.calibration.fail_no_peak",
+                score = format!("{:.0}", score * 100.0)
+            )
+            .into_owned(),
+            Self::TooShort => t!("app.calibration.fail_too_short").into_owned(),
+            Self::OutOfWindow => t!("app.calibration.fail_out_of_window").into_owned(),
+            Self::Timing => t!("app.calibration.fail_timing").into_owned(),
+            Self::Stopped => t!("app.calibration.fail_stopped").into_owned(),
+            Self::WindowEnded => t!("app.calibration.fail_window_ended").into_owned(),
+            Self::TimedOut => t!("app.calibration.fail_timeout").into_owned(),
+            Self::RigChanged => t!("app.calibration.fail_rig_changed").into_owned(),
+            Self::Audio(text) => text.clone(),
+        }
+    }
+
+    /// The activity log's English.
+    pub(crate) fn word(&self) -> String {
+        match self {
+            Self::Preview => {
+                "A demo device opens no audio hardware, so there is no loop to measure.".to_owned()
+            }
+            Self::BridgeStopped => {
+                "Start the bridge first: the loopback needs the input and output open.".to_owned()
+            }
+            Self::Audio(text) => text.clone(),
+            Self::NotReported => "The bridge has not reported its live rates and block sizes yet. Wait until it is live and try again.".to_owned(),
+            Self::AlreadyRunning => "A measurement is already running.".to_owned(),
+            Self::Clipped => "The click came back clipped at full scale. Lower the level at the interface's output (or the microphone preamp) and try again; RigWerk's own faders do not change the click.".to_owned(),
+            Self::TooQuiet { level_db } => format!(
+                "The capture never rose above {level_db:.0} dBFS. The loopback may not reach the chosen input: check the cable or microphone and its gain."
+            ),
+            Self::NoPeak { score } => format!(
+                "The click did not come back as itself (correlation {:.0}%). Check that the cable or microphone reaches the chosen input, not another device.",
+                score * 100.0
+            ),
+            Self::TooShort => "The capture window was too short for the click. Try again.".to_owned(),
+            Self::OutOfWindow => "The click came back outside the 1.2 second window, or the timing did not make sense. A longer loop needs a direct path.".to_owned(),
+            Self::Timing => "The capture lost input blocks (its elapsed time does not match the frames it holds), so the delay would be understated. Try again with a lighter load or a larger input buffer.".to_owned(),
+            Self::Stopped => "The bridge stopped before the click came back.".to_owned(),
+            Self::WindowEnded => "The measurement ended before the capture window filled (the bridge or a device may have stopped).".to_owned(),
+            Self::TimedOut => "No click came back within four seconds. Check that the loopback reaches the chosen input, then try again.".to_owned(),
+            Self::RigChanged => "The bridge settings changed during the measurement, so the result was discarded. Try again.".to_owned(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum CalibrationPhase {
     /// The panel is closed, or showing the last result.
@@ -27,7 +117,7 @@ pub(crate) enum CalibrationPhase {
     },
     Done,
     Failed {
-        reason: String,
+        reason: CalibrationBlocker,
     },
 }
 
@@ -62,16 +152,12 @@ impl CalibrationUi {
 impl RigWerkApp {
     /// A rate or step a native PipeWire path only asked for is not enough.
     /// The click and the stored conditions use what the graph reported.
-    pub(crate) fn calibration_blocker(&self) -> Option<String> {
+    pub(crate) fn calibration_blocker(&self) -> Option<CalibrationBlocker> {
         if self.is_preview() {
-            return Some(
-                "A demo device opens no audio hardware, so there is no loop to measure.".to_owned(),
-            );
+            return Some(CalibrationBlocker::Preview);
         }
         if self.engine.state != EngineState::Running {
-            return Some(
-                "Start the bridge first: the loopback needs the input and output open.".to_owned(),
-            );
+            return Some(CalibrationBlocker::BridgeStopped);
         }
         if self.snapshot.input_rate == 0
             || self.snapshot.output_rate == 0
@@ -80,13 +166,10 @@ impl RigWerkApp {
             || !self.snapshot.output_step_reported
             || self.snapshot.input_block_frames == 0
         {
-            return Some(
-                "The bridge has not reported its live rates and block sizes yet. Wait until it is live and try again."
-                    .to_owned(),
-            );
+            return Some(CalibrationBlocker::NotReported);
         }
         if self.calibration.is_measuring() {
-            return Some("A measurement is already running.".to_owned());
+            return Some(CalibrationBlocker::AlreadyRunning);
         }
         None
     }
@@ -129,7 +212,9 @@ impl RigWerkApp {
                     LogTone::Amber);
             }
             Err(reason) => {
-                self.calibration.phase = CalibrationPhase::Failed { reason };
+                self.calibration.phase = CalibrationPhase::Failed {
+                    reason: CalibrationBlocker::Audio(reason),
+                };
             }
         }
     }
@@ -155,20 +240,16 @@ impl RigWerkApp {
         if self.engine.state != EngineState::Running {
             // The session this measurement was armed in is gone; nothing was
             // forced, but the click can never come back.
-            self.abort_calibration("The bridge stopped before the click came back.");
+            self.abort_calibration(CalibrationBlocker::Stopped);
             return;
         }
         match self.engine.calibration_state() {
             CalibrationState::Ready => self.finish_calibration(),
             CalibrationState::Idle => {
-                self.abort_calibration(
-                    "The measurement ended before the capture window filled (the bridge or a device may have stopped).",
-                );
+                self.abort_calibration(CalibrationBlocker::WindowEnded);
             }
             _ if started.elapsed() >= CALIBRATION_TIMEOUT => {
-                self.abort_calibration(
-                    "No click came back within four seconds. Check that the loopback reaches the chosen input, then try again.",
-                );
+                self.abort_calibration(CalibrationBlocker::TimedOut);
             }
             _ => {}
         }
@@ -188,9 +269,7 @@ impl RigWerkApp {
         // stored for hardware it was not measured on.  A device rename is not
         // a different rig.
         if !conditions.same_rig(&self.latency_conditions()) {
-            self.abort_calibration(
-                "The bridge settings changed during the measurement, so the result was discarded. Try again.",
-            );
+            self.abort_calibration(CalibrationBlocker::RigChanged);
             return;
         }
         let captured = self.engine.calibration_capture(
@@ -254,7 +333,7 @@ impl RigWerkApp {
                         measured.latency_ms,
                         measured.samples,
                         measured.input_rate as f32 / 1000.0,
-                        measured.loopback.label(),
+                        measured.loopback.word(),
                         measured.confidence * 100.0
                     ),
                     LogTone::Teal);
@@ -270,34 +349,27 @@ impl RigWerkApp {
         // after a failure it caused.
         self.engine.cancel_calibration();
         let reason = match failure {
-            CalibrationFailure::Clipped => "The click came back clipped at full scale. Lower the level at the interface's output (or the microphone preamp) and try again; RigWerk's own faders do not change the click.".to_owned(),
-            CalibrationFailure::TooQuiet { level_db } => format!(
-                "The capture never rose above {level_db:.0} dBFS. The loopback may not reach the chosen input: check the cable or microphone and its gain."
-            ),
-            CalibrationFailure::NoPeak { score } => format!(
-                "The click did not come back as itself (correlation {:.0}%). Check that the cable or microphone reaches the chosen input, not another device.",
-                score * 100.0
-            ),
-            CalibrationFailure::TooShort => "The capture window was too short for the click. Try again.".to_owned(),
-            CalibrationFailure::OutOfWindow => "The click came back outside the 1.2 second window, or the timing did not make sense. A longer loop needs a direct path.".to_owned(),
-            CalibrationFailure::Timing => "The capture lost input blocks (its elapsed time does not match the frames it holds), so the delay would be understated. Try again with a lighter load or a larger input buffer.".to_owned(),
+            CalibrationFailure::Clipped => CalibrationBlocker::Clipped,
+            CalibrationFailure::TooQuiet { level_db } => CalibrationBlocker::TooQuiet { level_db },
+            CalibrationFailure::NoPeak { score } => CalibrationBlocker::NoPeak { score },
+            CalibrationFailure::TooShort => CalibrationBlocker::TooShort,
+            CalibrationFailure::OutOfWindow => CalibrationBlocker::OutOfWindow,
+            CalibrationFailure::Timing => CalibrationBlocker::Timing,
         };
         self.push_log(
-            format!("Latency measurement failed: {reason}"),
+            format!("Latency measurement failed: {}", reason.word()),
             LogTone::Amber,
         );
         self.calibration.phase = CalibrationPhase::Failed { reason };
     }
 
-    fn abort_calibration(&mut self, reason: &str) {
+    fn abort_calibration(&mut self, reason: CalibrationBlocker) {
         self.engine.cancel_calibration();
         self.push_log(
-            format!("Latency measurement stopped: {reason}"),
+            format!("Latency measurement stopped: {}", reason.word()),
             LogTone::Amber,
         );
-        self.calibration.phase = CalibrationPhase::Failed {
-            reason: reason.to_owned(),
-        };
+        self.calibration.phase = CalibrationPhase::Failed { reason };
     }
 
     pub(crate) fn calibration_progress(&self) -> f32 {

@@ -69,12 +69,14 @@ fn a_stopped_bridge_or_a_preview_cannot_measure() {
     assert!(app
         .calibration_blocker()
         .expect("stopped")
+        .text()
         .contains("Start the bridge"));
     let mut preview = blank_app();
     preview.engine.state = EngineState::Preview;
     assert!(preview
         .calibration_blocker()
         .expect("preview")
+        .text()
         .contains("demo device"));
 }
 
@@ -85,6 +87,7 @@ fn a_live_bridge_without_reported_rates_waits() {
     assert!(app
         .calibration_blocker()
         .expect("no rates")
+        .text()
         .contains("rates"));
     app.snapshot.input_rate = 48_000;
     assert_eq!(app.calibration_blocker(), None);
@@ -95,25 +98,29 @@ fn a_live_bridge_without_reported_rates_waits() {
     assert!(app
         .calibration_blocker()
         .expect("unread input rate")
-        .contains("block sizes"));
+        .text()
+        .contains("buffer sizes"));
     app.snapshot.input_rate_reported = true;
     app.snapshot.output_rate_reported = false;
     assert!(app
         .calibration_blocker()
         .expect("unread output rate")
-        .contains("block sizes"));
+        .text()
+        .contains("buffer sizes"));
     app.snapshot.output_rate_reported = true;
     app.snapshot.output_step_reported = false;
     assert!(app
         .calibration_blocker()
         .expect("unread output step")
-        .contains("block sizes"));
+        .text()
+        .contains("buffer sizes"));
     app.snapshot.output_step_reported = true;
     app.snapshot.input_block_frames = 0;
     assert!(app
         .calibration_blocker()
         .expect("no input block")
-        .contains("block sizes"));
+        .text()
+        .contains("buffer sizes"));
     app.snapshot.input_block_frames = 128;
     assert_eq!(app.calibration_blocker(), None);
 }
@@ -125,7 +132,7 @@ fn a_calibration_cannot_arm_against_a_guessed_rate() {
     app.start_calibration();
     match &app.calibration.phase {
         CalibrationPhase::Failed { reason } => {
-            assert!(reason.contains("block sizes"), "{reason}")
+            assert!(reason.text().contains("buffer sizes"), "{reason:?}")
         }
         other => panic!("expected the gate, got {other:?}"),
     }
@@ -141,7 +148,7 @@ fn starting_without_a_running_engine_says_so_and_keeps_the_old_result() {
     app.start_calibration();
     match &app.calibration.phase {
         CalibrationPhase::Failed { reason } => {
-            assert!(reason.contains("Start the bridge"), "{reason}")
+            assert!(reason.text().contains("Start the bridge"), "{reason:?}")
         }
         other => panic!("expected a failure, got {other:?}"),
     }
@@ -174,7 +181,7 @@ fn a_stopped_bridge_during_a_measurement_fails_it() {
     app.poll_calibration();
     match &app.calibration.phase {
         CalibrationPhase::Failed { reason } => {
-            assert!(reason.contains("bridge stopped"), "{reason}")
+            assert!(reason.text().contains("bridge stopped"), "{reason:?}")
         }
         other => panic!("expected a failure, got {other:?}"),
     }
@@ -200,7 +207,7 @@ fn a_measurement_that_never_hears_the_click_times_out() {
     app.poll_calibration();
     match &app.calibration.phase {
         CalibrationPhase::Failed { reason } => {
-            assert!(reason.contains("four seconds"), "{reason}")
+            assert!(reason.text().contains("four seconds"), "{reason:?}")
         }
         other => panic!("expected a timeout, got {other:?}"),
     }
@@ -285,7 +292,7 @@ fn a_measurement_whose_rig_changed_is_discarded() {
     assert_eq!(app.measured_latency, None);
     match &app.calibration.phase {
         CalibrationPhase::Failed { reason } => {
-            assert!(reason.contains("settings changed"), "{reason}")
+            assert!(reason.text().contains("settings changed"), "{reason:?}")
         }
         other => panic!("expected a discard, got {other:?}"),
     }
@@ -312,8 +319,8 @@ fn a_window_that_ends_early_is_aborted() {
     match &app.calibration.phase {
         CalibrationPhase::Failed { reason } => {
             assert!(
-                reason.contains("before the capture window filled"),
-                "{reason}"
+                reason.text().contains("before the capture window filled"),
+                "{reason:?}"
             )
         }
         other => panic!("expected an abort, got {other:?}"),
@@ -335,7 +342,7 @@ fn a_capture_that_lost_time_is_rejected() {
     assert_eq!(app.measured_latency, None);
     match &app.calibration.phase {
         CalibrationPhase::Failed { reason } => {
-            assert!(reason.contains("lost input blocks"), "{reason}")
+            assert!(reason.text().contains("lost input audio"), "{reason:?}")
         }
         other => panic!("expected a timing failure, got {other:?}"),
     }

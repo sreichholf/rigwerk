@@ -40,6 +40,8 @@ pub(crate) use text_field::TextField;
 #[cfg(test)]
 pub(crate) use slider::nudge_slider;
 
+use std::borrow::Cow;
+
 use eframe::egui;
 use egui::{Align, Color32, CornerRadius, FontId, Layout, Rect, RichText, Sense, Vec2};
 
@@ -133,7 +135,7 @@ pub(crate) fn scroll_fade(ui: &egui::Ui, viewport: Rect, below: usize, fill: Col
     ui.painter().text(
         egui::pos2(rect.center().x, rect.bottom() - 6.0),
         egui::Align2::CENTER_CENTER,
-        format!("{below} more · scroll"),
+        t!("widgets.scroll.more", count = below),
         font(Face::Sans, TypeRole::GridHeader),
         palette(ui.ctx()).text2,
     );
@@ -152,7 +154,20 @@ pub(crate) fn mono(text: impl Into<String>, color: Color32, role: TypeRole) -> R
         .color(color)
 }
 
-pub(crate) fn engine_state_label(state: EngineState) -> &'static str {
+pub(crate) fn engine_state_label(state: EngineState) -> Cow<'static, str> {
+    match state {
+        EngineState::Preview => t!("widgets.engine.demo"),
+        EngineState::Running => t!("common.running"),
+        EngineState::Starting => t!("widgets.engine.starting"),
+        EngineState::Stopping => t!("widgets.engine.stopping"),
+        EngineState::Error => t!("common.error"),
+        EngineState::Idle => t!("common.stopped"),
+    }
+}
+
+/// The diagnostics report and the log stay English, so they cannot take the
+/// label above.
+pub(crate) fn engine_state_word(state: EngineState) -> &'static str {
     match state {
         EngineState::Preview => "Demo",
         EngineState::Running => "Running",
@@ -257,7 +272,7 @@ pub(crate) fn level_row(
             min_db,
             max_db,
             0.1,
-            SliderStyle::named(colour, "Level")
+            SliderStyle::named(colour, t!("common.level"))
                 .value(format_db(*level, 1))
                 .width(slider_w),
         )

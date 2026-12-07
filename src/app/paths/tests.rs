@@ -979,7 +979,7 @@ fn a_return_or_a_full_rack_blocks_a_double() {
     let fx = app.add_return().expect("a free slot");
     assert_eq!(
         app.double_blocker(fx),
-        Some("A return has no Double stage.")
+        Some(crate::app::paths::PathBlocker::ReturnHasNoDouble)
     );
     while app.add_path().is_some() {}
     assert_eq!(app.double_blocker(0), app.add_path_blocker());

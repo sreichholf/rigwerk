@@ -2,6 +2,7 @@
 //! chain row.
 
 use eframe::egui;
+use std::borrow::Cow;
 
 use crate::app::chain::placement_spot;
 use crate::app::presence::StagePresence;
@@ -18,83 +19,79 @@ use rigwerk_audio::{
     GATE_MIN_RELEASE_MS, GATE_MIN_THRESHOLD_DB,
 };
 
-pub(crate) const RESET_HINT: &str =
-    "Restore threshold, range, timing, slot and key to the defaults. On/off is kept.";
-
-pub(crate) const SUMMARY: &str =
-    "Causal · no added latency · first transient can leak before it opens";
-
 /// Threshold, range, hysteresis, attack, release and hold, in that order.
-pub(crate) const GATE_CONTROLS: [StageControl<GateSettings>; 6] = [
-    StageControl {
-        name: "Threshold",
-        hint: "Open threshold. Signal above this opens a closed gate.",
-        min: GATE_MIN_THRESHOLD_DB,
-        max: GATE_MAX_THRESHOLD_DB,
-        step: 0.5,
-        unit: StageUnit::Db,
-        logarithmic: false,
-        field: |gate| &mut gate.threshold_db,
-    },
-    StageControl {
-        name: "Range",
-        hint: "Gain when fully closed. 0 dB is pass-through; −80 dB is near mute.",
-        min: GATE_MIN_RANGE_DB,
-        max: GATE_MAX_RANGE_DB,
-        step: 1.0,
-        unit: StageUnit::Db,
-        logarithmic: false,
-        field: |gate| &mut gate.range_db,
-    },
-    StageControl {
-        name: "Hysteresis",
-        hint: "Close threshold sits this far below the open threshold. Stops chatter.",
-        min: GATE_MIN_HYSTERESIS_DB,
-        max: GATE_MAX_HYSTERESIS_DB,
-        step: 0.5,
-        unit: StageUnit::Db,
-        logarithmic: false,
-        field: |gate| &mut gate.hysteresis_db,
-    },
-    StageControl {
-        name: "Attack",
-        hint: "Gain time constant while opening (~63% of the remaining gap).",
-        min: GATE_MIN_ATTACK_MS,
-        max: GATE_MAX_ATTACK_MS,
-        step: 0.1,
-        unit: StageUnit::Ms,
-        logarithmic: true,
-        field: |gate| &mut gate.attack_ms,
-    },
-    StageControl {
-        name: "Release",
-        hint: "Gain time constant while closing.",
-        min: GATE_MIN_RELEASE_MS,
-        max: GATE_MAX_RELEASE_MS,
-        step: 1.0,
-        unit: StageUnit::Ms,
-        logarithmic: true,
-        field: |gate| &mut gate.release_ms,
-    },
-    StageControl {
-        name: "Hold",
-        hint: "Keep the gate open this long after the detector drops below the close threshold.",
-        min: GATE_MIN_HOLD_MS,
-        max: GATE_MAX_HOLD_MS,
-        step: 1.0,
-        unit: StageUnit::Ms,
-        logarithmic: false,
-        field: |gate| &mut gate.hold_ms,
-    },
-];
+pub(crate) fn gate_controls() -> [StageControl<GateSettings>; 6] {
+    [
+        StageControl {
+            name: t!("common.threshold"),
+            hint: t!("sheets.gate.threshold_hint"),
+            min: GATE_MIN_THRESHOLD_DB,
+            max: GATE_MAX_THRESHOLD_DB,
+            step: 0.5,
+            unit: StageUnit::Db,
+            logarithmic: false,
+            field: |gate| &mut gate.threshold_db,
+        },
+        StageControl {
+            name: t!("sheets.gate.range"),
+            hint: t!("sheets.gate.range_hint"),
+            min: GATE_MIN_RANGE_DB,
+            max: GATE_MAX_RANGE_DB,
+            step: 1.0,
+            unit: StageUnit::Db,
+            logarithmic: false,
+            field: |gate| &mut gate.range_db,
+        },
+        StageControl {
+            name: t!("sheets.gate.hysteresis"),
+            hint: t!("sheets.gate.hysteresis_hint"),
+            min: GATE_MIN_HYSTERESIS_DB,
+            max: GATE_MAX_HYSTERESIS_DB,
+            step: 0.5,
+            unit: StageUnit::Db,
+            logarithmic: false,
+            field: |gate| &mut gate.hysteresis_db,
+        },
+        StageControl {
+            name: t!("common.attack"),
+            hint: t!("sheets.gate.attack_hint"),
+            min: GATE_MIN_ATTACK_MS,
+            max: GATE_MAX_ATTACK_MS,
+            step: 0.1,
+            unit: StageUnit::Ms,
+            logarithmic: true,
+            field: |gate| &mut gate.attack_ms,
+        },
+        StageControl {
+            name: t!("common.release"),
+            hint: t!("sheets.gate.release_hint"),
+            min: GATE_MIN_RELEASE_MS,
+            max: GATE_MAX_RELEASE_MS,
+            step: 1.0,
+            unit: StageUnit::Ms,
+            logarithmic: true,
+            field: |gate| &mut gate.release_ms,
+        },
+        StageControl {
+            name: t!("sheets.gate.hold"),
+            hint: t!("sheets.gate.hold_hint"),
+            min: GATE_MIN_HOLD_MS,
+            max: GATE_MAX_HOLD_MS,
+            step: 1.0,
+            unit: StageUnit::Ms,
+            logarithmic: false,
+            field: |gate| &mut gate.hold_ms,
+        },
+    ]
+}
 
 /// What each position is for.
-pub(crate) fn gate_position_hint(slot: StagePlacement) -> &'static str {
+pub(crate) fn gate_position_hint(slot: StagePlacement) -> Cow<'static, str> {
     match slot {
-        StagePlacement::BeforeEffects => "Gates single-coil / interface hiss into amp sims.",
+        StagePlacement::BeforeEffects => t!("sheets.gate.position_hint_before"),
         // Sanitized gate settings never hold the last three.
         StagePlacement::Output | StagePlacement::Input | StagePlacement::AfterEffects => {
-            "Gates idle roar / gain-stage hiss."
+            t!("sheets.gate.position_hint_output")
         }
     }
 }
@@ -113,14 +110,10 @@ pub(crate) fn gate_positions(
 }
 
 /// What each key is for.
-pub(crate) fn key_hint(key: GateKey) -> &'static str {
+pub(crate) fn key_hint(key: GateKey) -> Cow<'static, str> {
     match key {
-        GateKey::Signal => "Gated signal (default): the gate hears what it cuts.",
-        GateKey::Input => {
-            "Dry input: the gate hears the path's input before the chain, lined up with \
-             the effects' latency, so an amp's noise cannot hold it open. Set the \
-             threshold for the guitar's own level."
-        }
+        GateKey::Signal => t!("sheets.gate.key_signal_hint"),
+        GateKey::Input => t!("sheets.gate.key_input_hint"),
     }
 }
 
@@ -145,11 +138,15 @@ impl RigWerkApp {
             0.0
         };
         let mut gate = current;
-        let reset = stage_header(ui, SUMMARY, RESET_HINT);
+        let reset = stage_header(
+            ui,
+            &t!("sheets.gate.summary"),
+            &t!("sheets.gate.reset_hint"),
+        );
         if reset {
             gate = reset_gate(gate);
         }
-        stage_body(ui, &mut gate, &GATE_CONTROLS, |ui, gate| {
+        stage_body(ui, &mut gate, &gate_controls(), |ui, gate| {
             side(ui, gate, reduction, &positions);
         });
 
@@ -173,12 +170,14 @@ fn side(
 ) {
     stage_position(ui, &mut gate.slot, positions, gate_position_hint);
     ui.add_space(16.0);
-    quiet_heading(ui, "Listens to", palette(ui.ctx()));
+    quiet_heading(ui, &t!("sheets.gate.listens_to"), palette(ui.ctx()));
     let mut choice = match gate.key {
         GateKey::Signal => 0,
         GateKey::Input => 1,
     };
-    let response = segmented(ui, &mut choice, &["Gated signal", "Dry input"]);
+    let labels = [t!("sheets.gate.key_signal"), t!("sheets.gate.key_input")];
+    let labels: Vec<&str> = labels.iter().map(|label| label.as_ref()).collect();
+    let response = segmented(ui, &mut choice, &labels);
     if response.changed() {
         gate.key = if choice == 0 {
             GateKey::Signal
@@ -196,7 +195,7 @@ fn side(
         ui,
         reduction_db,
         gate.range_db,
-        "How much the gate is turning the path down right now.",
+        &t!("sheets.gate.meter_hint"),
     );
 }
 

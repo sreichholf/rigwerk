@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use crate::app::chain::{neighbour_stage, ChainSelection, ChainStage};
+use crate::app::issues::IssueKey;
 use crate::app::{LogTone, RigWerkApp};
 use rigwerk_audio::{PitchEngine, PitchMode, PitchSettings};
 
@@ -186,6 +187,8 @@ pub(crate) struct Chrome {
     pub(crate) log_at: Option<Instant>,
     /// The error title on the banner, until it clears or is dismissed.
     pub(crate) error_title: Option<String>,
+    /// What raised the banner, so a language change can redraw its title.
+    pub(crate) error_key: Option<IssueKey>,
     pub(crate) error_dismissed: bool,
     /// How many issues the status bar last drew, for the one pulse.
     pub(crate) issue_seen: usize,
@@ -217,6 +220,7 @@ impl Default for Chrome {
             confirm_frame: None,
             log_at: None,
             error_title: None,
+            error_key: None,
             error_dismissed: false,
             issue_seen: 0,
             issue_pulse: None,

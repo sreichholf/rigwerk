@@ -152,6 +152,10 @@ pub(crate) struct Preferences {
     pub(crate) metronome_level_db: f32,
     #[serde(default)]
     pub(crate) theme: ThemeChoice,
+    /// None follows the platform.  A value this build does not ship follows
+    /// it too; [`sanitize_preferences`] drops the tag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) language: Option<String>,
     /// Clamped in [`sanitize_preferences`].
     #[serde(default = "default_ui_size")]
     pub(crate) ui_size: f32,
@@ -262,6 +266,7 @@ impl Default for Preferences {
             metronome_rhythm: rigwerk_audio::ClickRhythm::FourFour,
             metronome_level_db: rigwerk_audio::CLICK_LEVEL_DEFAULT_DB,
             theme: ThemeChoice::System,
+            language: None,
             ui_size: UI_SIZE_DEFAULT,
             effect_favourites: Vec::new(),
             effect_recent: Vec::new(),
@@ -656,6 +661,11 @@ pub(crate) fn sanitize_preferences(preferences: &mut Preferences) {
     preferences.metronome_level_db =
         rigwerk_audio::clamp_click_level_db(preferences.metronome_level_db);
     preferences.ui_size = sanitize_ui_size(preferences.ui_size);
+    preferences.language = preferences
+        .language
+        .as_deref()
+        .and_then(crate::app::language::supported)
+        .map(str::to_owned);
     sanitize_effect_ids(&mut preferences.effect_favourites, false);
     sanitize_effect_ids(&mut preferences.effect_recent, true);
     if !preferences.sheet_height.is_finite() || preferences.sheet_height < 0.0 {

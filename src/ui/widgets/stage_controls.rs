@@ -5,6 +5,7 @@
 use eframe::egui;
 use egui::{Align, CornerRadius, Layout, Rect, RichText, Sense, Vec2};
 use rigwerk_audio::StagePlacement;
+use std::borrow::Cow;
 
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
@@ -57,8 +58,8 @@ pub(crate) fn ratio_label(ratio: f32) -> String {
 
 /// One slider row of a stage `S`: its name, hover text, range and step.
 pub(crate) struct StageControl<S> {
-    pub(crate) name: &'static str,
-    pub(crate) hint: &'static str,
+    pub(crate) name: Cow<'static, str>,
+    pub(crate) hint: Cow<'static, str>,
     pub(crate) min: f32,
     pub(crate) max: f32,
     pub(crate) step: f32,
@@ -80,7 +81,7 @@ pub(crate) fn stage_header(ui: &mut egui::Ui, summary: &str, reset_hint: &str) -
                 .color(colours.text3),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            reset = OutlineButton::new("Reset")
+            reset = OutlineButton::new(&t!("common.reset"))
                 .show(ui)
                 .on_hover_text(reset_hint)
                 .clicked();
@@ -137,15 +138,15 @@ fn slider_rows<S>(ui: &mut egui::Ui, settings: &mut S, controls: &[StageControl<
                     |ui| {
                         ui.set_width(LABEL_W);
                         ui.label(
-                            RichText::new(control.name)
+                            RichText::new(control.name.as_ref())
                                 .font(font(Face::Sans, TypeRole::Body))
                                 .color(colours.text2),
                         )
-                        .on_hover_text(control.hint);
+                        .on_hover_text(&*control.hint);
                     },
                 );
                 let value = (control.field)(settings);
-                let style = SliderStyle::named(colours.accent, control.name)
+                let style = SliderStyle::named(colours.accent, control.name.as_ref())
                     .value(control.unit.format(*value))
                     .width(slider_w);
                 let style = if control.logarithmic {
@@ -154,7 +155,7 @@ fn slider_rows<S>(ui: &mut egui::Ui, settings: &mut S, controls: &[StageControl<
                     style
                 };
                 styled_slider(ui, value, control.min, control.max, control.step, style)
-                    .on_hover_text(control.hint);
+                    .on_hover_text(&*control.hint);
                 let text = control.unit.format(*value);
                 ui.allocate_ui_with_layout(
                     Vec2::new(READOUT_W, ROW_H),
@@ -178,10 +179,10 @@ pub(crate) fn stage_position(
     ui: &mut egui::Ui,
     slot: &mut StagePlacement,
     positions: &[PositionOption],
-    hint: fn(StagePlacement) -> &'static str,
+    hint: fn(StagePlacement) -> Cow<'static, str>,
 ) {
     let colours = palette(ui.ctx());
-    quiet_heading(ui, "Position", colours);
+    quiet_heading(ui, &t!("widgets.position.heading"), colours);
     position_picker(ui, slot, positions);
     ui.add_space(8.0);
     ui.label(
@@ -200,7 +201,8 @@ pub(crate) fn reduction_meter(
     hint: &str,
 ) {
     let colours = palette(ui.ctx());
-    quiet_heading(ui, "Reduction", colours);
+    let heading = t!("widgets.stage.reduction");
+    quiet_heading(ui, &heading, colours);
     let reduction_db = if reduction_db.is_finite() {
         reduction_db.max(0.0)
     } else {
@@ -226,7 +228,7 @@ pub(crate) fn reduction_meter(
             &response,
             egui::Role::Meter,
             true,
-            "Reduction",
+            heading,
             None,
             Some(text.clone()),
         );
