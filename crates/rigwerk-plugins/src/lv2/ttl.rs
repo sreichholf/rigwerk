@@ -1,17 +1,30 @@
-//! In-memory Turtle triples for the LV2 scan, before any binary is loaded.
-//!
-//! [`TtlStore::load_file`] appends one file, with that file's `file://` URI
-//! as the base, so a relative IRI resolves against the file's folder.
-//! Terms are owned `String`s.  `oxrdf` is not a dependency, so a term is the
-//! parser's display form: a named node in angle brackets, a literal as
-//! quoted Turtle.  A `file://` URI becomes a path only through
-//! [`path_from_file_uri`].
+//! Metadata budgets cover the whole store, shared by scan and load.
+//! Prefix expansion can multiply retained text beyond the input byte budget.
+//! Relative IRIs use each file's original location, not its symlink target.
 
+use std::collections::HashSet;
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use oxttl::TurtleParser;
 
 pub const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+
+const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
+const MAX_BUNDLE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_EXPANDED_BYTES: usize = 16 * 1024 * 1024;
+const MAX_FILES: usize = 256;
+const MAX_TRIPLES: usize = 100_000;
+const METADATA_TIMEOUT: Duration = Duration::from_secs(5);
+
+struct MetadataLimits {
+    file_bytes: usize,
+    bundle_bytes: usize,
+    expanded_bytes: usize,
+    files: usize,
+    triples: usize,
+}
 
 #[derive(Clone, Debug)]
 struct Triple {
@@ -36,11 +49,33 @@ pub enum Object {
     },
 }
 
-#[derive(Default)]
 pub struct TtlStore {
     triples: Vec<Triple>,
     /// Blank node labels stay per file.
     files: usize,
+    bytes: usize,
+    expanded_bytes: usize,
+    deadline: Instant,
+    limits: MetadataLimits,
+}
+
+impl Default for TtlStore {
+    fn default() -> Self {
+        Self {
+            triples: Vec::new(),
+            files: 0,
+            bytes: 0,
+            expanded_bytes: 0,
+            deadline: Instant::now() + METADATA_TIMEOUT,
+            limits: MetadataLimits {
+                file_bytes: MAX_FILE_BYTES,
+                bundle_bytes: MAX_BUNDLE_BYTES,
+                expanded_bytes: MAX_EXPANDED_BYTES,
+                files: MAX_FILES,
+                triples: MAX_TRIPLES,
+            },
+        }
+    }
 }
 
 impl TtlStore {
@@ -51,14 +86,45 @@ impl TtlStore {
     /// The file's own `file://` URI is the base, so a relative IRI resolves
     /// against its folder.
     pub fn load_file(&mut self, path: &Path) -> Result<(), String> {
+        self.check_deadline()?;
+        if self.files == self.limits.files {
+            return Err("The LV2 metadata has too many files.".to_owned());
+        }
+        let metadata =
+            std::fs::metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
+        if !metadata.is_file() {
+            return Err(format!(
+                "{}: LV2 metadata must be a regular file.",
+                path.display()
+            ));
+        }
+        let limit = self
+            .limits
+            .file_bytes
+            .min(self.limits.bundle_bytes - self.bytes);
+        let input =
+            std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let mut text = Vec::new();
+        input
+            .take(limit as u64 + 1)
+            .read_to_end(&mut text)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        if text.len() > limit {
+            return Err("The LV2 metadata exceeds its byte limit.".to_owned());
+        }
+        self.bytes += text.len();
+        self.check_deadline()?;
         let file = self.files;
         self.files += 1;
         let base = file_uri(path);
-        let text = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
         let parser = TurtleParser::new()
             .with_base_iri(base)
             .map_err(|error| format!("{}: {error}", path.display()))?;
         for triple in parser.for_slice(&text) {
+            self.check_deadline()?;
+            if self.triples.len() == self.limits.triples {
+                return Err("The LV2 metadata has too many triples.".to_owned());
+            }
             let triple = triple.map_err(|error| format!("{}: {error}", path.display()))?;
             let is_literal = triple.object.is_literal();
             let display = triple.object.to_string();
@@ -76,7 +142,7 @@ impl TtlStore {
                     file,
                 )
             };
-            self.triples.push(Triple {
+            let triple = Triple {
                 subject: scoped(
                     iri_text(&triple.subject),
                     triple.subject.is_blank_node(),
@@ -87,9 +153,33 @@ impl TtlStore {
                 literal: is_literal,
                 datatype,
                 language,
-            });
+            };
+            let bytes = triple
+                .subject
+                .len()
+                .saturating_add(triple.predicate.len())
+                .saturating_add(triple.object.len())
+                .saturating_add(triple.datatype.as_ref().map_or(0, String::len));
+            if bytes > self.limits.expanded_bytes - self.expanded_bytes {
+                return Err("The expanded LV2 metadata exceeds its byte limit.".to_owned());
+            }
+            self.expanded_bytes += bytes;
+            self.triples.push(triple);
         }
-        Ok(())
+        self.check_deadline()
+    }
+
+    pub(super) fn check_deadline(&self) -> Result<(), String> {
+        if Instant::now() >= self.deadline {
+            Err("The LV2 metadata read timed out.".to_owned())
+        } else {
+            Ok(())
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn expire_for_test(&mut self) {
+        self.deadline = Instant::now();
     }
 
     pub fn objects(&self, subject: &str, predicate: &str) -> Vec<String> {
@@ -121,7 +211,16 @@ impl TtlStore {
     }
 
     pub fn literal(&self, subject: &str, predicate: &str) -> Option<String> {
-        self.literals(subject, predicate).into_iter().next()
+        self.literal_ref(subject, predicate).map(str::to_owned)
+    }
+
+    pub(super) fn literal_ref(&self, subject: &str, predicate: &str) -> Option<&str> {
+        self.triples
+            .iter()
+            .find(|triple| {
+                triple.subject == subject && triple.predicate == predicate && triple.literal
+            })
+            .map(|triple| triple.object.as_str())
     }
 
     pub fn iri(&self, subject: &str, predicate: &str) -> Option<String> {
@@ -129,16 +228,15 @@ impl TtlStore {
     }
 
     pub fn subjects_of_type(&self, rdf_type: &str) -> Vec<String> {
-        let mut seen = Vec::new();
+        let mut seen = HashSet::new();
         self.triples
             .iter()
             .filter(|triple| triple.predicate == RDF_TYPE && triple.object == rdf_type)
             .filter_map(|triple| {
-                if seen.contains(&triple.subject) {
-                    None
-                } else {
-                    seen.push(triple.subject.clone());
+                if seen.insert(triple.subject.as_str()) {
                     Some(triple.subject.clone())
+                } else {
+                    None
                 }
             })
             .collect()
@@ -364,11 +462,6 @@ pub fn lexical(path: &Path) -> PathBuf {
     out
 }
 
-/// Binaries a bundle names must stay inside this.
-pub fn bundle_root(bundle: &Path) -> PathBuf {
-    lexical(&std::path::absolute(bundle).unwrap_or_else(|_| bundle.to_path_buf()))
-}
-
 fn percent_decode(text: &str) -> Result<String, String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -401,3 +494,6 @@ fn hex_value(byte: u8) -> Option<u8> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests;

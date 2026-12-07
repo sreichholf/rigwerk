@@ -4,6 +4,9 @@ Review snapshot at `8aa00dbb` (`master`, 2026-12-06). Read-only; no code changed
 File and line references are at this commit and will drift. This is not the
 live open-items list; `docs/open-items.md` remains that list.
 
+Follow-up: [claim validation and phased fix plan](plugin-host-fix-plan.md).
+It corrects several recommendations below; this review remains the snapshot.
+
 Scope: `crates/rigwerk-plugins` and the plugin-facing app layer
 (`src/app/plugin_gui.rs`, `src/app/plugins.rs`,
 `crates/rigwerk-audio/src/path/plugins.rs`,

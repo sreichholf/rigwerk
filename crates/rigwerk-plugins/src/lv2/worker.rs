@@ -14,7 +14,7 @@
 //! with `deactivate`/`cleanup` after [`unregister`].  The exception is load:
 //! [`drain_requests`] runs on the UI thread before registration and before
 //! any `run`.  [`unregister`] marks the instance removed, drops it from the
-//! registry, then waits on its gate.  It finishes the exchange before
+//! registry, then waits on its gate.  It bounds the remaining exchange before
 //! `deactivate`: `worker.h` says an accepted request must reach `work` and
 //! an accepted response must reach `work_response`.  `work_response` is
 //! audio-class, not audio-thread; the processor is gone, so no `run` is
@@ -431,7 +431,7 @@ pub(crate) fn wake(instance: &WorkerInstance) {
 /// `work_response`.  `eg-sampler` frees the old sample by scheduling from
 /// the response, so dropping either leaks.  `end_run` is not called: it
 /// closes a cycle "after every run()", and these rounds follow no `run`.
-/// A response may schedule another request; rounds stop at
+/// Requests and responses may schedule more work; rounds stop at
 /// [`TEARDOWN_ROUNDS`], then the rest is dropped and whatever they held
 /// leaks.
 ///
@@ -463,6 +463,9 @@ pub(crate) fn unregister(instance: &Arc<WorkerInstance>) {
 /// every response with a request is given up on.
 pub(super) const TEARDOWN_ROUNDS: usize = 64;
 
+/// A self-scheduling plugin must yield between registry visits.
+pub(super) const DRAIN_REQUESTS: usize = 64;
+
 /// # Safety
 ///
 /// The caller holds the instance's gate.  The plugin is active, its module
@@ -475,7 +478,7 @@ unsafe fn finish(instance: &WorkerInstance, message: &mut [u8]) {
     loop {
         // SAFETY: the caller's contract, which is `serve`'s.
         unsafe { serve(instance, message) };
-        if !instance.rings.response_pending() {
+        if !instance.rings.request_pending() && !instance.rings.response_pending() {
             return;
         }
         if rounds == TEARDOWN_ROUNDS {
@@ -593,14 +596,14 @@ pub(crate) unsafe fn drain_requests(
         return false;
     };
     let mut served = false;
-    while rings.request_pending() {
+    for _ in 0..DRAIN_REQUESTS {
         let Some(size) = rings.pop_request(request) else {
             break;
         };
         served = true;
         // SAFETY: the caller's contract; `size` bytes of the request are live
-        // in the buffer for the call.  `work` may schedule another request,
-        // which the loop picks up.
+        // in the buffer for the call.  New requests remain queued after the
+        // budget so one instance cannot monopolise the worker.
         let status = unsafe {
             work(
                 handle,

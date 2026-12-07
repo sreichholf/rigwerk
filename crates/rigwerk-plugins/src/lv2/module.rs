@@ -317,12 +317,19 @@ pub(super) fn native_binary(
     plugin: &str,
     bundle: &Path,
 ) -> Result<PathBuf, String> {
-    let root = ttl::bundle_root(bundle);
+    store.check_deadline()?;
+    let root = bundle
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", bundle.display()))?;
     for binary in store.iris(plugin, LV2_BINARY) {
+        store.check_deadline()?;
         let Ok(path) = ttl::path_from_file_uri(&binary) else {
             continue;
         };
-        if !path.starts_with(&root) || !path.is_file() {
+        let Ok(real) = path.canonicalize() else {
+            continue;
+        };
+        if !real.starts_with(&root) || !real.is_file() {
             continue;
         }
         if path
@@ -330,8 +337,10 @@ pub(super) fn native_binary(
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| extension.eq_ignore_ascii_case(PLATFORM_BINARY_EXTENSION))
         {
+            store.check_deadline()?;
             return Ok(path);
         }
     }
+    store.check_deadline()?;
     Err("This LV2 plugin has no binary for this platform.".to_owned())
 }

@@ -494,6 +494,8 @@ pub mod fake {
         StartProcessing,
     }
 
+    type ParamOverride = (u32, f64, f64, f64, u32);
+
     thread_local! {
         static FAIL: Cell<Fail> = const { Cell::new(Fail::Nothing) };
         static LOG: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
@@ -514,6 +516,8 @@ pub mod fake {
         /// The params extension: `None` leaves it out, `Some(flush)` offers
         /// it with or without `params.flush`.
         static PARAMS: Cell<Option<bool>> = const { Cell::new(None) };
+        static PARAM_COUNT: Cell<Option<u32>> = const { Cell::new(None) };
+        static PARAM_OVERRIDE: Cell<Option<ParamOverride>> = const { Cell::new(None) };
         /// An output value every `process` call reports.
         static EMIT: Cell<Option<(u32, f64)>> = const { Cell::new(None) };
         /// The instance created last, for the helpers that look at it.
@@ -579,6 +583,14 @@ pub mod fake {
     /// Offers the params extension, with `params.flush` or without.
     pub fn offer_params(flush: bool) {
         PARAMS.with(|params| params.set(Some(flush)));
+    }
+
+    pub(super) fn parameter_count(count: u32) {
+        PARAM_COUNT.with(|value| value.set(Some(count)));
+    }
+
+    pub(super) fn first_parameter(id: u32, min: f64, max: f64, default: f64, flags: u32) {
+        PARAM_OVERRIDE.with(|value| value.set(Some((id, min, max, default, flags))));
     }
 
     /// Makes every `process` call report `value` for `id`.
@@ -653,7 +665,9 @@ pub mod fake {
     }
 
     unsafe extern "C" fn params_count(_plugin: *const clap_plugin) -> u32 {
-        PARAM_INFO.len() as u32
+        PARAM_COUNT
+            .with(Cell::get)
+            .unwrap_or(PARAM_INFO.len() as u32)
     }
 
     unsafe extern "C" fn params_get_info(
@@ -661,9 +675,16 @@ pub mod fake {
         index: u32,
         info: *mut clap_param_info,
     ) -> bool {
-        let Some(&(mut id, name, min, max, default, flags)) = PARAM_INFO.get(index as usize) else {
-            return false;
-        };
+        log("params.get_info");
+        let (mut id, name, mut min, mut max, mut default, mut flags) = PARAM_INFO
+            .get(index as usize)
+            .copied()
+            .unwrap_or((index + 100, "Parameter", 0.0, 1.0, 0.0, 0));
+        if index == 0 {
+            if let Some(values) = PARAM_OVERRIDE.with(Cell::get) {
+                (id, min, max, default, flags) = values;
+            }
+        }
         if id == 9 && RENUMBERED.with(Cell::get) {
             id = 11;
         }
@@ -785,6 +806,8 @@ pub mod fake {
         NEXT_LATENCY.with(|latency| latency.set(None));
         STATE.with(|state| state.borrow_mut().take());
         PARAMS.with(|params| params.set(None));
+        PARAM_COUNT.with(|count| count.set(None));
+        PARAM_OVERRIDE.with(|info| info.set(None));
         EMIT.with(|emit| emit.set(None));
         RENUMBERED.with(|renumbered| renumbered.set(false));
         gui::reset();
@@ -1067,7 +1090,7 @@ pub mod fake {
             match PARAMS.with(Cell::get) {
                 Some(true) => return (&PARAMS_EXT as *const clap_plugin_params).cast(),
                 Some(false) => {
-                    return (&PARAMS_EXT_WITHOUT_FLUSH as *const clap_plugin_params).cast()
+                    return (&PARAMS_EXT_WITHOUT_FLUSH as *const clap_plugin_params).cast();
                 }
                 None => {}
             }
@@ -2970,6 +2993,120 @@ pub fn a_rescan_that_changes_the_controls_asks_for_a_reload() {
     assert_eq!(ids, [7, 9], "the views keep the table the values use");
     assert!(handle.set_parameter(11, 0.5).is_err());
     assert!(handle.set_parameter(9, 1.0).is_ok());
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn parameter_metadata_rejects_an_excessive_count_before_reading_info() {
+    fake::reset(fake::Fail::Nothing);
+    fake::offer_params(true);
+    fake::parameter_count(super::instance::MAX_PARAMS + 1);
+    assert!(fake::load("fake").is_err());
+    assert_eq!(fake::count("params.get_info"), 0);
+    assert_eq!(fake::count("activate"), 0);
+    assert_eq!(fake::count("destroy"), 1);
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn parameter_metadata_rejects_invalid_ids_ranges_and_defaults() {
+    for (id, min, max, default, flags) in [
+        (clap_sys::id::CLAP_INVALID_ID, 0.0, 2.0, 1.0, 0),
+        (9, 0.0, 2.0, 1.0, 0),
+        (
+            9,
+            0.0,
+            2.0,
+            1.0,
+            clap_sys::ext::params::CLAP_PARAM_IS_HIDDEN,
+        ),
+        (7, f64::NAN, 2.0, 1.0, 0),
+        (7, 0.0, f64::INFINITY, 1.0, 0),
+        (7, 2.0, 0.0, 1.0, 0),
+        (7, 0.0, 2.0, f64::NAN, 0),
+        (7, 0.0, 2.0, -1.0, 0),
+        (7, 0.0, 2.0, 3.0, 0),
+        (7, -f64::MAX, f64::MAX, 0.0, 0),
+    ] {
+        fake::reset(fake::Fail::Nothing);
+        fake::offer_params(true);
+        fake::first_parameter(id, min, max, default, flags);
+        assert!(fake::load("fake").is_err(), "{id}: {min}..{max}, {default}");
+        assert_eq!(fake::count("activate"), 0);
+        assert_eq!(fake::count("destroy"), 1);
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn parameter_metadata_keeps_the_processor_table_when_a_rescan_is_invalid() {
+    let plugin = fake_plugin_with_params_for_test();
+    let handle = plugin.handle().clone();
+    fake::first_parameter(7, f64::NAN, 2.0, 1.0, 0);
+    fake::rescan_params(false);
+    assert!(handle.service());
+    assert!(plugin.shared().reload_wanted());
+    assert_eq!(handle.parameters()[0].default, 0.5);
+    assert_eq!(handle.parameters()[0].id, 7);
+    assert!(handle.set_parameter(7, 0.75).is_ok());
+    assert!(fake::received()
+        .iter()
+        .all(|(_, value, _)| value.is_finite()));
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn parameter_metadata_accepts_fixed_and_extreme_finite_ranges() {
+    for (min, max, default) in [
+        (1.0, 1.0, 1.0),
+        (0.0, f64::MAX, f64::MAX),
+        (-f64::MAX, 0.0, -f64::MAX),
+    ] {
+        fake::reset(fake::Fail::Nothing);
+        fake::offer_params(true);
+        fake::first_parameter(7, min, max, default, 0);
+        let plugin = fake::load("fake").expect("valid parameter range");
+        let handle = plugin.handle().clone();
+        assert!(handle.parameters()[0].default.is_finite());
+        for value in [0.0, 0.5, 1.0] {
+            handle.set_parameter(7, value).expect("set a valid value");
+        }
+        assert!(fake::received()
+            .iter()
+            .all(|(_, value, _)| value.is_finite()));
+    }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn parameter_metadata_accepts_the_host_count_limit() {
+    fake::reset(fake::Fail::Nothing);
+    fake::offer_params(true);
+    fake::parameter_count(super::instance::MAX_PARAMS);
+    let plugin = fake::load("fake").expect("count at the host limit");
+    assert_eq!(
+        plugin.handle().parameters().len(),
+        super::instance::MAX_PARAMS as usize
+    );
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn parameter_metadata_normalises_malformed_current_values_without_nan() {
+    for value in [
+        f64::NAN,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        -f64::MAX,
+        f64::MAX,
+    ] {
+        fake::reset(fake::Fail::Nothing);
+        fake::offer_params(true);
+        fake::emit_output(7, value);
+        let mut plugin = fake::load("fake").expect("load the fake plugin");
+        let handle = plugin.handle().clone();
+        let (mut left, mut right) = ([0.0; 4], [0.0; 4]);
+        assert_eq!(
+            plugin.run_for_test(&mut left, &mut right),
+            Outcome::Processed
+        );
+        handle.service();
+        assert!(handle.parameters()[0].value.is_finite());
+    }
 }
 
 /// Loads the fake with this GUI and its editor API chosen from

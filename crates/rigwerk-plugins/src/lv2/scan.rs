@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use super::module;
-use super::ports::{has_property, PortTable};
+use super::ports::{has_property, port_nodes, PortTable};
 use super::ttl::{self, TtlStore};
 
 const LV2_PLUGIN: &str = "http://lv2plug.in/ns/lv2core#Plugin";
@@ -22,12 +22,42 @@ const LV2_INPUT_PORT: &str = "http://lv2plug.in/ns/lv2core#InputPort";
 const LV2_OUTPUT_PORT: &str = "http://lv2plug.in/ns/lv2core#OutputPort";
 const LV2_AUDIO_PORT: &str = "http://lv2plug.in/ns/lv2core#AudioPort";
 const LV2_IS_SIDE_CHAIN: &str = "http://lv2plug.in/ns/lv2core#isSideChain";
-const LV2_PORT: &str = "http://lv2plug.in/ns/lv2core#port";
 
 const RDFS_SEE_ALSO: &str = "http://www.w3.org/2000/01/rdf-schema#seeAlso";
 const DOAP_NAME: &str = "http://usefulinc.com/ns/doap#name";
 const DOAP_MAINTAINER: &str = "http://usefulinc.com/ns/doap#maintainer";
 const FOAF_NAME: &str = "http://xmlns.com/foaf/0.1/name";
+const MAX_CANDIDATES: usize = 4096;
+const MAX_CANDIDATE_STRING_BYTES: usize = 16 * 1024 * 1024;
+
+struct CandidateBudget {
+    rows: usize,
+    bytes: usize,
+}
+
+impl Default for CandidateBudget {
+    fn default() -> Self {
+        Self {
+            rows: MAX_CANDIDATES,
+            bytes: MAX_CANDIDATE_STRING_BYTES,
+        }
+    }
+}
+
+impl CandidateBudget {
+    fn claim(&mut self, bytes: usize) -> Result<(), String> {
+        if self.rows == 0 {
+            return Err("The LV2 scan metadata exceeds its candidate count limit.".to_owned());
+        }
+        let remaining = self
+            .bytes
+            .checked_sub(bytes)
+            .ok_or_else(|| "The LV2 scan metadata exceeds its string byte limit.".to_owned())?;
+        self.rows -= 1;
+        self.bytes = remaining;
+        Ok(())
+    }
+}
 
 /// A bundle that only ships another platform's binary is left out.
 #[cfg(target_os = "windows")]
@@ -167,24 +197,42 @@ pub fn scan_library() -> Vec<Lv2Candidate> {
 /// The loader and the scan share this, so a plugin's description is
 /// assembled the same way in both.
 pub(super) fn read_bundle(bundle: &Path) -> Result<(TtlStore, Vec<String>), String> {
+    let root = bundle
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", bundle.display()))?;
+    let contained = |path: &Path| -> Result<PathBuf, String> {
+        let real = path
+            .canonicalize()
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        if !real.starts_with(&root) {
+            return Err(format!(
+                "{}: LV2 metadata is outside its bundle.",
+                path.display()
+            ));
+        }
+        Ok(real)
+    };
     let manifest = bundle.join("manifest.ttl");
+    let mut loaded = vec![contained(&manifest)?];
     let mut store = TtlStore::new();
     store.load_file(&manifest)?;
     let plugins = store.subjects_of_type(LV2_PLUGIN);
-    let mut loaded = vec![ttl::file_uri(&manifest)];
     for plugin in &plugins {
+        store.check_deadline()?;
         for link in store.iris(plugin, RDFS_SEE_ALSO) {
+            store.check_deadline()?;
             let Ok(path) = ttl::path_from_file_uri(&link) else {
                 continue;
             };
-            let uri = ttl::file_uri(&path);
-            if loaded.contains(&uri) {
+            let real = contained(&path)?;
+            if loaded.contains(&real) {
                 continue;
             }
             store.load_file(&path)?;
-            loaded.push(uri);
+            loaded.push(real);
         }
     }
+    store.check_deadline()?;
     Ok((store, plugins))
 }
 
@@ -192,10 +240,15 @@ pub(super) fn read_bundle(bundle: &Path) -> Result<(TtlStore, Vec<String>), Stri
 /// `rdfs:seeAlso` that is not a file URI is ignored.
 pub fn scan_bundle(bundle: &Path) -> Result<Vec<Lv2Candidate>, String> {
     let (store, plugins) = read_bundle(bundle)?;
-    let mut found: Vec<Lv2Candidate> = plugins
-        .iter()
-        .filter_map(|plugin| candidate(bundle, &store, &plugins, plugin))
-        .collect();
+    let mut found = Vec::new();
+    let mut budget = CandidateBudget::default();
+    for plugin in &plugins {
+        store.check_deadline()?;
+        if let Some(candidate) = candidate(bundle, &store, &plugins, plugin, &mut budget)? {
+            found.push(candidate);
+        }
+    }
+    store.check_deadline()?;
     found.sort_by_cached_key(|candidate| candidate.name.to_lowercase());
     Ok(found)
 }
@@ -205,17 +258,28 @@ fn candidate(
     store: &TtlStore,
     plugins: &[String],
     plugin: &str,
-) -> Option<Lv2Candidate> {
+    budget: &mut CandidateBudget,
+) -> Result<Option<Lv2Candidate>, String> {
+    store.check_deadline()?;
     // The loader's own choice of binary, without opening it.
-    module::native_binary(store, plugin, bundle).ok()?;
-    let ports = read_ports(store, plugin);
-    let main_inputs = ports
-        .iter()
-        .filter(|port| port.is_main() && port.input)
-        .count();
-    if main_inputs == 0 || !ports.iter().any(|port| port.is_main() && port.output) {
-        return None;
+    if module::native_binary(store, plugin, bundle).is_err() {
+        return Ok(None);
     }
+    let ports = read_ports(store, plugin);
+    let main_inputs = match ports {
+        Ok(ports) => {
+            let main_inputs = ports
+                .iter()
+                .filter(|port| port.is_main() && port.input)
+                .count();
+            if main_inputs == 0 || !ports.iter().any(|port| port.is_main() && port.output) {
+                return Ok(None);
+            }
+            main_inputs
+        }
+        Err(_) => 0,
+    };
+    store.check_deadline()?;
     let name = store
         .literal(plugin, DOAP_NAME)
         .map(|name| name.trim().to_owned())
@@ -227,18 +291,31 @@ fn candidate(
                 .unwrap_or("LV2 plugin")
                 .to_owned()
         });
-    Some(Lv2Candidate {
+    let vendor = vendor(store, plugin);
+    let category = category(store, plugin);
+    let scan_error = PortTable::check(store, plugins, plugin);
+    budget.claim(
+        bundle.as_os_str().as_encoded_bytes().len()
+            + plugin.len()
+            + name.len()
+            + vendor.len()
+            + category.len()
+            + scan_error.as_deref().map_or(0, str::len),
+    )?;
+    let candidate = Lv2Candidate {
         path: bundle.to_path_buf(),
         plugin_uri: plugin.to_owned(),
         name,
-        vendor: vendor(store, plugin),
-        category: category(store, plugin),
+        vendor,
+        category,
         channels: match main_inputs {
             1 | 2 => Some(main_inputs as u32),
             _ => None,
         },
-        scan_error: PortTable::check(store, plugins, plugin),
-    })
+        scan_error,
+    };
+    store.check_deadline()?;
+    Ok(Some(candidate))
 }
 
 /// Whether the loader can connect a port is `PortTable::check`, not this.
@@ -255,19 +332,19 @@ impl Port {
     }
 }
 
-fn read_ports(store: &TtlStore, plugin: &str) -> Vec<Port> {
-    store
-        .iris(plugin, LV2_PORT)
+fn read_ports(store: &TtlStore, plugin: &str) -> Result<Vec<Port>, String> {
+    port_nodes(store, plugin)?
         .into_iter()
         .map(|port| {
+            store.check_deadline()?;
             let types = store.types(&port);
             let has = |kind: &str| types.iter().any(|declared| declared == kind);
-            Port {
+            Ok(Port {
                 input: has(LV2_INPUT_PORT),
                 output: has(LV2_OUTPUT_PORT),
                 audio: has(LV2_AUDIO_PORT),
                 side_chain: has_property(store, &port, LV2_IS_SIDE_CHAIN),
-            }
+            })
         })
         .collect()
 }
@@ -303,3 +380,6 @@ fn category(store: &TtlStore, plugin: &str) -> String {
 fn local_name(uri: &str) -> &str {
     uri.rsplit(['#', '/']).next().unwrap_or(uri)
 }
+
+#[cfg(test)]
+mod tests;
