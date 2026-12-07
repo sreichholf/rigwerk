@@ -203,7 +203,7 @@ unsafe fn create_window(
     state: &WindowState,
 ) -> Result<HWND, String> {
     static REGISTER: std::sync::Once = std::sync::Once::new();
-    let class_name = "IndependentAudioBridgeClapWindow\0"
+    let class_name = "RigWerkPluginEditorWindow\0"
         .encode_utf16()
         .collect::<Vec<u16>>();
     let instance = unsafe { GetModuleHandleW(None) }
@@ -228,9 +228,7 @@ unsafe fn create_window(
             bottom: height as i32,
         };
         let _ = AdjustWindowRectEx(&mut rect, WS_OVERLAPPEDWINDOW, false, WINDOW_EX_STYLE(0));
-        let window_title = format!("{title} - CLAP\0")
-            .encode_utf16()
-            .collect::<Vec<u16>>();
+        let window_title = format!("{title}\0").encode_utf16().collect::<Vec<u16>>();
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             PCWSTR(class_name.as_ptr()),
@@ -245,7 +243,7 @@ unsafe fn create_window(
             instance,
             None,
         )
-        .map_err(|_| "Could not create a window for the CLAP interface.".to_owned())?;
+        .map_err(|_| "Could not create a plugin interface window.".to_owned())?;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, state as *const _ as isize);
         Ok(hwnd)
     }

@@ -1,5 +1,112 @@
 use super::*;
 
+#[test]
+fn floating_clap_window_consumes_visibility_requests() {
+    use rigwerk_audio::clap::tests::{
+        fake_gui_for_test, gui_events, request_gui_visibility_for_test,
+    };
+
+    let _main = rigwerk_audio::claim_main_thread();
+    let plugin = fake_gui_for_test(true);
+    let handle = plugin.handle().clone();
+    let mut window = ClapGuiWindow::open(handle.clone(), "Fake", 1.0).expect("open");
+    assert!(request_gui_visibility_for_test(&handle, false));
+    assert!(!window.service(1.0));
+    assert_eq!(gui_events().last(), Some(&"gui.hide"));
+    assert_eq!(window.host.take_gui_visibility(), None, "request consumed");
+    assert!(request_gui_visibility_for_test(&handle, true));
+    assert!(!window.service(1.0));
+    assert_eq!(gui_events().last(), Some(&"gui.show"));
+    assert_eq!(window.host.take_gui_visibility(), None);
+    let calls = gui_events();
+    assert!(!window.service(1.0));
+    assert_eq!(gui_events(), calls, "requests delivered once");
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn embedded_clap_window_applies_visibility_and_its_format_title() {
+    use rigwerk_audio::clap::tests::{
+        fake_gui_for_test, gui_events, request_gui_visibility_for_test,
+    };
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+
+    let _main = rigwerk_audio::claim_main_thread();
+    let plugin = fake_gui_for_test(false);
+    let handle = plugin.handle().clone();
+    let mut window = ClapGuiWindow::open(handle.clone(), "Fake", 1.0).expect("open");
+    let frame = window.frame.as_ref().expect("embedded frame");
+    assert_eq!(native_title(&**frame), "Fake - CLAP");
+    let ParentWindow::Win32(hwnd) = frame.parent();
+    for show in [false, true] {
+        assert!(request_gui_visibility_for_test(&handle, show));
+        assert!(!window.service(1.0));
+        assert_eq!(unsafe { IsWindowVisible(HWND(hwnd)).as_bool() }, show);
+        assert_eq!(
+            gui_events().last(),
+            Some(&if show { "gui.show" } else { "gui.hide" })
+        );
+        assert_eq!(window.host.take_gui_visibility(), None);
+    }
+}
+
+#[test]
+fn clap_window_acknowledges_a_destroyed_close_without_hiding_again() {
+    use rigwerk_audio::clap::tests::{close_gui_for_test, fake_gui_for_test, gui_events};
+
+    let _main = rigwerk_audio::claim_main_thread();
+    for destroyed in [false, true] {
+        let plugin = fake_gui_for_test(true);
+        let handle = plugin.handle().clone();
+        let mut window = ClapGuiWindow::open(handle.clone(), "Fake", 1.0).expect("open");
+        close_gui_for_test(&handle, destroyed);
+        assert!(window.service(1.0));
+        let before = gui_events().len();
+        drop(window);
+        let events = gui_events();
+        let expected = if destroyed {
+            vec!["gui.destroy"]
+        } else {
+            vec!["gui.hide", "gui.destroy"]
+        };
+        assert_eq!(&events[before..], expected);
+    }
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn native_title(frame: &dyn EditorFrame) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+
+        let ParentWindow::Win32(hwnd) = frame.parent();
+        let mut text = [0u16; 512];
+        let length = unsafe { GetWindowTextW(HWND(hwnd), &mut text) };
+        String::from_utf16_lossy(&text[..length as usize])
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use xcb::{x, XidNew};
+
+        let ParentWindow::X11(window) = frame.parent();
+        let (connection, _) = xcb::Connection::connect(None).expect("reach the X server");
+        let request = connection.send_request(&x::GetProperty {
+            delete: false,
+            window: x::Window::new(window as u32),
+            property: x::ATOM_WM_NAME,
+            r#type: x::ATOM_STRING,
+            long_offset: 0,
+            long_length: 128,
+        });
+        let reply = connection
+            .wait_for_reply(request)
+            .expect("read window title");
+        String::from_utf8(reply.value::<u8>().to_vec()).expect("UTF-8 title")
+    }
+}
+
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 #[test]
 fn opens_and_closes_a_clap_window() {
@@ -8,11 +115,10 @@ fn opens_and_closes_a_clap_window() {
     let Ok(path) = std::env::var("RIGWERK_CLAP_FIXTURE") else {
         return;
     };
+    let _main = rigwerk_audio::claim_main_thread();
     let path = PathBuf::from(path);
     let candidates = rigwerk_audio::clap::scan_bundle(&path).expect("scan the fixture");
-    let Some(candidate) = candidates.first() else {
-        return;
-    };
+    let candidate = candidates.first().expect("the fixture exposes a plugin");
     let app = crate::app::blank_app();
     let pref = rigwerk_audio::PluginPref {
         path: path.display().to_string(),
@@ -27,11 +133,12 @@ fn opens_and_closes_a_clap_window() {
     let Some(handle) = app.engine.plugin_handle(app.selected_path, 0) else {
         panic!("the fixture did not load");
     };
-    if !handle.has_editor() {
-        return;
-    }
+    assert!(handle.has_editor(), "the fixture exposes an editor");
     let mut window =
         ClapGuiWindow::open(handle, &candidate.name, 1.0).expect("open the fixture window");
+    if let Some(frame) = &window.frame {
+        assert_eq!(native_title(&**frame), format!("{} - CLAP", candidate.name));
+    }
     assert!(!window.service(1.0));
     drop(window);
 }
@@ -72,6 +179,11 @@ fn vst3_fixture_opens_and_closes_a_vst3_window() {
     assert_eq!(views[0].error, None);
     assert!(views[0].has_editor, "AGain has a VSTGUI editor");
     assert!(app.open_plugin_gui(key), "the editor did not open");
+    let GuiKind::Vst3 { window } = &app.plugin_gui.as_ref().unwrap().kind else {
+        panic!("a VST3 editor");
+    };
+    let title = native_title(&*window.frame);
+    assert!(title.ends_with(" - VST3"), "VST3 window title: {title}");
     for _ in 0..10 {
         app.engine.service_plugins();
         app.poll_plugin_gui();

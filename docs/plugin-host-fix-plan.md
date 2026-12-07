@@ -30,11 +30,19 @@ defer the channel-layout policy choice. Preserve the review as a snapshot.
   fixture tests and the AGain Windows editor test passed. CLAP regressions
   cover requests, flagged delivery, retries, capture races and restarts; chain
   tests verify dry output and zero heap calls across all bypass modes.
-  Real CLAP and Linux runtime checks were unavailable locally.
-- Phases 4–5: not started. Each starts only after the previous phase's
+  Real CLAP and Linux runtime checks were not run in Phase 3.
+- Phase 4: complete on `plugins/repair-editor-lifecycle`, stacked on Phase 3.
+  Implementation and full-phase reviews settled. Formatting, full clippy and
+  full tests passed (2,221 passed, four hardware tests ignored); the Windows
+  GNU check passed. Windows checks include 18 real VST3 fixture tests, the
+  AGain editor, and native title/visibility checks. Linux passed 110 CLAP
+  tests and the real ZamEQ2/Xvfb editor and title check; fake floating
+  visibility passed in a pure-Wayland environment. No usable native Wayland
+  fixture or Linux VST3 bundles were available.
+- Phase 5: not started. It starts only after the previous phase's
   implementation, review fixes, repository checks and full-phase review finish.
 - Open one PR per completed phase; dependent phases use stacked branches.
-- Current instruction: finish Phase 3 and open its PR, then stop before Phase 4.
+- Current instruction: finish Phase 4 and open its PR, then stop before Phase 5.
 
 ## Claim validation
 

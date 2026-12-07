@@ -150,6 +150,11 @@ pub(super) fn choose_editor_api(
 
 impl ClapInstance {
     fn gui(&self) -> Result<&clap_plugin_gui, String> {
+        let host = &self.core.host;
+        if host.gui_destroyed() || host.gui_closed() || (self.editor_open && !host.gui_available())
+        {
+            return Err("The plugin's interface is closed.".to_owned());
+        }
         unsafe { self.gui_ext.as_ref() }
             .ok_or_else(|| "This plugin has no GUI extension.".to_owned())
     }
@@ -164,8 +169,13 @@ impl ClapInstance {
 
     pub fn prepare_editor(&mut self) -> Result<(u32, u32), String> {
         if self.editor_open {
-            return Ok(self.editor_size().unwrap_or(FALLBACK_SIZE));
+            let size = self.editor_size().unwrap_or(FALLBACK_SIZE);
+            if self.gui().is_ok() {
+                return Ok(size);
+            }
+            self.close_editor();
         }
+        self.core.host.reset_gui_requests();
         let api = self
             .editor_api
             .ok_or_else(|| "This plugin has no interface that RigWerk can open here.".to_owned())?;
@@ -173,17 +183,28 @@ impl ClapInstance {
             .gui()?
             .create
             .ok_or_else(|| "The plugin cannot create its interface.".to_owned())?;
-        if !unsafe { create(self.plugin, api.api.id().as_ptr(), api.floating) } {
+        self.core.host.begin_gui();
+        let created = unsafe { create(self.plugin, api.api.id().as_ptr(), api.floating) };
+        self.editor_open = created || self.core.host.gui_destroyed();
+        if !created || self.gui().is_err() {
+            self.close_editor();
             return Err("The plugin refused to create its interface.".to_owned());
         }
-        self.editor_open = true;
-        Ok(self.editor_size().unwrap_or(FALLBACK_SIZE))
+        let size = self.editor_size().unwrap_or(FALLBACK_SIZE);
+        if self.gui().is_err() {
+            self.close_editor();
+            return Err("The plugin closed its interface while creating it.".to_owned());
+        }
+        Ok(size)
     }
 
     pub fn editor_size(&self) -> Option<(u32, u32)> {
+        if !self.editor_open {
+            return None;
+        }
         let get_size = self.gui().ok()?.get_size?;
         let (mut width, mut height) = FALLBACK_SIZE;
-        if unsafe { get_size(self.plugin, &mut width, &mut height) } {
+        if unsafe { get_size(self.plugin, &mut width, &mut height) } && self.gui().is_ok() {
             Some((width.max(80), height.max(80)))
         } else {
             None
@@ -197,57 +218,74 @@ impl ClapInstance {
             return false;
         }
         match self.gui().ok().and_then(|gui| gui.set_scale) {
-            Some(set_scale) => unsafe { set_scale(self.plugin, scale) },
+            Some(set_scale) => (unsafe { set_scale(self.plugin, scale) }) && self.gui().is_ok(),
             None => false,
         }
     }
 
     pub fn attach_editor(&mut self, parent: ParentWindow, scale: f64) -> Result<(), String> {
-        let (api, specific) = parent_handle(parent);
-        if self.editor_api != Some(EditorApi::embedded(api)) {
-            return Err("The plugin's interface was not created for this window.".to_owned());
-        }
-        self.set_editor_scale(scale);
-        let gui = self.gui()?;
-        let window = clap_window {
-            api: api.id().as_ptr(),
-            specific,
-        };
-        if let Some(set_parent) = gui.set_parent {
-            if !unsafe { set_parent(self.plugin, &window) } {
-                return Err("The plugin could not attach its interface.".to_owned());
+        let attached = (|| {
+            let (api, specific) = parent_handle(parent);
+            if !self.editor_open || self.editor_api != Some(EditorApi::embedded(api)) {
+                return Err("The plugin's interface was not created for this window.".to_owned());
             }
+            self.set_editor_scale(scale);
+            let gui = self.gui()?;
+            let window = clap_window {
+                api: api.id().as_ptr(),
+                specific,
+            };
+            if let Some(set_parent) = gui.set_parent {
+                if !unsafe { set_parent(self.plugin, &window) } {
+                    return Err("The plugin could not attach its interface.".to_owned());
+                }
+            }
+            if !self.show_editor() {
+                return Err("The plugin could not show its interface.".to_owned());
+            }
+            Ok(())
+        })();
+        if attached.is_err() {
+            self.close_editor();
         }
-        self.show_editor();
-        Ok(())
+        attached
     }
 
     pub fn show_floating_editor(&mut self, title: &str, scale: f64) -> Result<(), String> {
-        if !self.editor_api.is_some_and(|api| api.floating) {
-            return Err("The plugin's interface was not created as its own window.".to_owned());
+        let shown = (|| {
+            if !self.editor_open || !self.editor_api.is_some_and(|api| api.floating) {
+                return Err("The plugin's interface was not created as its own window.".to_owned());
+            }
+            self.set_editor_scale(scale);
+            let gui = self.gui()?;
+            if let Some(suggest_title) = gui.suggest_title {
+                let title = CString::new(title.replace('\0', "")).unwrap_or_default();
+                unsafe { suggest_title(self.plugin, title.as_ptr() as *const c_char) };
+            }
+            if !self.show_editor() {
+                return Err("The plugin could not show its interface.".to_owned());
+            }
+            Ok(())
+        })();
+        if shown.is_err() {
+            self.close_editor();
         }
-        self.set_editor_scale(scale);
-        let gui = self.gui()?;
-        if let Some(suggest_title) = gui.suggest_title {
-            let title = CString::new(title.replace('\0', "")).unwrap_or_default();
-            unsafe { suggest_title(self.plugin, title.as_ptr() as *const c_char) };
-        }
-        let show = gui
-            .show
-            .ok_or_else(|| "The plugin cannot show its interface.".to_owned())?;
-        if !unsafe { show(self.plugin) } {
-            return Err("The plugin could not show its interface.".to_owned());
-        }
-        Ok(())
+        shown
     }
 
-    pub fn show_editor(&mut self) {
-        if let Some(show) = self.gui().ok().and_then(|gui| gui.show) {
-            let _ = unsafe { show(self.plugin) };
-        }
+    pub fn show_editor(&mut self) -> bool {
+        self.editor_open
+            && self
+                .gui()
+                .ok()
+                .and_then(|gui| gui.show)
+                .is_some_and(|show| (unsafe { show(self.plugin) }) && self.gui().is_ok())
     }
 
     pub fn hide_editor(&mut self) {
+        if !self.editor_open {
+            return;
+        }
         if let Some(hide) = self.gui().ok().and_then(|gui| gui.hide) {
             let _ = unsafe { hide(self.plugin) };
         }
@@ -264,6 +302,9 @@ impl ClapInstance {
         if !resizable {
             return ResizeHints::FIXED;
         }
+        let Ok(gui) = self.gui() else {
+            return ResizeHints::FIXED;
+        };
         let mut hints = clap_gui_resize_hints {
             can_resize_horizontally: true,
             can_resize_vertically: true,
@@ -274,6 +315,9 @@ impl ClapInstance {
         let read = gui
             .get_resize_hints
             .is_some_and(|get| unsafe { get(self.plugin, &mut hints) });
+        if self.gui().is_err() {
+            return ResizeHints::FIXED;
+        }
         if !read {
             return ResizeHints {
                 horizontal: true,
@@ -295,19 +339,25 @@ impl ClapInstance {
     /// The size the window must take: the adjusted size, or the editor's
     /// own when it will not resize.
     pub fn resize_editor(&mut self, width: u32, height: u32) -> (u32, u32) {
+        if !self.editor_open {
+            return (width, height);
+        }
         let current = self.editor_size().unwrap_or((width, height));
-        let Ok(gui) = self.gui() else {
-            return current;
-        };
         if !self.editor_resize_hints().resizable() {
             return current;
         }
+        let Ok(gui) = self.gui() else {
+            return current;
+        };
         let (mut adjusted_width, mut adjusted_height) = (width, height);
         if let Some(adjust) = gui.adjust_size {
             if !unsafe { adjust(self.plugin, &mut adjusted_width, &mut adjusted_height) } {
                 (adjusted_width, adjusted_height) = (width, height);
             }
         }
+        let Ok(gui) = self.gui() else {
+            return current;
+        };
         let accepted = gui.set_size.is_some_and(|set_size| unsafe {
             set_size(self.plugin, adjusted_width, adjusted_height)
         });
@@ -319,18 +369,21 @@ impl ClapInstance {
     }
 
     pub fn close_editor(&mut self) {
-        if !self.editor_open {
-            return;
-        }
-        if let Ok(gui) = self.gui() {
-            if let Some(hide) = gui.hide {
-                let _ = unsafe { hide(self.plugin) };
+        let open = std::mem::replace(&mut self.editor_open, false);
+        self.core.host.end_gui();
+        if open {
+            if let Some(gui) = unsafe { self.gui_ext.as_ref() } {
+                if !self.core.host.gui_destroyed() {
+                    if let Some(hide) = gui.hide {
+                        let _ = unsafe { hide(self.plugin) };
+                    }
+                }
+                if let Some(destroy) = gui.destroy {
+                    unsafe { destroy(self.plugin) };
+                }
             }
-            if let Some(destroy) = gui.destroy {
-                unsafe { destroy(self.plugin) };
-            }
         }
-        self.editor_open = false;
+        self.core.host.reset_gui_requests();
     }
 }
 

@@ -1,7 +1,17 @@
 use super::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, PeekMessageW, PostMessageW, MSG, PM_REMOVE,
+    DispatchMessageW, GetWindowTextW, PeekMessageW, PostMessageW, MSG, PM_REMOVE,
 };
+
+#[test]
+fn win32_frame_keeps_the_final_format_title() {
+    for title in ["Gain - VST3", "Gain - CLAP"] {
+        let frame = Win32Frame::create(title, (320, 240)).expect("create a Win32 frame");
+        let mut text = [0u16; 128];
+        let count = unsafe { GetWindowTextW(frame.hwnd, &mut text) };
+        assert_eq!(String::from_utf16_lossy(&text[..count as usize]), title);
+    }
+}
 
 #[cfg(target_os = "windows")]
 #[test]
