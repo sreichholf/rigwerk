@@ -1178,30 +1178,18 @@ impl AudioEngine {
 
     #[cfg(target_os = "linux")]
     fn apply_quantum_force(&mut self, frames: u32) {
-        use super::linux::pipewire::{QuantumForce, State};
+        use super::linux::pipewire::QuantumForce;
 
-        let previous = pipewire::read_forced_quantum();
-        let mut wrote = false;
-        let mut confirmed: Option<State> = None;
-        let mut restored = false;
-        match &previous {
-            Ok(value) => match pipewire::force_low_quantum(frames, *value) {
-                Ok(state) => {
-                    wrote = true;
-                    if state.is_none() {
-                        restored = pipewire::release_quantum().is_ok();
-                    }
-                    confirmed = state;
-                }
-                Err(error) => {
-                    self.note_quantum_failure(format!("PipeWire graph buffer not set: {error}"));
-                }
-            },
+        let (previous, confirmed) = match pipewire::force_low_quantum(frames) {
+            Ok((previous, confirmed)) => (Some(previous), confirmed),
             Err(error) => {
                 self.note_quantum_failure(format!("PipeWire graph buffer not set: {error}"));
+                (None, None)
             }
-        }
-        match pipewire::decide_quantum_force(previous.ok(), wrote, confirmed.is_some(), restored) {
+        };
+        let wrote = previous.is_some();
+        let restored = wrote && confirmed.is_none() && pipewire::release_quantum().is_ok();
+        match pipewire::decide_quantum_force(previous, wrote, confirmed.is_some(), restored) {
             QuantumForce::Owned { .. } => {
                 self.quantum_forced = true;
                 self.quantum_retry_at = None;

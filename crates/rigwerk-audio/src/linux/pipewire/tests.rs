@@ -167,6 +167,24 @@ pub fn two_live_owners_never_restore_each_other() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn quantum_updates_share_a_lock_until_the_owner_finishes() {
+    let runtime_dir =
+        std::env::temp_dir().join(format!("rigwerk-quantum-lock-{}", std::process::id()));
+    std::fs::create_dir(&runtime_dir).unwrap();
+    let first = super::open_quantum_lock(&runtime_dir).unwrap();
+    let second = super::open_quantum_lock(&runtime_dir).unwrap();
+    first.lock().unwrap();
+    let blocked = second.try_lock();
+    drop(first);
+    let acquired = second.try_lock();
+    drop(second);
+    std::fs::remove_dir_all(&runtime_dir).unwrap();
+    assert!(matches!(blocked, Err(std::fs::TryLockError::WouldBlock)));
+    assert!(acquired.is_ok());
+}
+
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn a_dead_owner_is_restored() {
     let dead = marker(42, 1, 0, 64);
