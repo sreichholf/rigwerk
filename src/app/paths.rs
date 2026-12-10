@@ -500,6 +500,7 @@ impl RigWerkApp {
             self.clear_sends_to(slot);
             self.push_log(format!("{name} now plays the input."), LogTone::Teal);
         }
+        self.cancel_match_paths();
         self.touch_session();
     }
 
@@ -741,6 +742,7 @@ impl RigWerkApp {
     /// muted, routed to no device.  Selects it.  Returns its slot.
     pub(crate) fn add_path(&mut self) -> Option<usize> {
         let slot = self.engine.add_path()?;
+        self.cancel_match_paths();
         let path = SignalPath {
             name: self.new_path_name(),
             colour: self.free_colour(),
@@ -870,6 +872,7 @@ impl RigWerkApp {
             }
         }
         let slot = self.engine.duplicate_path(source)?;
+        self.cancel_match_paths();
         let path = SignalPath {
             name: self.copy_name(&original.name),
             colour: self.free_colour(),
@@ -916,6 +919,7 @@ impl RigWerkApp {
         if !self.engine.remove_path(slot) {
             return false;
         }
+        self.cancel_match_paths();
         if self
             .plugin_gui
             .as_ref()
@@ -1485,6 +1489,7 @@ impl RigWerkApp {
         extra_outputs: Vec<ExtraOutputPref>,
         selected: usize,
     ) {
+        self.cancel_match_paths();
         let prefs: Vec<PathPref> = if prefs.is_empty() {
             vec![PathPref::default()]
         } else {
