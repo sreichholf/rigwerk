@@ -256,6 +256,16 @@ impl ChainRuntime {
         self.slots.iter().filter(|slot| slot.active()).count()
     }
 
+    /// A bypassed effect can still have work from its editor, and the
+    /// dry transition needs to finish even if the last wet effect failed.
+    pub fn needs_audio_service(&self) -> bool {
+        self.slots.iter().any(|slot| {
+            slot.was_processed
+                || slot.declick.is_active()
+                || (slot.plugin.is_some() && !slot.failed() && !slot.reload_wanted())
+        })
+    }
+
     pub fn has_unopened(&self) -> bool {
         self.slots.iter().any(|slot| slot.needs_open())
     }

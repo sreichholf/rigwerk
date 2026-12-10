@@ -878,7 +878,7 @@ pub mod fake {
 
     /// Calls `clap_host_params.request_flush`, as a plugin whose own
     /// editor changed a value does.
-    pub(super) fn request_flush() {
+    pub fn request_flush() {
         let request = host_params().request_flush.expect("request_flush");
         unsafe { request(last_host()) };
     }
