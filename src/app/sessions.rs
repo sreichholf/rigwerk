@@ -7,11 +7,15 @@ use crate::app::settings::{
 };
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
+use rigwerk_audio::WasapiOutputMode;
 
-/// The note and the click masks are not part of a session.
+/// Compares the session fields that affect the live setup on this platform.
 fn setup_key(session: &Session) -> String {
     let mut session = session.clone();
     session.note.clear();
+    if !cfg!(target_os = "windows") {
+        session.wasapi_output_mode = None;
+    }
     session.clock_output.click_mask = 0;
     for extra in &mut session.extra_outputs {
         extra.settings.click_mask = 0;
@@ -44,7 +48,11 @@ impl RigWerkApp {
             mute: self.mute,
             drift: self.drift,
             low_latency_output: self.low_latency_output,
-            wasapi_output_mode: Some(self.wasapi_output_mode),
+            wasapi_output_mode: Some(if cfg!(target_os = "windows") {
+                self.wasapi_output_mode
+            } else {
+                WasapiOutputMode::from_low_latency(self.low_latency_output)
+            }),
             bridge_buffer_mode: bridge_buffer_to_pref(self.bridge_buffer_mode),
             bridge_buffer_ms: self.bridge_buffer_ms,
             match_paths: self.saved_match_paths(&order),
@@ -274,9 +282,13 @@ impl RigWerkApp {
         self.input_channels = session.input_channels;
         self.mute = session.mute;
         self.drift = session.drift;
-        let mode = session.wasapi_output_mode.unwrap_or_else(|| {
-            rigwerk_audio::WasapiOutputMode::from_low_latency(session.low_latency_output)
-        });
+        // The Linux toggle was saved independently of the Windows mode.
+        let legacy_mode = WasapiOutputMode::from_low_latency(session.low_latency_output);
+        let mode = if cfg!(target_os = "windows") {
+            session.wasapi_output_mode.unwrap_or(legacy_mode)
+        } else {
+            legacy_mode
+        };
         self.set_wasapi_output_mode(mode);
         self.bridge_buffer_mode = bridge_buffer_from_pref(session.bridge_buffer_mode);
         self.bridge_buffer_ms = session.bridge_buffer_ms;

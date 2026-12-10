@@ -263,6 +263,35 @@ fn saving_and_applying_a_session_round_trips_the_mix() {
         .any(|line| line.contains("Loaded session")));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_session_uses_the_saved_low_latency_toggle() {
+    use rigwerk_audio::WasapiOutputMode;
+
+    let mut app = test_app();
+    app.devices.asio_idx = 0;
+    app.devices.use_asio_input = true;
+    app.devices.output_idx = 0;
+
+    for low_latency in [false, true] {
+        let stale_mode = WasapiOutputMode::from_low_latency(!low_latency);
+        app.wasapi_output_mode = stale_mode;
+        app.set_low_latency_output(low_latency);
+        app.save_session();
+        assert_eq!(
+            app.sessions[0].wasapi_output_mode,
+            Some(WasapiOutputMode::from_low_latency(low_latency))
+        );
+
+        // An older Linux session could store the stale mode beside the toggle.
+        app.sessions[0].wasapi_output_mode = Some(stale_mode);
+        app.set_low_latency_output(!low_latency);
+        app.apply_session(0);
+        assert_eq!(app.low_latency_output, low_latency);
+        assert!(!app.session_edited());
+    }
+}
+
 #[test]
 fn an_old_session_output_buffer_follows_the_input_buffer() {
     let mut app = test_app();
