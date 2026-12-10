@@ -508,6 +508,38 @@ fn a_saved_session_is_edited_when_the_gain_changes() {
 }
 
 #[test]
+fn starting_a_new_session_skips_saved_untitled_names() {
+    let mut app = test_app();
+    app.start_new_session();
+    app.set_input_gain(3.0);
+    app.save_session();
+    app.start_new_session();
+    app.set_input_gain(6.0);
+    app.save_session();
+
+    app.start_new_session();
+
+    assert_eq!(app.session_name, "Untitled session 3");
+    assert_eq!(app.selected_session, None);
+    assert_eq!(app.input_gain, 6.0);
+    app.set_input_gain(9.0);
+    app.save_session();
+    let sessions: Vec<_> = app
+        .sessions
+        .iter()
+        .map(|session| (session.name.as_str(), session.input_gain))
+        .collect();
+    assert_eq!(
+        sessions,
+        [
+            ("Untitled session 3", 9.0),
+            ("Untitled session 2", 6.0),
+            ("Untitled session", 3.0)
+        ]
+    );
+}
+
+#[test]
 fn the_edited_flag_refreshes_after_an_edit_save_load_and_rename() {
     let mut app = test_app();
     app.devices.asio_idx = 0;

@@ -92,7 +92,7 @@ impl RigWerkApp {
     }
 
     pub(crate) fn start_new_session(&mut self) {
-        self.session_name = t!("common.untitled_session").into_owned();
+        self.session_name = self.unused_session_name("");
         self.selected_session = None;
         self.cancel_confirm();
         self.touch_session();
