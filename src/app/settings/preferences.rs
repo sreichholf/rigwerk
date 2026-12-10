@@ -782,7 +782,8 @@ pub(crate) fn page_from_key(key: &str) -> Page {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct StoredCounts {
-    sessions: Vec<IgnoredAny>,
+    #[serde(deserialize_with = "placeholder_unreadable")]
+    sessions: Vec<StoredSessionCounts>,
     plugins: Vec<IgnoredAny>,
     followers: Vec<IgnoredAny>,
     /// An unreadable path contributes no effects.  The others still count.
@@ -790,6 +791,28 @@ struct StoredCounts {
     paths: Vec<StoredPathCounts>,
     /// Set when a measurement was stored, readable or not.
     measured_latency: Option<IgnoredAny>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct StoredSessionCounts {
+    /// Pairs the entry with the loaded session it became.
+    name: String,
+    plugins: Vec<IgnoredAny>,
+    followers: Vec<IgnoredAny>,
+    #[serde(deserialize_with = "skip_unreadable")]
+    paths: Vec<StoredPathCounts>,
+    #[serde(skip)]
+    unreadable: bool,
+}
+
+impl Placeholder for StoredSessionCounts {
+    fn placeholder() -> Self {
+        Self {
+            unreadable: true,
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -951,13 +974,27 @@ pub(crate) fn load_preferences(raw: Option<&str>, backup_key: &str) -> LoadedPre
     // Before sanitizing: a cap drop, and a duplicate virtual output, are
     // not unreadable entries.
     let sessions_loaded = preferences.sessions.len();
-    let plugins_loaded = preferences.plugins.len()
+    let loaded_session_names: Vec<String> = preferences
+        .sessions
+        .iter()
+        .map(|session| session.name.clone())
+        .collect();
+    let mut plugins_loaded = preferences.plugins.len()
         + preferences
             .paths
             .iter()
             .map(|path| path.plugins.len())
             .sum::<usize>();
-    let extra_outputs_loaded = preferences.extra_outputs.len();
+    let mut extra_outputs_loaded = preferences.extra_outputs.len();
+    for session in &preferences.sessions {
+        plugins_loaded += session.plugins.len()
+            + session
+                .paths
+                .iter()
+                .map(|path| path.plugins.len())
+                .sum::<usize>();
+        extra_outputs_loaded += session.extra_outputs.len();
+    }
     // Sanitizing can still drop a measurement that parsed.
     sanitize_preferences(&mut preferences);
     // After the cap, so a path past it is not reported as kept.
@@ -977,14 +1014,34 @@ pub(crate) fn load_preferences(raw: Option<&str>, backup_key: &str) -> LoadedPre
         }
     }
     let skipped_sessions = counts.sessions.len().saturating_sub(sessions_loaded);
-    let stored_plugins = counts.plugins.len()
+    let mut stored_plugins = counts.plugins.len()
         + counts
             .paths
             .iter()
             .map(|path| path.plugins.len())
             .sum::<usize>();
+    let mut stored_extra_outputs = counts.followers.len();
+    // A skipped session is reported once, not again by its effects and
+    // outputs.  The loaded sessions keep their stored order.
+    let mut loaded_names = loaded_session_names.iter().peekable();
+    for session in &counts.sessions {
+        if session.unreadable
+            || loaded_names
+                .next_if(|name| **name == session.name)
+                .is_none()
+        {
+            continue;
+        }
+        stored_plugins += session.plugins.len()
+            + session
+                .paths
+                .iter()
+                .map(|path| path.plugins.len())
+                .sum::<usize>();
+        stored_extra_outputs += session.followers.len();
+    }
     let skipped_plugins = stored_plugins.saturating_sub(plugins_loaded);
-    let skipped_extra_outputs = counts.followers.len().saturating_sub(extra_outputs_loaded);
+    let skipped_extra_outputs = stored_extra_outputs.saturating_sub(extra_outputs_loaded);
     let skipped_measurements =
         usize::from(counts.measured_latency.is_some() && preferences.measured_latency.is_none());
     if let Some(skipped) = skipped_summary(
