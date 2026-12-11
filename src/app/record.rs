@@ -10,8 +10,8 @@ use crate::app::file_input::InputSource;
 use crate::app::settings::ExtraOutputPref;
 use crate::app::{LogTone, RigWerkApp};
 use rigwerk_audio::{
-    is_vb_cable_render, DryInput, DryTake, EngineState, RecordPhase, RecordSource, RecordStatus,
-    TakeStart,
+    dry_take_path, is_vb_cable_render, DryInput, DryTake, EngineState, RecordEvent, RecordPhase,
+    RecordSource, RecordStatus, TakeStart,
 };
 
 pub(crate) fn default_record_folder() -> String {
@@ -64,30 +64,9 @@ pub(crate) fn sanitize_take_name(name: &str) -> String {
     }
 }
 
-/// This only stats.  It does not create the file or the folder.  A name
-/// whose dry take is still on disk is skipped too, so neither file is
-/// overwritten.
-pub(crate) fn recording_path(folder: &Path, session_name: &str, stamp: &str) -> PathBuf {
+fn recording_path(folder: &Path, session_name: &str, stamp: &str) -> PathBuf {
     let stem = format!("{} {stamp}", sanitize_take_name(session_name));
-    let mut path = folder.join(format!("{stem}.wav"));
-    let mut suffix = 2u32;
-    while path.exists() || dry_take_path(&path).exists() {
-        path = folder.join(format!("{stem}-{suffix}.wav"));
-        if suffix == u32::MAX {
-            break;
-        }
-        suffix += 1;
-    }
-    path
-}
-
-/// `<take name> dry.wav`, beside the take.
-pub(crate) fn dry_take_path(take: &Path) -> PathBuf {
-    let stem = take
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "take".to_owned());
-    take.with_file_name(format!("{stem} dry.wav"))
+    folder.join(format!("{stem}.wav"))
 }
 
 pub(crate) fn dry_input_label(input: Option<DryInput>) -> String {
@@ -281,16 +260,32 @@ impl RigWerkApp {
         take_label(&self.engine.recording_status())
     }
 
-    /// Also notes a finished take's dry file for *Reamp this take*.
     pub(crate) fn engine_recording_status(&mut self) -> RecordStatus {
         let status = self.engine.recording_status();
-        // A finished take replaces the remembered dry file, including
-        // with none.  An idle recorder with no take, as after a bridge
-        // restart, leaves it alone.
-        if status.phase == RecordPhase::Idle && status.path.is_some() {
-            self.last_dry_take = status.dry_path.as_deref().map(PathBuf::from);
-        }
+        self.poll_recording();
         status
+    }
+
+    pub(crate) fn poll_recording(&mut self) {
+        for event in self.engine.recording_events() {
+            match event {
+                RecordEvent::Opened { path, dry_path } => {
+                    let message = match dry_path {
+                        Some(dry_path) => format!("Recording to {path} and {dry_path}."),
+                        None => format!("Recording to {path}."),
+                    };
+                    self.push_log(message, LogTone::Green);
+                }
+                RecordEvent::Finished { dry_path } => self.last_dry_take = dry_path,
+                RecordEvent::Failed(error) => {
+                    self.push_log(format!("Recording failed. {error}"), LogTone::Red);
+                }
+                RecordEvent::SourceChanged => self.push_log(
+                    "Recording stopped because its output changed.",
+                    LogTone::Amber,
+                ),
+            }
+        }
     }
 
     /// The last finished take's dry file, while it is on disk.
@@ -349,23 +344,8 @@ impl RigWerkApp {
                     dry.clone(),
                     start,
                 ));
-        if armed {
-            let message = match &dry {
-                Some(dry) => format!(
-                    "Recording to {} and {}.",
-                    path.display(),
-                    dry.path.display()
-                ),
-                None => format!("Recording to {}.", path.display()),
-            };
-            self.push_log(message, LogTone::Green);
-        } else {
-            let message = self
-                .engine
-                .recording_status()
-                .error
-                .unwrap_or_else(|| "Could not start recording.".to_owned());
-            self.push_log(message, LogTone::Red);
+        if !armed {
+            self.push_log("Could not start recording.", LogTone::Red);
         }
     }
 

@@ -82,10 +82,11 @@ impl<T> ExtraOutputSlots<T> {
                 continue;
             }
             let owned = self.slots[slot].is_some() || self.retry_at[slot].is_some();
-            if self.slots[slot].take().is_some() {
+            if self.slots[slot].is_some() {
                 // The clock callback may still finish a push.  The next open
                 // resets the ring.
-                stop_feeding(shared, slot);
+                shared.stop_extra_output(slot);
+                self.slots[slot] = None;
             }
             // A slot still wanted keeps its backoff.  One that left clears
             // `missing` only if this table owned it.
@@ -112,8 +113,8 @@ impl<T> ExtraOutputSlots<T> {
                 // Lost device.  A PipeWire stream connects asynchronously, so
                 // an immediate reopen would fail again every tick.  The slot
                 // stays missing until the backoff.
-                self.slots[slot].take();
-                stop_feeding(shared, slot);
+                shared.stop_extra_output(slot);
+                self.slots[slot] = None;
                 self.retry_at[slot] = Some(now + RETRY_AFTER);
                 continue;
             }
@@ -157,19 +158,13 @@ impl<T> ExtraOutputSlots<T> {
 
     pub fn close_all(&mut self, shared: &Shared) {
         for slot in 0..MAX_EXTRA_OUTPUTS {
-            if self.slots[slot].take().is_some() {
-                stop_feeding(shared, slot);
+            if self.slots[slot].is_some() {
+                shared.stop_extra_output(slot);
+                self.slots[slot] = None;
             }
             self.retry_at[slot] = None;
         }
     }
-}
-
-fn stop_feeding(shared: &Shared, slot: usize) {
-    shared
-        .extra_output_ring_active(slot)
-        .store(false, Ordering::Release);
-    shared.extra_output_bus(slot).set_playback_rate(0);
 }
 
 /// A PipeWire node is not one of these: duplex links it, and the native

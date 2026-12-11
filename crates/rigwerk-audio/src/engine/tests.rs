@@ -167,8 +167,27 @@ pub fn arm_recording_refuses_a_clock_with_no_opened_endpoint() {
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn arm_recording_uses_the_extra_outputs_opened_rate() {
+    use crate::{ExtraOutputLink, ExtraOutputPlan, OutputDeviceSettings};
+
+    #[cfg(target_os = "linux")]
+    const DEVICE: &str = "alsa:speakers";
+    #[cfg(target_os = "windows")]
+    const DEVICE: &str = "wasapi:speakers";
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    const DEVICE: &str = "coreaudio:speakers";
+
     let engine = AudioEngine::new(48_000);
     let path = recording_file("extra-output-rate");
+    let duplex_path = recording_file("extra-output-graph-rate");
+    let mut plan = ExtraOutputPlan {
+        count: 1,
+        ..Default::default()
+    };
+    plan.slots[0] = ExtraOutputLink {
+        device_id: DEVICE.to_owned(),
+        ..Default::default()
+    };
+    engine.set_extra_outputs(&[OutputDeviceSettings::default()], &plan, &[]);
     engine
         .shared
         .set_output(44_100, 64, crate::OutputMode::Standard, "test");
@@ -189,7 +208,7 @@ pub fn arm_recording_uses_the_extra_outputs_opened_rate() {
         TakeStart::Now
     ));
 
-    engine.shared.extra_output_bus(0).set_playback_rate(48_000);
+    assert!(engine.shared.open_extra_output_stream(0, DEVICE, 48_000));
     assert!(engine.arm_recording(
         path.clone(),
         RecordSource::ExtraOutput(0),
@@ -204,10 +223,10 @@ pub fn arm_recording_uses_the_extra_outputs_opened_rate() {
 
     // In-graph duplex extra outputs are written at the graph rate, with no
     // resampler.  That is the one fallback to the clock rate.
-    engine.shared.extra_output_bus(0).set_playback_rate(0);
+    engine.shared.stop_extra_output(0);
     engine.shared.direct.store(true, Ordering::Relaxed);
     assert!(engine.arm_recording(
-        path.clone(),
+        duplex_path.clone(),
         RecordSource::ExtraOutput(0),
         None,
         TakeStart::Now
@@ -224,6 +243,52 @@ pub fn arm_recording_uses_the_extra_outputs_opened_rate() {
         None,
         TakeStart::Now
     ));
+    let _ = std::fs::remove_file(path);
+    let _ = std::fs::remove_file(duplex_path);
+}
+
+/// The stream still open for the slot's last node would stop the take when
+/// the native bridge closes it.
+#[cfg(target_os = "linux")]
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn arm_recording_waits_for_the_node_the_slot_now_names() {
+    use crate::{ExtraOutputLink, ExtraOutputPlan, OutputDeviceSettings};
+
+    let engine = AudioEngine::new(48_000);
+    let path = recording_file("extra-output-node");
+    let link = |node: &str| ExtraOutputLink {
+        device_id: format!("pipewire:{node}"),
+        node_name: node.to_owned(),
+        ..Default::default()
+    };
+    let mut plan = ExtraOutputPlan {
+        count: 1,
+        ..Default::default()
+    };
+    plan.slots[0] = link("headphones");
+    engine.set_extra_outputs(&[OutputDeviceSettings::default()], &plan, &[]);
+    assert!(engine
+        .shared
+        .open_extra_output_stream(0, "headphones", 48_000));
+
+    plan.slots[0] = link("speakers");
+    engine.set_extra_outputs(&[OutputDeviceSettings::default()], &plan, &[]);
+    engine.shared.extra_outputs[0].set_channels(2);
+    let source = RecordSource::ExtraOutput(0);
+    assert!(!engine.arm_recording(path.clone(), source, None, TakeStart::Now));
+    assert!(!engine
+        .shared
+        .open_extra_output_stream(0, "headphones", 48_000));
+
+    engine.shared.stop_extra_output(0);
+    assert!(engine
+        .shared
+        .open_extra_output_stream(0, "speakers", 48_000));
+    assert!(engine.arm_recording(path.clone(), source, None, TakeStart::Now));
+    wait_until_recording(&engine);
+    assert_eq!(engine.recording_status().rate, 48_000);
+    engine.disarm_recording();
+    wait_until_idle(&engine);
     let _ = std::fs::remove_file(path);
 }
 

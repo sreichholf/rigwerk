@@ -23,9 +23,10 @@ use super::linux::pipewire;
 use super::linux::sink_monitor::SinkMonitor;
 use super::metronome::{click_level_gain, ClickRhythm};
 use super::nam::{NamPark, NamStack, PreparedNam};
-use super::output_map::{AlignmentReport, OutputDeviceSettings, MAX_EXTRA_OUTPUTS};
+use super::output_map::{AlignmentReport, OutputDeviceSettings};
 use super::path::{DspTime, PathMix, PathState, MAX_PATHS};
 use super::plugins::{PluginPref, PluginView, SlotPark};
+use super::record::Recorder;
 use super::shared::ExtraOutputPlan;
 use super::shared::Shared;
 use super::types::{BufferMode, EngineState, Snapshot, StartConfig};
@@ -96,6 +97,7 @@ pub struct AudioEngine {
     input_file: Option<InputFileInfo>,
     /// A reopen that failed, for the UI to show once.
     input_file_error: Option<String>,
+    finishing_recorders: Vec<Arc<Recorder>>,
 }
 
 impl AudioEngine {
@@ -112,6 +114,7 @@ impl AudioEngine {
             run_id: 1,
             input_file: None,
             input_file_error: None,
+            finishing_recorders: Vec::new(),
             stop: Arc::new(AtomicBool::new(false)),
             handle: None,
             lingering: Vec::new(),
@@ -795,19 +798,15 @@ impl AudioEngine {
         dry: Option<crate::record::DryTake>,
         start: crate::record::TakeStart,
     ) -> bool {
-        let (rate, channels) = match &source {
+        let (rate, channels) = match source {
             crate::record::RecordSource::Clock => (
                 self.shared.output_rate.load(Ordering::Relaxed),
                 self.shared.clock_output.channels() as usize,
             ),
             crate::record::RecordSource::ExtraOutput(slot) => {
-                if *slot >= MAX_EXTRA_OUTPUTS {
-                    return false;
-                }
-                (
-                    self.extra_output_recording_rate(*slot),
-                    self.shared.extra_outputs[*slot].channels() as usize,
-                )
+                return self
+                    .shared
+                    .arm_extra_output_recording(slot, path, dry, start);
             }
         };
         if rate == 0 || channels == 0 {
@@ -840,19 +839,15 @@ impl AudioEngine {
         self.shared.recorder.status()
     }
 
-    /// The opened device rate.  With none, the clock rate is used only for
-    /// an in-graph duplex extra output, which does not resample.  A missing
-    /// generic rate is not guessed.
-    fn extra_output_recording_rate(&self, slot: usize) -> u32 {
-        let opened = self.shared.extra_output_bus(slot).playback_rate();
-        if opened > 0 {
-            return opened;
-        }
-        if self.shared.direct.load(Ordering::Relaxed) {
-            self.shared.output_rate.load(Ordering::Relaxed)
-        } else {
-            0
-        }
+    pub fn recording_events(&mut self) -> Vec<crate::RecordEvent> {
+        let mut events = Vec::new();
+        self.finishing_recorders.retain(|recorder| {
+            let pending = recorder.writer_pending();
+            events.extend(recorder.take_events());
+            pending
+        });
+        events.extend(self.shared.recorder.take_events());
+        events
     }
 
     /// Older bridges keep the `Arc` they were started with.
@@ -861,6 +856,8 @@ impl AudioEngine {
         // do not move: the UI reinstalls them because `run_id` changed.
         // Parked kernels are dropped here, on the UI thread.
         self.disarm_recording();
+        self.finishing_recorders
+            .push(Arc::clone(&self.shared.recorder));
         self.run_id = self.run_id.wrapping_add(1);
         self.nam_park.flush();
         self.cab_park.flush();
@@ -1289,6 +1286,16 @@ impl Drop for AudioEngine {
             } else {
                 alive = true;
             }
+        }
+        let deadline = Instant::now() + DROP_STOP_WAIT;
+        while Instant::now() < deadline
+            && (self.shared.recorder.writer_pending()
+                || self
+                    .finishing_recorders
+                    .iter()
+                    .any(|recorder| recorder.writer_pending()))
+        {
+            thread::sleep(Duration::from_millis(5));
         }
         if alive {
             // Teardown drops the mixer on that thread and parks models.

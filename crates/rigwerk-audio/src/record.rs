@@ -19,7 +19,7 @@
 //! generic extra output past eight channels shares one lane for the rest,
 //! so its take keeps the click (`extra_output::bus`).
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{
@@ -80,6 +80,12 @@ pub struct DryTake {
     pub input: DryInput,
 }
 
+pub fn dry_take_path(take: &Path) -> PathBuf {
+    let mut name = take.file_stem().unwrap_or_default().to_os_string();
+    name.push(" dry.wav");
+    take.with_file_name(name)
+}
+
 /// When an armed take writes its first frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TakeStart {
@@ -129,6 +135,18 @@ pub struct RecordStatus {
     pub dry_path: Option<String>,
 }
 
+pub enum RecordEvent {
+    Opened {
+        path: String,
+        dry_path: Option<String>,
+    },
+    Finished {
+        dry_path: Option<PathBuf>,
+    },
+    Failed(String),
+    SourceChanged,
+}
+
 /// Float WAVEFORMATEXTENSIBLE header, through the data-size field.
 const HEADER_LEN: u64 = 68;
 const RIFF_SIZE_OFFSET: u64 = 4;
@@ -157,7 +175,6 @@ struct TakeRequest {
     path: PathBuf,
     rate: u32,
     channels: usize,
-    source: RecordSource,
     dry: Option<DryTake>,
 }
 
@@ -168,6 +185,7 @@ struct Meta {
     error: Option<String>,
     path: Option<String>,
     dry_path: Option<String>,
+    events: Vec<RecordEvent>,
 }
 
 struct Inner {
@@ -209,6 +227,7 @@ impl Inner {
                 error: None,
                 path: None,
                 dry_path: None,
+                events: Vec::new(),
             }),
         }
     }
@@ -362,7 +381,9 @@ impl Drop for Publish<'_> {
             free_ring(self.inner);
             let mut meta = lock_meta(&self.inner.meta);
             if meta.error.is_none() {
-                meta.error = Some("recording stopped unexpectedly".to_owned());
+                let message = "recording stopped unexpectedly".to_owned();
+                meta.error = Some(message.clone());
+                meta.events.push(RecordEvent::Failed(message));
             }
             terminal = PHASE_FAILED;
         }
@@ -422,6 +443,7 @@ impl Recorder {
         let _hold = Inflight(&inner.inflight);
         // After the SeqCst load, so this take's `held` is visible.
         if inner.phase.load(Ordering::SeqCst) != PHASE_RECORDING
+            || inner.stop.load(Ordering::Acquire)
             || inner.held.load(Ordering::Relaxed)
         {
             return;
@@ -467,6 +489,9 @@ impl Recorder {
         // A disarm from the previous take must not stick.  Anything set
         // after this store belongs to the take we just accepted.
         self.inner.stop.store(false, Ordering::Release);
+        self.inner
+            .source
+            .store(encode_source(source), Ordering::Release);
         self.inner.frames.store(0, Ordering::Relaxed);
         self.inner.overruns.store(0, Ordering::Relaxed);
         self.inner.rate.store(rate, Ordering::Relaxed);
@@ -474,13 +499,12 @@ impl Recorder {
         {
             let mut meta = lock_meta(&self.inner.meta);
             meta.error = None;
-            meta.path = Some(path.display().to_string());
-            meta.dry_path = dry.as_ref().map(|dry| dry.path.display().to_string());
+            meta.path = None;
+            meta.dry_path = None;
             meta.request = Some(TakeRequest {
                 path,
                 rate,
                 channels,
-                source,
                 dry,
             });
         }
@@ -516,11 +540,38 @@ impl Recorder {
     #[inline]
     pub fn is_recording(&self) -> bool {
         self.inner.phase.load(Ordering::Relaxed) == PHASE_RECORDING
+            && !self.inner.stop.load(Ordering::Acquire)
     }
 
     /// Returns immediately.  Does not join and does not write.
     pub fn disarm(&self) {
         self.inner.stop.store(true, Ordering::Release);
+    }
+
+    /// Called before a slot changes identity or stops serving its device.
+    pub(crate) fn disarm_extra_output(&self, slot: usize) -> bool {
+        if self.writer_pending()
+            && self.inner.source.load(Ordering::Acquire)
+                == encode_source(RecordSource::ExtraOutput(slot))
+            && !self.inner.stop.swap(true, Ordering::AcqRel)
+        {
+            lock_meta(&self.inner.meta)
+                .events
+                .push(RecordEvent::SourceChanged);
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn writer_pending(&self) -> bool {
+        matches!(
+            self.inner.phase.load(Ordering::Acquire),
+            PHASE_ARMING | PHASE_RECORDING | PHASE_FINISHING
+        )
+    }
+
+    pub(crate) fn take_events(&self) -> Vec<RecordEvent> {
+        std::mem::take(&mut lock_meta(&self.inner.meta).events)
     }
 
     pub fn status(&self) -> RecordStatus {
@@ -616,6 +667,7 @@ fn lock_meta(meta: &Mutex<Meta>) -> MutexGuard<'_, Meta> {
 fn note_error(inner: &Inner, message: &str) {
     let mut meta = lock_meta(&inner.meta);
     meta.error = Some(message.to_owned());
+    meta.events.push(RecordEvent::Failed(message.to_owned()));
 }
 
 /// Spawn failed on the caller: no writer will publish the phase.
@@ -640,7 +692,7 @@ fn take_request(inner: &Inner) -> Option<TakeRequest> {
 }
 
 fn record_take(inner: &Inner, publish: &mut Publish<'_>) {
-    let Some(request) = take_request(inner) else {
+    let Some(mut request) = take_request(inner) else {
         publish.terminal = PHASE_IDLE;
         return;
     };
@@ -652,33 +704,37 @@ fn record_take(inner: &Inner, publish: &mut Publish<'_>) {
         publish.terminal = PHASE_IDLE;
         return;
     }
-    let mut take = match WavOut::create(&request.path, request.rate, request.channels) {
-        Ok(take) => take,
+    let (mut take, mut dry) = match open_take_files(&mut request) {
+        Ok(files) => files,
         Err(err) => {
             fail_writer(inner, publish, &err.to_string());
             return;
         }
     };
     let dry_input = request.dry.as_ref().map(|dry| dry.input);
-    let mut dry = match &request.dry {
-        Some(dry) => match WavOut::create(&dry.path, request.rate, dry.input.channels()) {
-            Ok(file) => Some(file),
-            Err(err) => {
-                fail_writer(inner, publish, &format!("dry take: {err}"));
-                return;
-            }
-        },
-        None => None,
-    };
     if inner.stop.load(Ordering::Acquire) {
+        drop(take);
+        drop(dry);
+        let _ = fs::remove_file(&request.path);
+        if let Some(dry) = &request.dry {
+            let _ = fs::remove_file(&dry.path);
+        }
         publish.terminal = PHASE_IDLE;
         return;
     }
 
+    {
+        let path = request.path.display().to_string();
+        let dry_path = request
+            .dry
+            .as_ref()
+            .map(|dry| dry.path.display().to_string());
+        let mut meta = lock_meta(&inner.meta);
+        meta.path = Some(path.clone());
+        meta.dry_path = dry_path.clone();
+        meta.events.push(RecordEvent::Opened { path, dry_path });
+    }
     let mut guard = RingGuard::publish(inner, request.rate, request.channels, dry_input);
-    inner
-        .source
-        .store(encode_source(request.source), Ordering::Release);
     inner.rate.store(request.rate, Ordering::Relaxed);
     inner.channels.store(request.channels, Ordering::Relaxed);
     inner.frames.store(0, Ordering::Relaxed);
@@ -733,6 +789,9 @@ fn record_take(inner: &Inner, publish: &mut Publish<'_>) {
     }
     drop(take);
     drop(dry);
+    lock_meta(&inner.meta).events.push(RecordEvent::Finished {
+        dry_path: request.dry.map(|dry| dry.path),
+    });
     publish.terminal = PHASE_IDLE;
 }
 
@@ -744,15 +803,12 @@ struct WavOut {
 }
 
 impl WavOut {
-    fn create(path: &Path, rate: u32, channels: usize) -> io::Result<Self> {
-        ensure_parent(path)?;
-        let mut file = File::create(path)?;
-        file.write_all(&wav_header(rate, channels)?)?;
-        Ok(Self {
+    fn new(file: File) -> Self {
+        Self {
             file,
             pending: Vec::with_capacity(PENDING_BYTES),
             data_bytes: 0,
-        })
+        }
     }
 
     fn put(&mut self, samples: &[f32]) -> io::Result<()> {
@@ -778,6 +834,97 @@ impl WavOut {
     fn patch(&mut self) -> io::Result<()> {
         patch_sizes(&mut self.file, self.data_bytes)
     }
+}
+
+fn take_with_suffix(path: &Path, suffix: u32) -> PathBuf {
+    if suffix == 1 {
+        return path.to_owned();
+    }
+    let mut name = path.file_stem().unwrap_or_default().to_os_string();
+    name.push(format!("-{suffix}"));
+    if let Some(extension) = path.extension() {
+        name.push(".");
+        name.push(extension);
+    }
+    path.with_file_name(name)
+}
+
+fn open_take_files(request: &mut TakeRequest) -> io::Result<(WavOut, Option<WavOut>)> {
+    let wet_header = wav_header(request.rate, request.channels)?;
+    let dry_header = request
+        .dry
+        .as_ref()
+        .map(|dry| wav_header(request.rate, dry.input.channels()))
+        .transpose()?;
+    let original_companion = dry_take_path(&request.path);
+    ensure_parent(&request.path)?;
+    if let Some(dry) = &request.dry {
+        if dry.path == request.path {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the take and dry take need separate paths",
+            ));
+        }
+        ensure_parent(&dry.path)?;
+    }
+    for suffix in 1..=u32::MAX {
+        let path = take_with_suffix(&request.path, suffix);
+        let companion = dry_take_path(&path);
+        let dry_path = request.dry.as_ref().map(|dry| {
+            if dry.path == original_companion {
+                companion.clone()
+            } else {
+                take_with_suffix(&dry.path, suffix)
+            }
+        });
+        if dry_path.is_none() {
+            match fs::symlink_metadata(&companion) {
+                Ok(_) => continue,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let mut wet = match File::create_new(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        };
+        let mut dry = match dry_path.as_ref().map(File::create_new).transpose() {
+            Ok(file) => file,
+            Err(error) => {
+                drop(wet);
+                fs::remove_file(&path)?;
+                if error.kind() == io::ErrorKind::AlreadyExists {
+                    continue;
+                }
+                return Err(error);
+            }
+        };
+        let written = wet.write_all(&wet_header).and_then(|()| {
+            if let Some((file, header)) = dry.as_mut().zip(dry_header.as_ref()) {
+                file.write_all(header)?;
+            }
+            Ok(())
+        });
+        if let Err(error) = written {
+            drop(wet);
+            drop(dry);
+            let _ = fs::remove_file(&path);
+            if let Some(dry_path) = dry_path {
+                let _ = fs::remove_file(dry_path);
+            }
+            return Err(error);
+        }
+        request.path = path;
+        if let Some((request, path)) = request.dry.as_mut().zip(dry_path) {
+            request.path = path;
+        }
+        return Ok((WavOut::new(wet), dry.map(WavOut::new)));
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not find an available take name",
+    ))
 }
 
 /// The dry take's sizes are patched even when the take's patch fails.

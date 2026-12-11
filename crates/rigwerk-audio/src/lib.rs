@@ -169,7 +169,10 @@ pub use plugins::MAX_EFFECTS;
 pub use plugins::{
     PluginFormat, PluginLog, PluginLogSeverity, PluginParamView, PluginPref, PluginView,
 };
-pub use record::{DryInput, DryTake, RecordPhase, RecordSource, RecordStatus, TakeStart};
+pub use record::{
+    dry_take_path, DryInput, DryTake, RecordEvent, RecordPhase, RecordSource, RecordStatus,
+    TakeStart,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub use shared::claim_main_thread;
 pub use shared::CallbackFailure;

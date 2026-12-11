@@ -308,6 +308,7 @@ impl RigWerkApp {
         self.push_paths_to_engine();
         self.push_devices_to_engine();
         self.engine.poll();
+        self.poll_recording();
         self.snapshot = self.engine.snapshot();
         self.poll_loudness_measurement();
         #[cfg(target_os = "linux")]

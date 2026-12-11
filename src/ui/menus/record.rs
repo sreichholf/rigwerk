@@ -19,7 +19,10 @@ impl RigWerkApp {
         );
         let running = self.engine_state() == EngineState::Running || recording;
         let label = take_label(&status);
-        let text = if recording {
+        // A failed take is shown until the next one; a stopped bridge
+        // says why the button is off instead.
+        let failed = running && !recording && status.error.is_some();
+        let text = if recording || failed {
             colours.error
         } else {
             colours.text
@@ -42,10 +45,12 @@ impl RigWerkApp {
             .inner;
         let reason = if recording {
             t!("menus.record.stop_hover").to_string()
-        } else if running {
-            t!("menus.record.record_hover").to_string()
-        } else {
+        } else if !running {
             t!("menus.record.start_hover").to_string()
+        } else if let Some(error) = &status.error {
+            error.clone()
+        } else {
+            t!("menus.record.record_hover").to_string()
         };
         let button = disabled_reason(button, &reason);
         if button.clicked() {
@@ -85,6 +90,13 @@ impl RigWerkApp {
                 .font(font(Face::Sans, TypeRole::Secondary))
                 .color(colours.text2),
         );
+        if let Some(error) = &status.error {
+            ui.label(
+                RichText::new(error)
+                    .font(font(Face::Sans, TypeRole::Secondary))
+                    .color(colours.error_text),
+            );
+        }
         if status.overruns > 0 {
             ui.label(
                 RichText::new(lost_samples_label(status.overruns))

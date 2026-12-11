@@ -81,7 +81,9 @@ pub fn open_extra_output(
         .map_err(|error| format!("Starting extra output: {error}"))?;
     // The opened device rate.  The ring's source rate stays the clock rate,
     // which is not what this stream plays when the two differ.
-    shared.extra_output_bus(slot).set_playback_rate(rate);
+    if !shared.open_extra_output_stream(slot, device_id, rate) {
+        return Err("The extra output changed while it was opening".to_owned());
+    }
     Ok(OpenedExtraOutput { _stream: stream })
 }
 
