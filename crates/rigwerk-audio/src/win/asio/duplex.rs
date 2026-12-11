@@ -159,8 +159,9 @@ pub fn run_asio_duplex_bridge(
         input_channels, output_channels, buffer_frames, rate
     ));
 
+    // The clock output's own buffer setting is hidden for a shared driver.
     let mut extra_outputs =
-        crate::extra_output::ExtraOutputOutputs::new(config.output_buffer, rate);
+        crate::extra_output::ExtraOutputOutputs::new(buffer_frames.max(1) as usize, rate);
     let wait = wait_for_callbacks(
         &registration,
         || stop.load(Ordering::Relaxed),

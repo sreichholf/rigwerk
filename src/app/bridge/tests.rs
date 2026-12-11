@@ -545,6 +545,31 @@ fn a_selected_asio_driver_makes_the_panel_wait_for_the_bridge() {
 }
 
 #[test]
+fn asio_rate_and_buffer_are_linked_only_for_the_same_driver() {
+    let mut app = crate::app::blank_app();
+    let driver = rigwerk_audio::DeviceItem {
+        id: "asio:linked".to_owned(),
+        name: "Linked ASIO".to_owned(),
+        backend: "ASIO".to_owned(),
+        channels: 2,
+        demo: false,
+        preferred: false,
+        asio_clsid: Some(7),
+    };
+    app.devices.inventory.asio = vec![driver.clone()];
+    app.devices.inventory.outputs = vec![driver];
+    app.devices.use_asio_input = true;
+    assert!(app.asio_driver_linked());
+
+    app.devices.inventory.outputs[0].asio_clsid = Some(8);
+    assert!(!app.asio_driver_linked());
+
+    app.devices.inventory.asio[0].asio_clsid = None;
+    app.devices.inventory.outputs[0].asio_clsid = None;
+    assert!(!app.asio_driver_linked());
+}
+
+#[test]
 fn request_asio_panel_raises_the_engine_flag() {
     use rigwerk_audio::AsioPanelSide;
 

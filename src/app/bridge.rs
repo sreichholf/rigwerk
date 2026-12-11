@@ -91,6 +91,11 @@ impl RigWerkApp {
         Some(self.engine.open_asio_driver(side) == Some(clsid))
     }
 
+    pub(crate) fn asio_driver_linked(&self) -> bool {
+        let input = self.active_input().asio_clsid;
+        input.is_some() && input == self.selected_output().asio_clsid
+    }
+
     /// While Stopping, a late error from that session is teardown noise.
     pub(crate) fn visible_error(&self) -> Option<&str> {
         if self.engine.state == EngineState::Stopping {
