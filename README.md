@@ -11,7 +11,7 @@ and a gate, then out to monitors, headphones and a stream at once.
 Linux (PipeWire, ALSA) and Windows (ASIO, WASAPI). Alpha: expect rough
 edges.
 
-![The console](docs/screenshots/console.png)
+![The board](docs/screenshots/board.png)
 
 ## Features
 
@@ -40,6 +40,12 @@ edges.
 The full tour of every screen is in the [manual](docs/manual.md).
 
 ## Screenshots
+
+### Mixer
+
+The same rig as strips, each with its meter and fader.
+
+![The mixer](docs/screenshots/console.png)
 
 ### EQ
 

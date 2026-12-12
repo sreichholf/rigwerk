@@ -6,10 +6,15 @@ The full tour of the app.  For what RigWerk is and how to build it, see the
 ## The console
 
 The console is the home screen. The signal runs left to right — input,
-paths, master, outputs — and every strip ends in a meter and a fader, so
-levels line up across the screen.
+paths, master, outputs — in either of two views.  *Board* lays each path
+out as a row of pedals, with cables from the input's jacks to the outputs.
 
-![The console](screenshots/console.png)
+![The board](screenshots/board.png)
+
+*Mixer* shows the same rig as strips, and every strip ends in a meter and
+a fader, so levels line up across the screen.
+
+![The mixer](screenshots/console.png)
 
 **Title bar.** The session menu, bridge start and stop, the estimated
 latency, REC, the metronome, the *Mixer* / *Board* view switch, Tuner, Setup
