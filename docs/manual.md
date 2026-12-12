@@ -18,8 +18,8 @@ the console there. The dot beside the bridge reads *Stopped*, *Starting…*,
 *Running*, *Demo*, *Stopping…* or *Error*.
 **Ctrl+Shift+M** mutes the master from any RigWerk window.
 
-**Input.** The device, driver and channel count; In 1 and In 2; monitor;
-the scope; and the input gain. A click on the device opens Setup › Input.
+**Input.** The device, driver and channel count; In 1 and In 2; the scope;
+and the input gain. A click on the device opens Setup › Input.
 
 **Paths.** Up to four, each with:
 
@@ -59,8 +59,8 @@ return.  Layouts leave returns alone.
 
 The dashed column adds an empty path, an effects return, a duplicate
 (muted), a duplicate as double, or applies a
-starting layout: *Single path*, *Dry L / Wet R*, *Blend clean*, *Dual
-amp*, *Per-output mixes*. A layout only changes routing; your effects stay
+starting layout: *Single path*, *Dry L / Wet R*, *Blend clean*, *Dual-amp*,
+*Per-device mixes*. A layout only changes routing; your effects stay
 where they are. The path name menu renames a path, sets its colour, shows
 or hides the built-in stages under *Stages*, duplicates it (muted) or as a
 double (below) and removes it; path outputs (L, R) are in the path sheet.
@@ -69,10 +69,11 @@ double (below) and removes it; path outputs (L, R) are in the path sheet.
 
 **Master.** One level and one mute for the sum of all paths.
 
-**Outputs.** The clock output first, then the extra outputs. An output
-shows which paths play on it (one dot per path), its metronome switch, its
-buffer, a limiter reduction bar, short-term loudness, one meter per
-channel, and its level and mute. A small *trim* line under the fader shows
+**Outputs.** The clock output first, then up to four extra outputs. An
+output shows which paths play on it (one dot per path), its metronome
+switch, its buffer, a limiter reduction bar, short-term loudness, one
+meter per channel, and its level and mute. A small *trim* line under the
+fader shows
 the output trim when it is not zero; a click opens the output sheet.
 *Learn* measures an output for eight seconds and saves that trim, which
 hits a delivery level on this output. The trim can also be dragged by
@@ -91,8 +92,10 @@ the reference; choose *Apply* and the ticked trims ramp in together.
 Every path is measured, muted or not: the meter sits before the mute and
 the fader, so a muted path reads what it would play. Paths without a
 usable reading, or more than 20 dB under the reference, are unticked with
-the reason, and returns are unticked because they follow their sends. A
-*match* line under a path's fader shows its trim; a click opens the path
+the reason, and returns are unticked because they follow their sends.
+Changing the paths or the reference clears the measurement; a reference
+with no usable reading clears the table instead of proposing trims.
+A *match* line under a path's fader shows its trim; a click opens the path
 sheet, where the same trim can be dragged. With one path, both the header
 button and the path sheet link are hidden.
 
@@ -219,9 +222,9 @@ and each strip shows a thin meter.
   models folder, *Before effects* / *After effects*, input and output
   trims, *Auto level*, *Normalize*, and a width dial for slimmable
   captures.  The list and the loaded block name each capture's kind:
-  *A1 Standard*, *Lite*, *Feather* or *Nano* for the trainer's presets,
-  *A1* for another A1 WaveNet, *A2*, *LSTM*, *Linear* for an impulse
-  response, or *Sequential* for a chain.  Blocks stack, e.g. a drive
+  *A1 Standard*, *A1 Lite*, *A1 Feather* or *A1 Nano* for the trainer's
+  presets, *A1* for another A1 WaveNet, *A2*, *LSTM*, *Linear* for an
+  impulse response, or *Sequential* for a chain.  Blocks stack, e.g. a drive
   pedal into an amp, up to 16 per
   path; the fifth asks once.  Each row shows its measured DSP load.
   *Auto level* matches a block to the one before it when both files carry
@@ -276,10 +279,10 @@ LV2 effects found in the standard folders. `CLAP_PATH` or
 LV2 folders and `RIGWERK_LV2_PATH` adds another. LV2 effects use RigWerk's
 parameter panel: phase 1 does not open their X11 or Windows UIs.
 Search by name, maker, format or category; a prefix match ranks first,
-then favourites and recently used effects. ↑/↓ chooses, Enter adds,
-Shift+Enter adds and opens the editor. *Add from path* and *Rescan* are in
-the footer. Adding, removing or reordering effects does not stall the
-audio.
+then favourites. *Recent* is a filter chip, not a ranking. ↑/↓ chooses,
+Enter adds, Shift+Enter adds and opens the editor. *Add from path* and
+*Rescan* are in the footer. Adding, removing or reordering effects does
+not stall the audio.
 
 ![The effect browser](screenshots/browser.png)
 
@@ -348,8 +351,10 @@ PulseAudio), with *In use* and *Demo device* marks, then its rate, buffer
 size and the driver line, and *Driver panel* when it is ASIO. **Clock
 output** has the same list, rate (*Match input* or a rate), buffer size and
 output mode: *Standard* or *Low latency* on Linux, *Shared*, *Shared,
-smallest buffer* or *Exclusive* on WASAPI. ASIO, DirectSound and MME have
-no output mode; an ASIO clock output has *Driver panel* too. *Rescan
+smallest buffer* or *Exclusive* on WASAPI. When the input and the clock
+output use the same ASIO driver, the output has no rate and buffer of its
+own: they are the input's, and a note says so. ASIO, DirectSound and MME
+have no output mode; an ASIO clock output has *Driver panel* too. *Rescan
 devices*, the PipeWire graph line and the driver note for this platform
 sit at the bottom. On Windows the ASIO4ALL conflict warning shows here.
 
@@ -382,17 +387,19 @@ the bridge buffer under a name. The session menu in the title bar lists
 saved sessions with their rate, buffer and latency. *Save* (**Ctrl+S**)
 updates the current name or adds it; *Save as new session*
 (**Ctrl+Shift+S**) adds one under a new name; *Rename* and *Delete* are
-there too, and *Start new session* names the current setup *Untitled
-session* without changing it. When the setup differs from the saved
-session of that name, the menu shows *edited*, and loading over it needs a
-second click. Loading replaces the setup and reopens the devices. It
-leaves the metronome and each output's click channels alone.
+there too, and *Start new session* names the current setup the first
+unused *Untitled session* name without changing it. When the setup differs
+from the saved session of that name, the menu shows *edited*, and loading
+over it needs a second click. Loading replaces the setup and reopens the
+devices. It leaves the metronome and each output's click channels alone.
 
 **REC** records the clock output, or on Windows the virtual output when
 there is one, after its level, limiter and mute, to a WAV file named after
 the session. Writing happens on its own thread, so a slow disk does not
-cause dropouts. The REC menu shows the elapsed time, the lost samples and
-the path of the last take. The folder is set in Setup › Recordings and
+cause dropouts. The button shows the elapsed time; its menu shows the lost
+samples and the path of the last take. A take ends when its recorded
+output is changed, switched off or lost, keeping the file written so far.
+The folder is set in Setup › Recordings and
 defaults to `Recordings` in your home folder.
 
 **Dry take and reamping.** Tick *Also record the dry input* in the REC

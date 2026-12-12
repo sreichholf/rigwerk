@@ -68,8 +68,8 @@ reads.
 | **Double** | The stage that plays a path late and steps that time at each attack, first in an input path's chain; a return has none.  *On* or *Off*.  Its delay is not latency: the other paths do not wait for it.  *Duplicate as double* makes a copy with it on, panned against the original. | doubler |
 | **Pitch** | The built-in pitch shifter, after *Double*; a return has none.  *On* or *Off*: off takes it and its latency out of the chain.  Low latency, for single notes and power chords; full chords chorus. | harmonizer, Mix (for its wet) |
 | **Delay** | *Pitch*'s reported latency and the wait it plays at, 4–40 ms: shorter for single notes and power chords, longer for full chords (the splices sit further apart).  The read delay still moves around it.  On the *Double* sheet, how late the path plays, 5–60 ms, not latency.  Never an echo. | splice, lookahead |
-| **Effect** | A VST3 or CLAP plugin placed in a chain. | insert, plug |
-| **Plugin** | The installed VST3 or CLAP file: the format, the scan, the plugin's own window. | (kept) |
+| **Effect** | A VST3, CLAP or LV2 plugin placed in a chain. | insert, plug |
+| **Plugin** | The installed VST3, CLAP or LV2 file: the format, the scan, the plugin's own window. | (kept) |
 | **Editor** | The window a plugin draws itself. | plugin interface, own editor |
 | **Controls** | RigWerk's list of an effect's parameters. | parameters, plugin controls |
 | **Wet** | How much of an effect's or the pitch shifter's output is mixed with the dry signal, 0–100 %. | mix (for an effect) |
@@ -146,8 +146,10 @@ Left to right:
 - **Session menu**: the session name, then *edited* when the setup differs
   from the saved session of that name.  Actions, in `app/sessions.rs`, which
   matches sessions by name:
-  - the list of saved sessions with rates, buffer and estimated latency.
-    Picking one loads it, which replaces the setup and reopens the devices.
+  - the list of saved sessions with rates, buffer and latency.  The open
+    session shows the live estimate; the other rows show buffers only, and
+    their hover says so.  Picking one loads it, which replaces the setup
+    and reopens the devices.
     While the current setup is *edited*, loading needs a second click
     (*Load and lose changes*);
   - *Save* (Ctrl+S): update the saved session with the current name, or add
@@ -157,11 +159,12 @@ Left to right:
     stays open;
   - *Rename*: an inline field; renames the saved entry and the
     current name;
-  - *Start new session*: it names the current
-    setup *Untitled session* and changes nothing else;
+  - *Start new session*: it names the current setup the first unused
+    *Untitled session* name and changes nothing else;
   - per session *Delete*, with a two-click confirm.
   - *edited* compares the fields a session stores (devices, rates,
-    buffers, paths, effects, outputs, metronome); `RigWerkApp::session_edited`.
+    buffers, paths, effects, outputs); `RigWerkApp::session_edited`.
+    The metronome and each output's click channels are not stored.
   - A session does not store the file input: loading one starts on
     *Device*, and switching to *File* does not make it *edited*.
   - The session name also names takes (`app/record.rs`).
@@ -264,12 +267,14 @@ Groups in a row, each with a small label:
 **Input**, **Paths · n of 4**, **Master**, **Outputs**.  Strips inside a
 group are separated by 1 pt lines.  A dashed *add* column (32 pt) follows
 Paths and Outputs.  At the limit it stays, disabled, with the reason on
-hover (*Four paths is the most*, *Four extra outputs is the most*, *A
-removed path is still fading out*).  The Paths add column opens *Empty
+hover (*Four paths is the most RigWerk runs.*, *Four extra outputs is the
+maximum for now*, *A removed path is still fading out. Try again in a
+moment.*).  The Paths add column opens *Empty
 path*, *Effects return*, *Duplicate ▸*, *Duplicate as double ▸* (input
 paths only) and *Apply layout ▸*.  With two or more paths, the Paths
-header ends with a *Match paths* button, right-aligned on the group edge,
-that opens the Match paths sheet (§6.7).  One path hides it: matching a
+header ends with *Hide disabled* / *Show all* at the group edge, with a
+*Match paths* button to its left that opens the Match paths sheet
+(§6.7).  One path hides it: matching a
 path to itself means nothing.
 
 Every strip ends in the same row: meter and fader, value, then *M* (and *S*
@@ -433,7 +438,8 @@ is not saved.
   rounded, sits at the top edge: full while the stage is on, 35 % while it
   is bypassed or paused, `line2` while it is off.
 - The top line: the LED on the left, a word on the right — *On*, *Bypass*,
-  *Off* or *!*.  The LED is filled with the accent when on, an amber ring
+  *Off*, *Paused* or *!*.  The LED is filled with the accent when on, an
+  amber ring
   when bypassed, a `led_off` ring when off, and a red ring with the nameplate
   in `error_text` when the stage failed; the hover gives the reason.
 - The nameplate is the stage's name, or for a NAM stage its model.  Under it
@@ -482,11 +488,12 @@ is not saved.
 
 **Cards**
 
-- *Input*: *Device* / *File*, the device name (a click opens Setup ›
-  Input), driver and channel count, *In 1* / *In 2*, the scope (a click
-  opens the scope sheet), *Driver panel* for ASIO, and input gain over a
-  stereo meter.  On *File* it is the input strip's *File* mode: the accent
-  *File* header, the file name and its menu, transport, *Loop*, position
+- *Input*: the device name (a click opens Setup ›
+  Input), driver and channel count, *In 1* / *In 2*, then *Device* / *File*,
+  the scope (a click opens the scope sheet), *Driver panel* for ASIO, and
+  input gain over a stereo meter.  On *File* it is the input strip's *File*
+  mode: the accent *File* header, the file name and its menu, transport,
+  *Loop*, position
   bar, the resampled note and the stop at the end.
 - *Master*: the name and the path count over a meter, the level fader, its
   value and *M*.
@@ -574,14 +581,18 @@ Left: devices.
   *In use*, *Demo device*.  After 5 rows the list scrolls in a fixed
   viewport (so the page scroll cannot crush it); the *In use* row stays
   pinned above the scroll.  Picking an ASIO row sets
-  `use_asio_input` and `asio_id`; any other sets `input_id`.  Then *Rate* and *Buffer size*, the
+  `use_asio_input` and `asio_idx`; any other sets `input_idx`.  Then
+  *Rate* and *Buffer size*, the
   driver line (what the driver really runs, why it differs, hover for
   detail), and *Driver panel* for ASIO.
 - **Clock output**: the same list (Search, denser rows, nested scroll,
   pinned *In use*), *Rate* (*Match input* or a rate), *Buffer size*,
   *Output mode* (§2.1; disabled with the reason for ASIO, DirectSound
   and MME), the driver line, and *Check driver* while it has not been
-  checked.  On Windows the ASIO4ALL conflict warning shows here.
+  checked.  On Windows the ASIO4ALL conflict warning shows here.  When the
+  input and the clock output use the same ASIO driver, the output has no
+  rate or buffer of its own: it shows the input's and says *Input and clock
+  output share this ASIO rate and buffer.*
 - *Rescan devices*, the PipeWire graph line (its buffer size, and whether
   the ALSA buffer size fits it), and the platform's driver note.
 
@@ -686,7 +697,8 @@ body, so both bars stay visible.  Esc or a click on the scrim closes it.
 
 ### 4.5 Controls
 
-- Buttons 32 pt high (28 inside sheets), 4 pt corners: *outline*
+- Outline buttons and text fields 28 pt high, 4 pt corners; the title
+  bar's controls, chips and segmented choices 32 pt.  Kinds: *outline*
   (default), *ghost* (title bar), *primary* (one per screen: *Done*,
   *Measure*), *danger* (only the second click of a confirm).
 - Hover lights the border and leaves the fill. An outline control's
@@ -728,8 +740,8 @@ points; at 150 % it is 1280 × 720.
 | Thing | Most | Source |
 |---|---|---|
 | Paths | 4 | `audio::path::MAX_PATHS` |
-| Effects per path | 32 | `plugins::chain::MAX_INSERTS` |
-| Outputs | clock + 4 extra (one may be virtual) | `output_map::MAX_FOLLOWERS` |
+| Effects per path | 32 | `plugins::MAX_EFFECTS` |
+| Outputs | clock + 4 extra (one may be virtual) | `output_map::MAX_EXTRA_OUTPUTS` |
 | Channels per output | 8 | `output_map::MAX_OUTPUT_CHANNELS` (and the `u8` click mask) |
 | Input channels | 2 | `input_channels: [bool; 2]` |
 | Installed plugins | unbounded (1000+) | scan |
@@ -888,6 +900,24 @@ beside *Engine*;
 engine or mode change dips like switching on.  Not
 on a return: a path that becomes one closes the sheet.
 
+**NAM**: header *On* / *Bypass*.  The intro says a `.nam` file is a frozen
+capture, so there are no amp knobs.  Folder field with *Paste* / *Browse*
+(a folder dropped on the sheet is taken); the list shows each capture with
+its kind (`A1 Standard`, `A1 Lite`, `A1 Feather`, `A1 Nano`, `A1`, `A2`,
+`LSTM`, `Linear`, `Sequential`).  *Before effects* / *After effects*;
+*Input* and *Output* (−24 to +24 dB in 0.1 dB steps, shown as `0.0 dB`);
+*Width* for a slimmable capture (0.00–1.00, default 1.00); *Auto level*
+with a note whether the file carries calibration levels; the file's
+loudness and *Normalize*, enabled on the group's last running capture only,
+with a hint naming it.  Under the controls, the block's own load and the
+path's NAM total as shares of the audio buffer, the total amber above
+70 %; a capture at another rate than the output says so, and a load error
+is shown here.  The caption names the file and its kind.  *Add block*,
+*Remove*, ↑/↓.  *Add block* from the fifth block on asks once more (*This
+is a lot of NAM blocks; check the DSP load.  Add one more?*), and 16 blocks
+is the maximum.  Under a DSP alarm the sheet names the heavy blocks and
+offers *Bypass suggested*.
+
 **Effect**: header *On* / *Bypass*, *Wet* (its default on hover), latency,
 state (*Not loaded*, *Active*, *Bypassed*, *Didn't load*), *Editor* (an unopened effect loads before its editor
 opens; one whose format has no editor here shows *Controls* and loads for
@@ -895,6 +925,15 @@ them), *Reset to defaults*, *Remove*.  Body: the controls with *Find a
 control…*, or *This effect draws its own controls*, *reports no controls*,
 *is not loaded yet*, *did not load*.  The errors the plugin reported are
 listed here.
+
+**Cab**: header *On* / *Bypass*.  The intro says the cabinet sits after the
+effects, so the effect list runs between the NAM blocks and the speaker.
+Folder field with *Paste* / *Browse*; the list leads with *None* and then
+the `.wav` files in the folder, and a pick loads at once.  *Level* (−24 to
++24 dB in 0.1 dB steps), *Low cut* (*Off* or 1–500 Hz in 1 Hz steps) and
+*High cut* (*Off* or 1–20 kHz in 100 Hz steps), each with a hover; *Normal*
+/ *Invert* polarity.  A note warns when the loaded NAM capture has no
+cabinet or already carries one, and a load error is shown here.
 
 **Path**: name, colour, source (*Input* / *Sends*; for the input the 2 × 2
 grid and *Stereo* / *Mono*), the sends (*Send to* each return, or on a
@@ -926,7 +965,7 @@ Board 7.
   says where the value came from: *Learned at −17.0 LUFS*, *Set by hand*
   or *No trim*.  *Reset* clears the readings only.
 - The channel map grid.  Under it, the map presets this output offers,
-  applied to the path chosen beside them (`MapPreset::for_channels`:
+  applied to the path chosen beside them (`MapPreset::available`:
   mono devices get *Mono to all* and *Clear*; 2–3 channels add *Out 1/2*
   and *Swap L/R*; 4 or more add *Out 3/4* and *Out 1/2 + 3/4*), and
   *Metronome on 3/4*, which maps every path to 1/2, the metronome to 3/4
@@ -961,7 +1000,7 @@ empty chain.
 - Header: *Add to Room*, *after Limiter Stereo · change*.
 - Search field, focused on open.  Category chips: *All*, *Favourites*,
   *Recent*, then the categories the scan reports.  A format filter (*VST3*,
-  *CLAP*).
+  *CLAP*, *LV2*).
 - Rows: name (the match in semibold), maker · format · channels, the paths that already use it (*in Room, Drive*), a star for
   favourites, and the scan error when there is one.
 - ↑/↓ chooses, Enter adds, Shift+Enter adds and opens its editor.  The
@@ -1142,7 +1181,7 @@ values; widgets read the active one, never a literal colour.
 - Corners 3 pt (rows, chips), 4 pt (buttons, groups).  No card borders.
 - Spacing on a 4 pt grid: 4 inside a control, 8 between controls, 12
   between groups, 12–16 at the window edge.
-- Icons are painted (`ui/icons.rs`) on a 16 pt grid with a 1.5 pt stroke.
+- Icons are painted on a 16 pt grid with a 1.5 pt stroke.
   No emoji.
 
 ## 8. Keyboard
@@ -1155,7 +1194,7 @@ plus Esc for its overlays:
 |---|---|
 | Ctrl+Shift+M | Mute or unmute the master, from any RigWerk window while no text field has focus.  Plugin editor windows are the plugin's and do not see it. |
 | Ctrl+T | Tuner, and back |
-| Esc | Closes the innermost: a popup, the measure window, a drawer, the sheet, then the tuner |
+| Esc | Closes the innermost: a popup, the measure window, a drawer, *About*, the sheet, then the tuner |
 | Ctrl+S / Ctrl+Shift+S | Save session / Save as new session |
 | Ctrl+, | Setup |
 | Ctrl+F | The effect browser for the selected path |

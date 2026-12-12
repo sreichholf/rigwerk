@@ -17,13 +17,15 @@ edges.
 
 - **Any input to any output**, across clocks and sample rates, with drift
   correction.
-- **Up to four paths**, each with EQ, VST3/CLAP/LV2 effects and a noise
-  gate.
+- **Up to four paths**, each with EQ, a compressor, VST3/CLAP/LV2
+  effects and a noise gate.
   Paths stay time-aligned on every output.  An effects return runs one
   reverb or delay on every path's sends.
-- **Pitch shifter**, first in each path: drop or raise the whole guitar
-  by up to an octave, with 4–40 ms of delay.  Built for single notes and
-  power chords; full chords chorus, less with a longer delay.
+- **Double and pitch shifter**, first in each path.  Double plays a copy
+  late, 5–60 ms, with a little drift, for a second amp panned against the
+  original.  The pitch shifter drops or raises the whole guitar by up to
+  an octave, with 4–40 ms of delay.  Built for single notes and power
+  chords; full chords chorus, less with a longer delay.
 - **NAM blocks.** Load Neural Amp Modeler `.nam` captures straight into a
   path and stack them, e.g. a drive pedal into an amp, with automatic level
   matching. No plugin needed.
