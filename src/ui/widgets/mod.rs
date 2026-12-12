@@ -7,6 +7,7 @@ mod chip;
 mod db;
 mod dot;
 mod fader;
+mod lit_button;
 mod meter;
 mod pan;
 mod popover;
@@ -28,8 +29,9 @@ pub(crate) use dot::path_dot;
 pub(crate) use fader::{
     fader, fader_height, fader_rail, paint_legend, FaderRange, LEGEND_REACH, UNITY_TICK_HALF_W,
 };
+pub(crate) use lit_button::{lit_button, lit_button_width};
 pub(crate) use meter::{horizontal_meter, horizontal_meter_bank, vertical_meter, MeterChannel};
-pub(crate) use pan::{format_pan, pan_slider};
+pub(crate) use pan::{format_pan, pan_knob, pan_slider, PAN_KNOB_W};
 pub(crate) use popover::popover;
 pub(crate) use position_picker::{moved_log, position_label, position_picker, PositionOption};
 pub(crate) use segmented::{

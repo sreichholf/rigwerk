@@ -17,8 +17,9 @@ use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{
-    fader, fader_height, fader_rail, fit_text, format_pan, paint_legend, pan_slider, path_dot,
-    popover, row_info, vertical_meter, FaderRange, MeterChannel, LEGEND_REACH, UNITY_TICK_HALF_W,
+    fader, fader_height, fader_rail, fit_text, format_pan, lit_button, paint_legend, pan_knob,
+    path_dot, popover, row_info, vertical_meter, FaderRange, MeterChannel, LEGEND_REACH,
+    PAN_KNOB_W, UNITY_TICK_HALF_W,
 };
 use rigwerk_audio::MAX_PATHS;
 
@@ -54,8 +55,7 @@ const TOGGLE_W: f32 = 28.0;
 const PAD: f32 = 8.0;
 const FADER_MIN_W: f32 = 56.0;
 const TRIM_ROW_H: f32 = 15.0;
-/// The pan beside *M* and *S*: its track at most, and its readout.
-const PAN_MAX_W: f32 = 80.0;
+/// The pan's readout beside its knob.
 const PAN_VALUE_W: f32 = 30.0;
 
 #[derive(Clone, Copy, Debug)]
@@ -808,9 +808,8 @@ fn level_block(ui: &mut egui::Ui, layout: StripLayout, block: &LevelBlock<'_>) -
     );
     let count = usize::from(block.mute.is_some()) + usize::from(block.solo.is_some());
     let buttons = count as f32 * TOGGLE_W + count.saturating_sub(1) as f32 * 4.0;
-    let pan_w = (toggles.width() - buttons - 6.0 - 4.0 - PAN_VALUE_W).min(PAN_MAX_W);
     let used = match block.pan {
-        Some(_) => buttons + 6.0 + pan_w + 4.0 + PAN_VALUE_W,
+        Some(_) => buttons + 6.0 + PAN_KNOB_W + 4.0 + PAN_VALUE_W,
         None => buttons,
     };
     toggle_ui.add_space(((toggles.width() - used) / 2.0).max(0.0));
@@ -843,7 +842,7 @@ fn level_block(ui: &mut egui::Ui, layout: StripLayout, block: &LevelBlock<'_>) -
         let colours = palette(ui.ctx());
         toggle_ui.add_space(2.0);
         let name = t!("common.name_pan", name = block.name);
-        if pan_slider(&mut toggle_ui, &mut pan, pan_w, colours.accent, &name).changed() {
+        if pan_knob(&mut toggle_ui, &mut pan, &name).changed() {
             events.pan = Some(pan);
         }
         toggle_ui.allocate_ui_with_layout(
@@ -876,32 +875,7 @@ fn toggle(ui: &mut egui::Ui, on: bool, label: &str, name: &str) -> egui::Respons
 
 /// Names nothing: no `row_info`, no hover text, so each caller sets both.
 pub(super) fn toggle_visual(ui: &mut egui::Ui, on: bool, label: &str) -> egui::Response {
-    let colours = palette(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(TOGGLE_W, TOGGLE_H), Sense::click());
-    let (fill, stroke, ink) = crate::ui::theme::control_face(
-        colours,
-        on,
-        response.hovered(),
-        response.is_pointer_button_down_on(),
-        colours.slot,
-        colours.text2,
-    );
-    ui.painter().rect_filled(rect, CornerRadius::same(3), fill);
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::same(3),
-        Stroke::new(1.0, stroke),
-        egui::StrokeKind::Inside,
-    );
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        label,
-        font(Face::SansMedium, TypeRole::Body),
-        ink,
-    );
-    crate::ui::widgets::palette_focus(ui, &response, rect);
-    response
+    lit_button(ui, on, label, Vec2::new(TOGGLE_W, TOGGLE_H))
 }
 
 #[cfg(test)]

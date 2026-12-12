@@ -289,11 +289,12 @@ on paths, then the pan), so the faders line up across the screen.
 
 **Input strip**
 
-- *Device* / *File*, a segmented choice.  The input device stays
+- *Device* / *File*, two interlocked lit buttons (§4.5): exactly one
+  lamp is lit.  The input device stays
   open as the clock either way; only what the paths hear changes, never a
   mix of both.
 - Device name, driver and channel count.  A click opens Setup › Input.
-- *In 1* / *In 2* toggles.
+- *In 1* / *In 2*, lit buttons (§4.5).
 - Scope.  A click opens the scope sheet: input and output overlaid, the
   peaks, and the sample count.
 - *Driver panel* when the input is ASIO.  Disabled until the bridge runs on
@@ -412,9 +413,9 @@ is not saved.
   double-click centres it).  *Bypass all* shows while the row is open
   and the path has an effect.  The name never drops; it shortens with an
   ellipsis.  A narrow column hides the meter and the level value, then the
-  DSP load, *Bypass all* and *Source*.  The pan stays; its track shortens
-  at the narrowest column, and the level fader shortens to 64 pt before
-  the name floor gives way.
+  DSP load, *Bypass all* and *Source*; the name's full text is reserved
+  before any of them shows.  The pan knob stays, and the level fader
+  shortens to 64 pt before the name floor gives way.
 - In signal order: *Double*, *Pitch* (neither on a return), *Comp* when it
   sits before the EQ, *Pre EQ* and a *Gate* before the effects on the upper
   tier; the NAM stages, the effects, *Comp* when it sits after the effects
@@ -505,7 +506,9 @@ is not saved.
 **Cards**
 
 - *Input*: the device name (a click opens Setup ›
-  Input), driver and channel count, *In 1* / *In 2*, then *Device* / *File*,
+  Input), driver and channel count, *In 1* / *In 2*, each centred on its
+  jack's row with a 1 pt trace to the jack (`text3` while that channel is
+  on, `line2` while off), then *Device* / *File*,
   the scope (a click opens the scope sheet), *Driver panel* for ASIO, and
   input gain over a stereo meter.  On *File* it is the input strip's *File*
   mode: the accent *File* header, the file name and its menu, transport,
@@ -666,6 +669,11 @@ Right: time and preferences.
   near the floor.
 - Meter colours: `meter` up to −6 dBFS, `meter_hot` to −1, `error` above.
   Peak hold 1.5 s as a 2 pt line, drawn only above the floor.  A clip latches red until clicked.
+- The pan on the strips and the board header is a 24 pt knob: a matte
+  cap with a cream pointer, a 270° track with a mark at the top, and an
+  `accent` arc from the top to the pointer.  Drag right or up turns it
+  right, 0.01 per pt (Shift 0.002); scroll and the arrow keys step 0.05
+  (Shift 0.01); double-click centres it.  The path sheet keeps a slider.
 - Drag 0.1 dB per pt near unity, Shift for fine, double-click for `0.0 dB`,
   scroll ±0.5 dB.  Double-click the value to type one.
 - Fader height: `clamp(strip_height × 0.3, 140, 300)` pt.
@@ -747,6 +755,12 @@ body, so both bars stay visible.  Esc or a click on the scrim closes it.
   with no border, such as a name or a menu row, fills `slot` on hover.
   A dashed add target turns its dashes `accent`. A path-coloured
   control (a Plays dot, a colour swatch) hovers in that path colour.
+- *M* and *S* on the strips and the board, and the input's *In 1*,
+  *In 2*, *Device* and *File*, are lit push-buttons, not outline toggles
+  or a segmented choice: a matte cap (the fader grip) with a cream letter and a
+  lamp above it, raised on a 1.5 pt shadow.  The lamp glows `accent` while
+  on and stays dark while off.  The cap lightens on hover and sinks while
+  pressed.
 - Keyboard focus is its own mark: a 1.5 pt `accent` ring inside the
   control's edge, on every painted control, the faders included.  It is
   not selection; a selected row keeps its accent fill and stroke, and a
@@ -1170,6 +1184,11 @@ are off-white with graphite text.  Copper marks engaged controls.
     colour on `slot`, 3.28:1.
 - Control borders (`line2`) are below 3:1 on purpose: buttons are
   recognised by their label and fill, not the border.
+- The hardware controls are checked too: cream letters on the matte grip
+  at 4.5:1; the caps' 1 pt rim against `bg`, `strip`, `slot` and `sheet`,
+  a lit lamp against a dark one, the fader's level line in its slot and
+  the meter on its track, each at 3:1.  The grip itself is 2.56:1 on the
+  dark strip, so every cap (fader, lit button, knob) carries the rim.
 
 ### 7.2 Theme and size
 

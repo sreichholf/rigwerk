@@ -389,3 +389,39 @@ fn palette_follows_the_theme() {
     ctx.set_theme(egui::Theme::Dark);
     assert_eq!(palette(&ctx), &DARK);
 }
+
+#[test]
+fn hardware_controls_meet_the_non_text_contrast() {
+    use super::pedal_material as material;
+
+    // Letters on a cap are text.
+    let letter = contrast(material::CREAM_INK, material::FADER_GRIP);
+    assert!(letter >= 4.5, "cream on the grip is {letter:.2}:1");
+    for (theme, p) in palettes() {
+        // A cap's rim is its edge on whatever panel it sits on.
+        for (surface, colour) in [
+            ("bg", p.bg),
+            ("strip", p.strip),
+            ("slot", p.slot),
+            ("sheet", p.sheet),
+        ] {
+            let rim = contrast(material::SWITCH_RIM, colour);
+            assert!(rim >= 3.0, "{theme}: cap rim on {surface} is {rim:.2}:1");
+        }
+        let lamp = contrast(p.accent, material::INK);
+        assert!(
+            lamp >= 3.0,
+            "{theme}: a lit lamp against a dark one is {lamp:.2}:1"
+        );
+        let level = contrast(p.text3, p.shadow);
+        assert!(
+            level >= 3.0,
+            "{theme}: the level line in its slot is {level:.2}:1"
+        );
+        let meter = contrast(p.meter, p.well);
+        assert!(
+            meter >= 3.0,
+            "{theme}: the meter on its track is {meter:.2}:1"
+        );
+    }
+}

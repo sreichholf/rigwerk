@@ -454,6 +454,13 @@ pub(super) fn paint_cap(
         material::FADER_GRIP
     };
     painter.rect_filled(cap, CornerRadius::same(3), grip);
+    // The grip alone is under 3:1 on the dark panels; the rim is the edge.
+    painter.rect_stroke(
+        cap,
+        CornerRadius::same(3),
+        Stroke::new(1.0, material::SWITCH_RIM),
+        egui::StrokeKind::Inside,
+    );
     let index = cap.shrink(4.0);
     let stroke = Stroke::new(1.5, material::CREAM_INK);
     if travel.is_horizontal() {

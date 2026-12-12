@@ -21,7 +21,7 @@ pub(super) const OUTPUT_H: f32 = 160.0;
 pub(super) const OUTPUT_GAP: f32 = 10.0;
 /// The left margin the master bus runs in.
 pub(super) const OUTPUT_INSET: f32 = 30.0;
-const CHANNEL_H: f32 = 32.0;
+const CHANNEL_H: f32 = crate::ui::widgets::CONTROL_H;
 /// Half the board level slider's 9 pt cap, rounded up for its antialiased
 /// edge; the track's left end centres it.
 const LEVEL_CAP_OVERHANG: f32 = 5.0;
@@ -34,17 +34,32 @@ struct LevelEvent {
 
 pub(super) fn input(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
     let mut body = card_body(ui, rect);
-    // The name and its line keep the chips on `channel_rects` in both modes.
     if app.file_input.is_file() {
         app.input_file_name(&mut body);
     } else {
         app.input_device_name(&mut body);
     }
-    for index in 0..2 {
-        body.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            app.input_channel_chip(ui, index);
-        });
+    // Each button sits on its jack's row, and a trace runs from it to the
+    // jack, so the cables say which channel they carry.
+    let colours = palette(ui.ctx());
+    let rows = channel_rects(&rect);
+    for (index, row) in rows.iter().enumerate() {
+        let mut row_ui = body.new_child(
+            UiBuilder::new()
+                .max_rect(*row)
+                .layout(Layout::left_to_right(egui::Align::Center)),
+        );
+        let button = app.input_channel_chip(&mut row_ui, index);
+        let lit = app.input_channels[index] && app.file_input.carries(index);
+        let trace = if lit { colours.text3 } else { colours.line2 };
+        body.painter().hline(
+            (button.rect.right() + 4.0)..=(rect.right() - 6.0),
+            row.center().y,
+            egui::Stroke::new(1.0, trace),
+        );
+    }
+    if let Some(last) = rows.last() {
+        body.advance_cursor_after_rect(*last);
     }
     app.input_source_switch(&mut body);
     if app.file_input.is_file() {

@@ -21,8 +21,8 @@ use crate::ui::theme::{
     control_face, font, palette, pedal_material as material, with_alpha, Palette, TypeRole,
 };
 use crate::ui::widgets::{
-    format_db, format_pan, horizontal_meter, pan_slider, popover, row_info, styled_slider,
-    OutlineButton, SliderStyle,
+    format_db, format_pan, horizontal_meter, pan_knob, popover, row_info, styled_slider,
+    OutlineButton, SliderStyle, PAN_KNOB_W,
 };
 use geom::{layout, Band, Board, Input, PathInput, PathRow, Port, Side, Stroke as Cable, Tier};
 use pedal::{PedalEvent, StageSnap};
@@ -37,12 +37,6 @@ const COLUMN_H: f32 = 30.0;
 const BAR_STRIP: f32 = 6.0;
 const MIN_BOARD_H: f32 = 520.0;
 const ADD_H: f32 = 44.0;
-/// The board pan track. Fixed, so a wider readout cannot resize it.
-const PAN_SLIDER_W: f32 = 96.0;
-/// The shortened pan track on a path column narrower than [`PAN_SHORT_BELOW`];
-/// the pan itself stays.
-const PAN_SLIDER_NARROW_W: f32 = 64.0;
-const PAN_SHORT_BELOW: f32 = 480.0;
 /// The path name's floor: a two-word name stays readable before it ellipsizes.
 const NAME_MIN_W: f32 = 96.0;
 /// A long name cannot reserve more than this; it ellipsizes instead, so the
@@ -782,11 +776,7 @@ impl RigWerkApp {
         // "L100" is the widest readout. A label sized to its text would
         // grow the slot as the pan moves and shove the slider sideways.
         let pan_value_w = text_w("L100", Face::Mono, TypeRole::GridHeader);
-        let pan_w = if content.width() < PAN_SHORT_BELOW {
-            PAN_SLIDER_NARROW_W
-        } else {
-            PAN_SLIDER_W
-        };
+        let pan_w = PAN_KNOB_W;
         let caret_w = text_w(" ▾", Face::SansMedium, TypeRole::Control);
         // The name menu's padding plus the caret; `path_name` fits the text
         // into this width and adds a 2 pt margin.
@@ -808,7 +798,10 @@ impl RigWerkApp {
             + NAME_MIN_W
             + gap
             + CHEVRON_W;
-        let fixed = base + LEVEL_MIN_W + gap;
+        // The name's text is reserved before any optional item, so a wider
+        // header shows more items without ellipsizing the name.
+        let name_extra = (name_need - NAME_MIN_W).max(0.0);
+        let fixed = base + LEVEL_MIN_W + gap + name_extra;
         let room = (content.width() - fixed).max(0.0);
         let show_source = room >= source_w;
         let show_bypass = wants_bypass && room >= source_w + bypass_w;
@@ -825,7 +818,6 @@ impl RigWerkApp {
             } else {
                 0.0
             });
-        let name_extra = (name_need - NAME_MIN_W).max(0.0);
         let level_w =
             (content.width() - base - optional - gap - name_extra).clamp(LEVEL_MIN_W, LEVEL_W);
 
@@ -840,11 +832,9 @@ impl RigWerkApp {
             font(Face::Mono, TypeRole::GridHeader),
             colours.text2,
         );
-        if pan_slider(
+        if pan_knob(
             &mut hui,
             &mut pan,
-            pan_w,
-            colours.accent,
             &t!("common.name_pan", name = &snap.name),
         )
         .changed()
