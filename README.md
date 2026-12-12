@@ -65,8 +65,9 @@ before its fader.
 ## Build and run
 
 CI uploads a release archive for Linux and Windows on every push to
-`master` and on `v*` tags; `gh workflow run CI --ref <branch>` builds one
-for any branch. There is no installer yet. With Rust 1.95 or newer:
+`master`; `v*` tags publish them as GitHub Releases, and
+`gh workflow run CI --ref <branch>` builds one for any branch. There is no
+installer yet. With Rust 1.95 or newer:
 
 ```bash
 cargo run --release
