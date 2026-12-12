@@ -9,6 +9,7 @@ use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{palette_focus, row_info, text_width};
 
 const HEIGHT: f32 = 32.0;
+const LABEL_PAD: f32 = 12.0;
 
 /// Paints `options` and writes the chosen index into `selected`.
 pub(crate) fn segmented(
@@ -16,7 +17,28 @@ pub(crate) fn segmented(
     selected: &mut usize,
     options: &[&str],
 ) -> egui::Response {
-    paint(ui, selected, options, Hover::Text(&[]))
+    paint(ui, selected, options, Hover::Text(&[]), false)
+}
+
+pub(crate) fn navigation_tabs(
+    ui: &mut egui::Ui,
+    selected: &mut usize,
+    options: &[&str],
+) -> egui::Response {
+    paint(ui, selected, options, Hover::Text(&[]), true)
+}
+
+pub(crate) fn navigation_width(ui: &egui::Ui, options: &[&str]) -> f32 {
+    let text_font = font(Face::Sans, TypeRole::Control);
+    options
+        .iter()
+        .map(|option| segment_width(ui, option, &text_font))
+        .sum::<f32>()
+        .max(HEIGHT)
+}
+
+fn segment_width(ui: &egui::Ui, label: &str, font: &egui::FontId) -> f32 {
+    text_width(ui, label, font) + 2.0 * LABEL_PAD
 }
 
 /// [`segmented`] with a hover text per option; a hint that only repeats its
@@ -27,7 +49,7 @@ pub(crate) fn segmented_hinted(
     options: &[&str],
     hints: &[&str],
 ) -> egui::Response {
-    paint(ui, selected, options, Hover::Text(hints))
+    paint(ui, selected, options, Hover::Text(hints), false)
 }
 
 /// [`segmented`] whose hover card `tip` draws for the option's index.
@@ -37,7 +59,7 @@ pub(crate) fn segmented_with_tips(
     options: &[&str],
     tip: &dyn Fn(&mut egui::Ui, usize),
 ) -> egui::Response {
-    paint(ui, selected, options, Hover::Card(tip))
+    paint(ui, selected, options, Hover::Card(tip), false)
 }
 
 enum Hover<'a> {
@@ -50,6 +72,7 @@ fn paint(
     selected: &mut usize,
     options: &[&str],
     hover: Hover<'_>,
+    navigation: bool,
 ) -> egui::Response {
     if options.is_empty() {
         return ui.allocate_response(Vec2::ZERO, Sense::hover());
@@ -59,20 +82,22 @@ fn paint(
     let text_font = font(Face::Sans, TypeRole::Control);
     let widths: Vec<f32> = options
         .iter()
-        .map(|option| text_width(ui, option, &text_font) + 24.0)
+        .map(|option| segment_width(ui, option, &text_font))
         .collect();
     let width = widths.iter().sum::<f32>().max(HEIGHT);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, HEIGHT), Sense::hover());
 
     let colours = palette(ui.ctx());
-    ui.painter()
-        .rect_filled(rect, CornerRadius::same(4), colours.slot);
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::same(4),
-        Stroke::new(1.0, colours.line2),
-        egui::StrokeKind::Inside,
-    );
+    if !navigation {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(4), colours.slot);
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(4),
+            Stroke::new(1.0, colours.line2),
+            egui::StrokeKind::Inside,
+        );
+    }
 
     let selected_before = *selected;
     let mut responses: Vec<egui::Response> = Vec::with_capacity(options.len());
@@ -91,41 +116,46 @@ fn paint(
         let mut response = ui.interact(segment, id, sense);
         let pressed = response.is_pointer_button_down_on();
         let hovered = response.hovered();
-        // The accent fill is the choice, or the press that selects it.
-        // Hover only lights that segment's border, so the group does not
-        // look chosen.
-        if on || pressed {
-            ui.painter().rect_filled(
-                segment.shrink(1.0),
-                CornerRadius::same(3),
-                colours.accent_bg,
-            );
-        }
-        let border = if pressed {
-            Some(colours.accent)
-        } else if hovered {
-            Some(if on {
-                colours.accent_text
-            } else {
-                colours.accent
-            })
+        if navigation {
+            if on || hovered || pressed {
+                ui.painter().hline(
+                    segment.shrink2(Vec2::new(LABEL_PAD, 0.0)).x_range(),
+                    segment.bottom() - 3.0,
+                    if on || pressed {
+                        Stroke::new(2.0, colours.accent)
+                    } else {
+                        Stroke::new(1.0, colours.text3)
+                    },
+                );
+            }
         } else {
-            None
-        };
-        if let Some(border) = border {
-            ui.painter().rect_stroke(
-                segment.shrink(1.0),
-                CornerRadius::same(3),
-                Stroke::new(1.0, border),
-                egui::StrokeKind::Inside,
-            );
-        }
-        if index > 0 {
-            ui.painter().vline(
-                segment.left(),
-                rect.y_range(),
-                Stroke::new(1.0, colours.line),
-            );
+            if on || pressed {
+                ui.painter().rect_filled(
+                    segment.shrink(1.0),
+                    CornerRadius::same(3),
+                    colours.accent_bg,
+                );
+            }
+            if pressed || hovered {
+                let edge = if on && !pressed {
+                    colours.accent_text
+                } else {
+                    colours.accent
+                };
+                ui.painter().rect_stroke(
+                    segment.shrink(1.0),
+                    CornerRadius::same(3),
+                    Stroke::new(1.0, edge),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if index > 0 {
+                ui.painter().vline(
+                    segment.left(),
+                    rect.y_range(),
+                    Stroke::new(1.0, colours.line),
+                );
+            }
         }
         ui.painter().text(
             segment.center(),
@@ -134,6 +164,8 @@ fn paint(
             text_font.clone(),
             if on {
                 colours.accent_text
+            } else if navigation && !hovered {
+                colours.text2
             } else {
                 colours.text
             },

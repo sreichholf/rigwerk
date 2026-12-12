@@ -28,14 +28,30 @@ fn the_title_bar_names_mute_setup_and_the_tuner_but_no_classic_menu() {
 }
 
 #[test]
-fn the_view_switch_stays_on_the_title_bar_on_every_screen() {
+fn the_title_bar_marks_only_the_current_view() {
     let mut app = blank_app();
+    app.chrome.board = true;
     let heard = app.heard_estimate();
-    for page in [Page::Console, Page::Tuner, Page::Setup] {
+    for (page, current) in [
+        (Page::Console, "Board"),
+        (Page::Tuner, "Tuner"),
+        (Page::Setup, "Setup"),
+    ] {
         app.page = page;
         let tree = accesskit_frame(|ui| app.title_bar(ui, &heard));
-        let _ = node_named(&tree, "Mixer");
-        let _ = node_named(&tree, "Board");
+        for label in ["Mixer", "Board", "Tuner", "Setup"] {
+            use egui::accesskit::Toggled;
+            let expected = if label == current {
+                Toggled::True
+            } else {
+                Toggled::False
+            };
+            assert_eq!(
+                node_named(&tree, label).toggled(),
+                Some(expected),
+                "{label}"
+            );
+        }
     }
 }
 
@@ -138,8 +154,14 @@ fn the_minimum_window_keeps_the_title_bar_controls() {
     app.metronome_running = true;
     app.snapshot.metronome_beat = 1;
     let tree = title_bar_at(&mut app);
+    let mut right = 0.0;
     for label in ["Start", "Mixer", "Board", "Tuner", "Setup", "Mute"] {
-        let _ = node_named(&tree, label);
+        let bounds = node_named(&tree, label).bounds().expect("title bar bounds");
+        assert!(
+            bounds.x0 >= right && bounds.x1 <= 1040.0,
+            "{label}: {bounds:?}"
+        );
+        right = bounds.x1;
     }
     let session = app.session_label();
     assert!(

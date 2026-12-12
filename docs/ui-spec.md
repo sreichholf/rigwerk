@@ -214,6 +214,12 @@ Left to right:
 - **Mute**: mutes the master (Ctrl+Shift+M).  While muted it is filled with
   the accent and reads *Muted*.
 
+The wordmark and session sit to the left of the transport, with a thin rule
+between them.  *Mixer*, *Board*, *Tuner* and *Setup* sit together on the
+right, with a copper underline on the current view.  Left and right arrows
+switch views while the group has keyboard focus.  A second rule separates
+the views from *Mute*.
+
 The session label is capped: a name that does not fit ends in an ellipsis.  When
 the bar is too narrow for everything, the beat number goes first, then the
 latency readout.  *Start/Stop*, *Mixer*, *Board*, *Tuner*, *Setup* and *Mute*

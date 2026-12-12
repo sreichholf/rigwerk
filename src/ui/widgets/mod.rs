@@ -30,7 +30,9 @@ pub(crate) use meter::{horizontal_meter, vertical_meter, MeterChannel};
 pub(crate) use pan::{format_pan, pan_slider};
 pub(crate) use popover::popover;
 pub(crate) use position_picker::{moved_log, position_label, position_picker, PositionOption};
-pub(crate) use segmented::{segmented, segmented_hinted, segmented_with_tips};
+pub(crate) use segmented::{
+    navigation_tabs, navigation_width, segmented, segmented_hinted, segmented_with_tips,
+};
 
 pub(crate) use slider::{key_steps, row_info, slider_access, styled_slider, SliderStyle};
 pub(crate) use stage_controls::{

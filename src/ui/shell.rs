@@ -12,7 +12,9 @@ use crate::app::screen::{format_ms, Drawer, SetupSection, Sheet, SHEET_MIN};
 use crate::app::settings::rate_label;
 use crate::app::{Page, RigWerkApp};
 use crate::ui::theme::{font, palette, tune_ghost_toggle, tune_ghost_visuals, Face, TypeRole};
-use crate::ui::widgets::{engine_state_label, row_info, segmented, text_width};
+use crate::ui::widgets::{
+    engine_state_label, navigation_tabs, navigation_width, row_info, text_width,
+};
 use rigwerk_audio::EngineState;
 
 const DRAWER_W: f32 = 460.0;
@@ -30,6 +32,7 @@ const BAR_CONTROL_H: f32 = 32.0;
 /// The smallest control and the arrow beside it, in points.
 const BAR_BUTTON_MIN: f32 = 32.0;
 const BAR_ARROW_MIN: f32 = 22.0;
+const BAR_DIVIDER_W: f32 = 9.0;
 
 /// The measured widths the bar chooses from.  `core` is every item that
 /// never drops, its own gaps included; the session label, the latency
@@ -78,10 +81,17 @@ pub(crate) fn title_bar_fit(widths: TitleBarWidths) -> TitleBarFit {
 impl RigWerkApp {
     pub(crate) fn title_bar(&mut self, ui: &mut egui::Ui, heard: &HeardEstimate) {
         let colours = palette(ui.ctx());
+        let labels = [
+            t!("shell.title.mixer"),
+            t!("shell.title.board"),
+            t!("shell.title.tuner"),
+            t!("common.setup"),
+        ];
+        let labels = labels.each_ref().map(AsRef::as_ref);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = BAR_GAP;
             ui.set_height(BAR_CONTROL_H);
-            let fit = title_bar_fit(self.title_bar_widths(ui, heard));
+            let fit = title_bar_fit(self.title_bar_widths(ui, heard, &labels));
             let about = t!("common.about_rigwerk").into_owned();
             if ghost_button(
                 ui,
@@ -95,52 +105,51 @@ impl RigWerkApp {
                 self.open_about();
             }
             self.session_button(ui, fit.session);
+            title_bar_divider(ui);
             self.bridge_control(ui);
             if fit.show_latency {
                 self.latency_readout(ui, heard);
             }
             self.record_control(ui);
             self.metronome_control(ui, fit.show_beat);
-            let mut which = usize::from(self.chrome.board);
-            let views = [
-                t!("shell.title.mixer").into_owned(),
-                t!("shell.title.board").into_owned(),
-            ];
-            let view = segmented(ui, &mut which, &[views[0].as_str(), views[1].as_str()]);
-            // A click on the view that is already chosen still leaves Tuner
-            // or Setup; the switch is the console's navigation option.
-            if view.clicked() || view.changed() {
-                self.chrome.board = which == 1;
-                if self.page == Page::Setup {
-                    self.close_setup();
-                } else {
-                    self.set_page(Page::Console);
-                }
-            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 self.mute_button(ui);
-                let setup = t!("common.setup").into_owned();
-                let on_setup = self.page == Page::Setup;
-                if bar_button(ui, &setup, on_setup)
-                    .on_hover_text(&setup)
-                    .clicked()
-                {
-                    if on_setup {
-                        self.close_setup();
-                    } else {
-                        self.open_setup(SetupSection::Devices);
-                    }
-                }
-                let tuner = t!("shell.title.tuner").into_owned();
-                self.screen_button(ui, &tuner, self.page == Page::Tuner, Page::Tuner);
+                title_bar_divider(ui);
+                self.title_navigation(ui, &labels);
             });
         });
+    }
+
+    fn title_navigation(&mut self, ui: &mut egui::Ui, labels: &[&str; 4]) {
+        let mut selected = match self.page {
+            Page::Console => usize::from(self.chrome.board),
+            Page::Tuner => 2,
+            Page::Setup => 3,
+        };
+        let response = navigation_tabs(ui, &mut selected, labels);
+        if response.clicked() || response.changed() {
+            match selected {
+                0 | 1 => {
+                    self.chrome.board = selected == 1;
+                    self.set_page(Page::Console);
+                }
+                2 if self.page == Page::Tuner => self.set_page(Page::Console),
+                2 => self.set_page(Page::Tuner),
+                _ if self.page == Page::Setup => self.close_setup(),
+                _ => self.open_setup(SetupSection::Devices),
+            }
+        }
     }
 
     /// Every label the bar shows now, in the fonts it draws them with.  The
     /// gaps count the separators once each; the latency carries its own, so
     /// hiding it drops both.
-    fn title_bar_widths(&self, ui: &egui::Ui, heard: &HeardEstimate) -> TitleBarWidths {
+    fn title_bar_widths(
+        &self,
+        ui: &egui::Ui,
+        heard: &HeardEstimate,
+        labels: &[&str; 4],
+    ) -> TitleBarWidths {
         let control_font = font(Face::Sans, TypeRole::Control);
         let title_font = font(Face::SansSemibold, TypeRole::Title);
         let secondary_font = font(Face::Mono, TypeRole::Secondary);
@@ -163,12 +172,9 @@ impl RigWerkApp {
         } else {
             t!("common.start").into_owned()
         };
-        let mixer = t!("shell.title.mixer").into_owned();
-        let board = t!("shell.title.board").into_owned();
-        let setup = t!("common.setup").into_owned();
-        let tuner = t!("shell.title.tuner").into_owned();
         let items = [
             text_width(ui, "RigWerk", &title_font) + pad,
+            BAR_DIVIDER_W,
             STATE_DOT,
             label_width(&engine_state_label(self.engine_state()), &control_font),
             button(&verb, &control_font),
@@ -176,27 +182,18 @@ impl RigWerkApp {
             arrow("▾"),
             button(&plain, &control_font),
             arrow("▾"),
-            label_width(&mixer, &control_font) + pad + label_width(&board, &control_font) + pad,
+            navigation_width(ui, labels),
+            BAR_DIVIDER_W,
             button(&mute, &control_font),
-            button(&setup, &control_font),
-            button(&tuner, &control_font),
         ];
         let gap = ui.spacing().item_spacing.x;
         TitleBarWidths {
             available: ui.available_width(),
-            // Thirteen core items leave twelve separators; the session
-            // label always adds its own gap.
-            core: items.iter().sum::<f32>() + 13.0 * gap,
+            core: items.iter().sum::<f32>() + items.len() as f32 * gap,
             session: button(&self.session_label(), &control_font),
             latency: text_width(ui, &Self::latency_label(heard), &secondary_font) + gap,
             beat: (button(&beat, &control_font) - button(&plain, &control_font)).max(0.0),
             session_floor: text_width(ui, "…", &control_font),
-        }
-    }
-
-    fn screen_button(&mut self, ui: &mut egui::Ui, label: &str, on: bool, page: Page) {
-        if bar_button(ui, label, on).clicked() {
-            self.set_page(if on { Page::Console } else { page });
         }
     }
 
@@ -838,6 +835,15 @@ fn banner_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
             .font(font(Face::Sans, TypeRole::Control))
             .color(colours.text),
     )
+}
+
+fn title_bar_divider(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(BAR_DIVIDER_W, 18.0), egui::Sense::hover());
+    ui.painter().vline(
+        rect.center().x,
+        rect.y_range(),
+        Stroke::new(1.0, palette(ui.ctx()).line2),
+    );
 }
 
 /// Sits on the bar, so the rest fill is clear and no edge is drawn. `on`
