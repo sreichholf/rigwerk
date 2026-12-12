@@ -344,7 +344,9 @@ impl RigWerkApp {
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, CornerRadius::same(3), colours.well);
         if response.hovered() || response.is_pointer_button_down_on() {
-            painter.rect_stroke(
+            // The card's clip ends at the scope's right edge; an inside
+            // stroke there would lose its last column.
+            ui.painter().with_clip_rect(rect.expand(1.0)).rect_stroke(
                 rect,
                 CornerRadius::same(3),
                 Stroke::new(1.0, colours.accent),
