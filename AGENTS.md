@@ -133,9 +133,9 @@ RIGWERK_VST3_FIXTURES=.vst3-fixtures/plugins \
 
 The Linux build needs the VSTGUI packages in `.cursor/install.sh`.  The
 editor test opens AGain's VSTGUI editor in an X11 window, so on Linux it
-needs `xvfb-run` (or a real X server).  `audio/vst3` scans for bundles
-(from `moduleinfo.json`, without loading them), and loads, processes and
-opens them.
+needs `xvfb-run` (or a real X server).  `crates/rigwerk-plugins/src/vst3`
+scans for bundles (from `moduleinfo.json`, without loading them), and
+loads, processes and opens them.
 
 ### Real LV2 plugins
 
@@ -149,9 +149,10 @@ and does not build these on Windows yet.
 
 `eg-amp` covers load, process, a control port and the panel; `eg-params`
 covers state (it has only atom ports, so the test loads it directly
-through `audio/lv2`); `eg-sampler` covers `state:loadDefaultState` and a
-sample loaded through the worker (it has no audio input, so it is loaded
-the same way).  It needs libsndfile and libsamplerate to build.
+through `crates/rigwerk-plugins/src/lv2`); `eg-sampler` covers
+`state:loadDefaultState` and a sample loaded through the worker (it has
+no audio input, so it is loaded the same way).  It needs libsndfile and
+libsamplerate to build.
 
 ```bash
 scripts/lv2-fixtures.sh .lv2-fixtures

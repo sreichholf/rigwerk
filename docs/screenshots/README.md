@@ -4,11 +4,9 @@ The images for the [README](../../README.md) and the
 [manual](../manual.md), and how to take them again.
 Run the commands from the repository root.
 
-The console and Setup images are current.  The tuner, sheet and drawer
-images still show the build before the minimum-window anchor change; the
-1040 rows show the current geometry.  The set uses two NAM blocks and a cab
-IR on Room.  It was taken on Ubuntu 24.04 with the Zam plugins (`ZamCompX2`,
-`ZamVerb` and `ZaMaximX2`, from the `zam-plugins` package).  The captures
+The set uses two NAM blocks and a cab IR on Room.  It was taken on
+Ubuntu 24.04 with the Zam plugins (`ZamCompX2`, `ZamVerb` and
+`ZaMaximX2`, from the `zam-plugins` package).  The captures
 are the example models of
 [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore)
 (`lstm.nam` and `wavenet.nam`, MIT) with their `metadata.name` set to
@@ -43,9 +41,9 @@ shot() {
 
 | File | Command | Shows |
 | --- | --- | --- |
-| `console.png` | `RIGWERK_PAGE=console shot console.png` | the console with two paths (Clean and Room); Room keeps one effect row and the tail under it, and the latency line stays above the fader |
-| `console-4-paths.png` | `RIGWERK_ROUTING_SETUP=showcase4 shot console-4-paths.png` | four paths, four outputs and a long chain; the effects group scrolls and the latency line stays above the fader |
-| `console-light.png` | `RIGWERK_THEME=light shot console-light.png` | the same console in the light theme; Room keeps one effect row, and the latency line stays above the fader |
+| `console.png` | `RIGWERK_PAGE=console shot console.png` | the console with two paths (Clean and Room); Room's chain scrolls under its effects, and the latency line stays above the fader |
+| `console-4-paths.png` | `RIGWERK_ROUTING_SETUP=showcase4 shot console-4-paths.png` | four paths, four outputs and a long chain; the effect lists scroll and the latency line stays above the fader |
+| `console-light.png` | `RIGWERK_THEME=light shot console-light.png` | the same console in the light theme |
 | `nam-sheet.png` | `RIGWERK_SHEET=nam shot nam-sheet.png` | the first NAM block's sheet on Room |
 | `cab-sheet.png` | `RIGWERK_SHEET=cab shot cab-sheet.png` | the cab sheet on Room |
 | `eq-sheet.png` | `RIGWERK_SHEET=eq shot eq-sheet.png` | the Pre EQ sheet on Room |
@@ -56,15 +54,16 @@ shot() {
 | `browser.png` | `RIGWERK_DRAWER=browser shot browser.png` | the effect browser |
 | `tuner.png` | `RIGWERK_PAGE=tuner shot tuner.png` | the tuner screen |
 | `setup.png` | `RIGWERK_PAGE=setup shot setup.png` | Setup |
-| `console-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_PAGE=console shot console-1040x700.png` | the console at the minimum window size; the chain scrolls inside the strip with the same fade the effects group uses, and the latency line stays above the fader |
+| `console-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_PAGE=console shot console-1040x700.png` | the console at the minimum window size; the chain scrolls inside each strip with its count, and the latency line stays above the fader |
 | `tuner-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_PAGE=tuner shot tuner-1040x700.png` | the tuner at the minimum size: the pinned bar in two rows and the body scrolling above it |
 | `board-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_PAGE=board shot board-1040x700.png` | the board at the minimum size: both path names survive; the headers drop the meter and value, DSP, *Bypass all* and *Source* |
 | `output-sheet-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_SHEET=output shot output-sheet-1040x700.png` | the output sheet above the status bar, its body scrolling with the fade and count |
 | `browser-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_DRAWER=browser shot browser-1040x700.png` | the browser between the title and status bars, the scrim over the body |
-| `issues-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_DRAWER=issues shot issues-1040x700.png` | two lines of issue detail, the drawer between the bars |
+| `issues-1040x700.png` | `RIGWERK_ROUTING_SETUP=live3 RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_DRAWER=issues shot issues-1040x700.png` | the unrouted Stream path's warning, with two lines of detail, the drawer between the bars |
 
-The 1040 rows were captured on Windows, so their device names differ from
-the Ubuntu showcase above.
+The `live3` setup gives the issues drawer something to show: its unmuted
+Stream path plays into no output.  A showcase shot has no issues on a
+healthy graph.
 
 The large Xvfb screen keeps the pointer, which starts in its centre, off
 the window, so no tooltip shows.  `LP_NUM_THREADS=1` keeps Mesa's software
@@ -147,7 +146,9 @@ Environment variables for screenshot runs:
 | `RIGWERK_DRAWER` | `browser`, `issues` |
 | `RIGWERK_THEME` | `dark`, `light`: wins over the saved theme for the run |
 | `RIGWERK_HIDE_DISABLED` | `1` hides every off or bypassed stage in the paths for this run |
-| `RIGWERK_ROUTING_SETUP` | `showcase` (the README setup); `showcase4` (the showcase plus Drive with ten bypassed copies of the room's first effect and an empty Stream path); `drywet`, `sum3`, `blend`, `dualamp-off` (alignment off, the red warning) for the alignment and routing cases |
+| `RIGWERK_ROUTING_SETUP` | `showcase` (the README setup); `showcase4` (the showcase plus Drive with ten bypassed copies of the room's first effect and an empty Stream path); `drywet`, `sum3`, `blend`, `dualamp-off` (alignment off, the red warning) for the alignment and routing cases; `live3` (blend plus an unmuted Stream path routed nowhere, for the issues drawer); `fx` (blend without its fake latency plus an effects return both paths send to, selected) |
+| `RIGWERK_MATCH_PATHS` | `1` fills the Match paths sheet with the measurement it would show |
+| `RIGWERK_LANG` | `en`, `de`, `es`: the interface language for this run, not saved |
 | `RIGWERK_SCREENSHOT_PLUGINS` | `;` list of `<path number>=<bundle>[#<effect name>]`, used by `showcase` |
 | `RIGWERK_SCREENSHOT_NAM` | `;` list of `<path number>=<file.nam>`, one block each, before the effects, used by `showcase` |
 | `RIGWERK_SCREENSHOT_CAB` | `;` list of `<path number>=<file.wav>`, the path's cab, used by `showcase` |

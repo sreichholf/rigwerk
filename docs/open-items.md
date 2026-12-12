@@ -19,15 +19,15 @@ code review has landed; that history is in git.
   the gain can still ripple within a cycle of a low note.  A peak hold
   or a smoothed detector might keep it steadier.
 - A VST3 editor cannot open in a Wayland session with no X server.
-  RigWerk's VST3 host (`audio/vst3`) opens Linux editors as X11 windows
-  only and does not implement `IWaylandHost` / `IWaylandFrame`; XWayland
-  with `DISPLAY` set works.  The plugin still runs, and RigWerk's
-  parameter panel still opens.
+  RigWerk's VST3 host (`crates/rigwerk-plugins/src/vst3`) opens Linux
+  editors as X11 windows only and does not implement `IWaylandHost` /
+  `IWaylandFrame`; XWayland with `DISPLAY` set works.  The plugin still
+  runs, and RigWerk's parameter panel still opens.
 - A VST3 bundle without `moduleinfo.json` (built with an SDK before
   3.7) is listed as one effect named after the bundle, because the scan
-  never loads a binary (`audio/vst3/scan.rs`).  Loading it takes the
-  factory's first audio class, so a second class in such a bundle cannot
-  be picked, and an instrument in one is listed too.
+  never loads a binary (`crates/rigwerk-plugins/src/vst3/scan.rs`).
+  Loading it takes the factory's first audio class, so a second class in
+  such a bundle cannot be picked, and an instrument in one is listed too.
 - LV2 effects use RigWerk's parameter panel only; their X11 and Windows
   UIs are not embedded yet.
 - The LV2 host is effects-only: no MIDI, time position, `patch:`
@@ -45,7 +45,8 @@ code review has landed; that history is in git.
   values that have a plain atom form: paths, URIs, numbers, booleans and
   strings.  `state:mapPath` keeps the path it is given, so a saved sample
   or impulse response path is absolute and does not move with the session.
-- LV2 worker responses are delivered before a `run`; a bypassed effect
+- LV2 worker responses are delivered before a `run`, at most 16 per block
+  (the rest wait for the next one); a bypassed effect
   keeps them, and values set while no audio runs stay queued until the
   next processed block.  State saves keep only `LV2_STATE_IS_POD` values
   and accept empty values (some plugins store empty defaults).  An LV2
@@ -187,7 +188,7 @@ line, and which of the four events was seen.
 
 ## Known limits
 
-Checked against the code on 2026-11-25: the loudness, effect, NAM, cab,
+Checked against the code on 2026-12-12: the loudness, effect, NAM, cab,
 CLAP log, VST3 unload window, stranded plugin, RT guard, ASIO and drift
 entries below still hold.
 
@@ -236,6 +237,9 @@ entries below still hold.
   Adding one more is refused with a message; a saved chain longer than
   that is cut to 32 when it is restored, with only a log line, and the
   next save keeps the 32.
+- **Extra outputs.**  Four is the cap (`output_map::MAX_EXTRA_OUTPUTS`);
+  the *Add output* column refuses a fifth, *Four extra outputs is the
+  maximum for now*.
 - **Plugin channel layouts.**  VST3 requires mono or stereo main buses.
   CLAP uses the first two channels of the flagged main port, or port 0
   when none is flagged.  LV2 uses the first two audio inputs and outputs
@@ -310,7 +314,8 @@ entries below still hold.
   service frame or a restart; a main thread that stops draining for the
   rest of the process leaks it.
 - **RT allocation guard.**  The counting allocator and the counts exist
-  only under `debug_assertions` (`audio/rt_guard.rs`); in release
+  only under `debug_assertions`
+  (`crates/rigwerk-core/src/rt_guard.rs`); in release
   `RtGuard` is a no-op, so a release build carries no automated evidence
   for the no-allocation claim.
 - **Stuck drivers.**  A driver that never returns from open or teardown

@@ -218,13 +218,12 @@ impl MapPreset {
         }
     }
 
-    /// The button text on a `channels`-channel device.
-    pub fn label(self, channels: usize) -> &'static str {
+    /// The button text.
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Stereo12 if channels == 2 => "Stereo",
-            Self::Stereo12 => "Stereo 1/2",
-            Self::Stereo34 => "Stereo 3/4",
-            Self::BothPairs => "1/2 + 3/4",
+            Self::Stereo12 => "Out 1/2",
+            Self::Stereo34 => "Out 3/4",
+            Self::BothPairs => "Out 1/2 + 3/4",
             Self::MonoToAll => "Mono to all",
             Self::Swap => "Swap L/R",
             Self::Clear => "Clear",
