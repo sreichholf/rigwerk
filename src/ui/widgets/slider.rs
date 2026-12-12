@@ -4,7 +4,7 @@
 use eframe::egui;
 use egui::{Align, Color32, CornerRadius, Layout, Rect, Sense, Stroke, Vec2};
 
-use super::palette_focus;
+use super::{fader::paint_cap, palette_focus};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, with_alpha, TypeRole};
 
@@ -20,6 +20,7 @@ pub(crate) struct SliderStyle {
     width: Option<f32>,
     logarithmic: bool,
     bipolar: bool,
+    fader: bool,
 }
 
 impl SliderStyle {
@@ -34,6 +35,7 @@ impl SliderStyle {
             width: None,
             logarithmic: false,
             bipolar: false,
+            fader: false,
         }
     }
 
@@ -78,6 +80,11 @@ impl SliderStyle {
     /// Fill from the middle of the track, for a range centred on zero.
     pub(crate) fn bipolar(mut self) -> Self {
         self.bipolar = true;
+        self
+    }
+
+    pub(crate) fn fader(mut self) -> Self {
+        self.fader = true;
         self
     }
 }
@@ -143,9 +150,8 @@ pub(crate) fn styled_slider(
     let width = style.width.unwrap_or_else(|| ui.available_width());
     let (rect, mut response) =
         ui.allocate_exact_size(Vec2::new(width, 22.0), Sense::click_and_drag());
-    // Inset so the grip stays inside the rect.  The empty part is the
-    // well, so a short fill is not a short slider.  The caller colour is
-    // only the filled part.
+    // The empty part is the well, so a short fill is not a short slider.
+    // The caller colour is only the filled part.
     let colours = palette(ui.ctx());
     let enabled = ui.is_enabled();
     let accent = if enabled { style.color } else { colours.text3 };
@@ -169,7 +175,9 @@ pub(crate) fn styled_slider(
     } else {
         0.0
     };
-    let track_left = rect.left() + 7.0;
+    // A level fader's track starts at the row's edge, in line with the
+    // meter above it; its narrow cap may overhang into the card's padding.
+    let track_left = rect.left() + if style.fader { 0.0 } else { 7.0 };
     let track = Rect::from_min_max(
         egui::pos2(track_left, rect.center().y - 2.0),
         egui::pos2(
@@ -226,24 +234,32 @@ pub(crate) fn styled_slider(
             with_alpha(accent, 190),
         );
     }
-    ui.painter()
-        .circle_filled(egui::pos2(x, track.center().y), 7.0, colours.slot);
-    ui.painter().circle_stroke(
-        egui::pos2(x, track.center().y),
-        6.0,
-        Stroke::new(
-            1.2,
-            if !enabled {
-                colours.line2
-            } else if response.hovered() {
-                colours.text
-            } else {
-                colours.line
-            },
-        ),
-    );
-    ui.painter()
-        .circle_filled(egui::pos2(x, track.center().y), 3.0, accent);
+    let thumb = egui::pos2(x, track.center().y);
+    if style.fader {
+        paint_cap(
+            ui.painter(),
+            Rect::from_center_size(thumb, Vec2::new(9.0, 14.0)),
+            egui::Direction::LeftToRight,
+            &response,
+        );
+    } else {
+        ui.painter().circle_filled(thumb, 7.0, colours.slot);
+        ui.painter().circle_stroke(
+            thumb,
+            6.0,
+            Stroke::new(
+                1.2,
+                if !enabled {
+                    colours.line2
+                } else if response.hovered() {
+                    colours.text
+                } else {
+                    colours.line
+                },
+            ),
+        );
+        ui.painter().circle_filled(thumb, 3.0, accent);
+    }
     if style.editable {
         let readout_rect = Rect::from_min_max(
             egui::pos2(rect.right() - readout_w, rect.top()),

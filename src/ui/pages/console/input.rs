@@ -9,8 +9,8 @@ use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{control_face, font, palette, TypeRole};
 use crate::ui::widgets::{
-    asio_panel_chip, chip, disabled_reason, fit_text, horizontal_meter, key_steps, palette_focus,
-    popover, row_info, segmented_hinted, slider_access, text_width, FaderRange,
+    asio_panel_chip, chip, disabled_reason, fit_text, horizontal_meter, key_steps, lit_button,
+    lit_button_width, palette_focus, popover, row_info, slider_access, text_width, FaderRange,
 };
 use rigwerk_audio::{AsioPanelSide, EngineState};
 
@@ -32,7 +32,7 @@ impl RigWerkApp {
 
     pub(super) fn input_strip(&mut self, ui: &mut egui::Ui, rect: Rect, layout: StripLayout) {
         let (mut top, mut bottom) = strip_parts(ui, rect, layout);
-        self.input_source_switch(&mut top);
+        self.input_source_switch(&mut top, false);
         if self.file_input.is_file() {
             self.input_file_name(&mut top);
         } else {
@@ -49,7 +49,7 @@ impl RigWerkApp {
         top.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             for index in 0..2 {
-                self.input_channel_chip(ui, index);
+                let _ = self.input_channel_chip(ui, index);
             }
         });
         if self.file_input.is_file() {
@@ -145,40 +145,74 @@ impl RigWerkApp {
         );
     }
 
-    /// Device or File.  The device stays the clock either way.
-    pub(super) fn input_source_switch(&mut self, ui: &mut egui::Ui) {
+    /// Device or File.  The device stays the clock either way.  `fill`
+    /// splits the row's width between the two.
+    pub(super) fn input_source_switch(&mut self, ui: &mut egui::Ui, fill: bool) {
         let mut choice = usize::from(self.file_input.is_file());
         let device = t!("console.input.device");
         let file = t!("common.file");
         let device_hint = t!("console.input.device_hint");
         let file_hint = t!("console.input.file_hint");
-        let response = segmented_hinted(
-            ui,
-            &mut choice,
-            &[device.as_ref(), file.as_ref()],
-            &[device_hint.as_ref(), file_hint.as_ref()],
-        );
-        if response.changed() {
-            self.set_input_source(if choice == 1 {
-                InputSource::File
-            } else {
-                InputSource::Device
-            });
-        }
+        let options = [(device, device_hint), (file, file_hint)];
+        let height = crate::ui::widgets::CONTROL_H;
+        let half = ((ui.available_width() - 4.0) / 2.0).max(0.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for (index, (label, hint)) in options.iter().enumerate() {
+                let width = if fill {
+                    half
+                } else {
+                    lit_button_width(ui, label)
+                };
+                let size = Vec2::new(width, height);
+                let response = lit_button(ui, choice == index, label, size);
+                row_info(
+                    &response,
+                    egui::Role::RadioButton,
+                    true,
+                    label.as_ref(),
+                    Some(choice == index),
+                    None,
+                );
+                if response.on_hover_text(hint.as_ref()).clicked() && choice != index {
+                    choice = index;
+                    self.set_input_source(if choice == 1 {
+                        InputSource::File
+                    } else {
+                        InputSource::Device
+                    });
+                }
+            }
+        });
     }
 
     /// In 1 or In 2.  A mono file has no In 2.
-    pub(super) fn input_channel_chip(&mut self, ui: &mut egui::Ui, index: usize) {
+    pub(super) fn input_channel_chip(&mut self, ui: &mut egui::Ui, index: usize) -> egui::Response {
         let label = ["In 1", "In 2"][index];
         let present = self.file_input.carries(index);
         let mut on = self.input_channels[index] && present;
+        // One width for every channel, wide enough for a two-digit channel.
+        let size = Vec2::new(lit_button_width(ui, "In 88"), crate::ui::widgets::CONTROL_H);
         let response = ui
-            .add_enabled_ui(present, |ui| chip(ui, &mut on, label))
+            .add_enabled_ui(present, |ui| {
+                let response = lit_button(ui, on, label, size);
+                row_info(
+                    &response,
+                    egui::Role::Button,
+                    ui.is_enabled(),
+                    label,
+                    Some(on),
+                    None,
+                );
+                response
+            })
             .inner
             .on_disabled_hover_text(t!("console.input.mono_only"));
-        if response.changed() {
+        if response.clicked() {
+            on = !on;
             self.set_input_channel(index, on);
         }
+        response
     }
 
     /// The file's name with its menu, and what it is.

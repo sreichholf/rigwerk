@@ -41,7 +41,8 @@ shot() {
 
 | File | Command | Shows |
 | --- | --- | --- |
-| `console.png` | `RIGWERK_PAGE=console shot console.png` | the console with two paths (Clean and Room); Room's chain scrolls under its effects, and the latency line stays above the fader |
+| `board.png` | `RIGWERK_PAGE=board shot board.png` | the board, the README's lead image: the input, Clean and Room as pedal rows, the master and the outputs |
+| `console.png` | `RIGWERK_PAGE=console shot console.png` | the mixer with two paths (Clean and Room); Room's chain scrolls under its effects, and the latency line stays above the fader |
 | `console-4-paths.png` | `RIGWERK_ROUTING_SETUP=showcase4 shot console-4-paths.png` | four paths, four outputs and a long chain; the effect lists scroll and the latency line stays above the fader |
 | `console-light.png` | `RIGWERK_THEME=light shot console-light.png` | the same console in the light theme |
 | `nam-sheet.png` | `RIGWERK_SHEET=nam shot nam-sheet.png` | the first NAM block's sheet on Room |

@@ -72,15 +72,13 @@ impl<'a> OutlineButton<'a> {
         let button = egui::Button::new(RichText::new(shown).font(text_font.clone()).color(colour))
             .corner_radius(CornerRadius::same(4))
             .min_size(Vec2::new(width, CONTROL_H));
-        // The theme's padding is for taller buttons: fit the text into
-        // the one height instead. A menu clears the inactive stroke, so
-        // the outline is set here. Hover still comes from that face; a
-        // locked stroke would hide it.
+        // egui rounds frame margins to whole points.  Round down so the
+        // font's fractional height cannot push the button past CONTROL_H.
         let text_h = ui.fonts_mut(|fonts| fonts.row_height(&text_font));
         let mut response = ui
             .scope(|ui| {
                 tune_button_visuals(ui, false, colours.slot, colour);
-                ui.spacing_mut().button_padding.y = ((CONTROL_H - text_h) / 2.0).max(0.0);
+                ui.spacing_mut().button_padding.y = ((CONTROL_H - text_h) / 2.0).floor().max(0.0);
                 ui.add_enabled(self.enabled, button)
             })
             .inner;

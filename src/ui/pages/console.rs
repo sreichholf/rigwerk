@@ -17,8 +17,9 @@ use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{
-    fader, fader_height, fit_text, format_pan, pan_slider, path_dot, popover, row_info,
-    vertical_meter, FaderRange, MeterChannel,
+    fader, fader_height, fader_rail, fit_text, format_pan, lit_button, paint_legend, pan_knob,
+    path_dot, popover, row_info, vertical_meter, FaderRange, MeterChannel, LEGEND_REACH,
+    PAN_KNOB_W, UNITY_TICK_HALF_W,
 };
 use rigwerk_audio::MAX_PATHS;
 
@@ -54,8 +55,7 @@ const TOGGLE_W: f32 = 28.0;
 const PAD: f32 = 8.0;
 const FADER_MIN_W: f32 = 56.0;
 const TRIM_ROW_H: f32 = 15.0;
-/// The pan beside *M* and *S*: its track at most, and its readout.
-const PAN_MAX_W: f32 = 80.0;
+/// The pan's readout beside its knob.
 const PAN_VALUE_W: f32 = 30.0;
 
 #[derive(Clone, Copy, Debug)]
@@ -700,24 +700,33 @@ fn level_block(ui: &mut egui::Ui, layout: StripLayout, block: &LevelBlock<'_>) -
     let show_scale = block.show_scale && area.width() >= 22.0 + bars_w + 6.0 + FADER_MIN_W;
     let meter_w = if show_scale { 22.0 + bars_w } else { bars_w };
     let side_by_side = area.width() >= meter_w + 6.0 + FADER_MIN_W;
+    // The cap rides over the panel between the meter and the rail, so the
+    // unity tick stops just short of the meter's cutout.
+    let rail_gap = UNITY_TICK_HALF_W + 3.0;
+    // The fader's legend goes with the meter's scale: both or neither.
+    let show_legend = show_scale && area.width() >= meter_w + rail_gap + LEGEND_REACH + PAD;
     let fader_rect = if side_by_side {
-        let group = meter_w + 6.0 + FADER_MIN_W;
-        let left = area.center().x - group / 2.0;
-        Rect::from_min_size(
-            egui::pos2(left + meter_w + 6.0, area.top()),
+        let reach = if show_legend {
+            LEGEND_REACH
+        } else {
+            FADER_MIN_W * 0.5
+        };
+        let group = meter_w + rail_gap + reach;
+        let rail_x = area.center().x - group / 2.0 + meter_w + rail_gap;
+        Rect::from_center_size(
+            egui::pos2(rail_x, area.top() + layout.fader_h * 0.5),
             Vec2::new(FADER_MIN_W, layout.fader_h),
         )
     } else {
         Rect::from_min_size(area.min, Vec2::new(area.width(), layout.fader_h))
     };
-    let meter_rect = if side_by_side {
-        Rect::from_min_size(
-            egui::pos2(fader_rect.left() - 6.0 - meter_w, area.top()),
-            Vec2::new(meter_w, layout.fader_h - 18.0),
-        )
+    let rail = fader_rail(fader_rect);
+    let meter_left = if side_by_side {
+        rail.center().x - rail_gap - meter_w
     } else {
-        Rect::from_min_size(area.min, Vec2::new(meter_w, layout.fader_h - 18.0))
+        area.left()
     };
+    let meter_rect = Rect::from_x_y_ranges(meter_left..=meter_left + meter_w, rail.y_range());
 
     let mut fader_ui = ui.new_child(
         UiBuilder::new()
@@ -739,8 +748,14 @@ fn level_block(ui: &mut egui::Ui, layout: StripLayout, block: &LevelBlock<'_>) -
     {
         events.level = Some(value);
     }
+    if show_legend {
+        paint_legend(&fader_ui, fader_rect, block.range);
+    }
 
     let mut meter_ui = ui.new_child(UiBuilder::new().max_rect(meter_rect));
+    if block.dim {
+        meter_ui.multiply_opacity(0.45);
+    }
     let mut state: Vec<MeterChannel> = ui.data(|data| data.get_temp(block.id)).unwrap_or_default();
     vertical_meter(
         &mut meter_ui,
@@ -793,9 +808,8 @@ fn level_block(ui: &mut egui::Ui, layout: StripLayout, block: &LevelBlock<'_>) -
     );
     let count = usize::from(block.mute.is_some()) + usize::from(block.solo.is_some());
     let buttons = count as f32 * TOGGLE_W + count.saturating_sub(1) as f32 * 4.0;
-    let pan_w = (toggles.width() - buttons - 6.0 - 4.0 - PAN_VALUE_W).min(PAN_MAX_W);
     let used = match block.pan {
-        Some(_) => buttons + 6.0 + pan_w + 4.0 + PAN_VALUE_W,
+        Some(_) => buttons + 6.0 + PAN_KNOB_W + 4.0 + PAN_VALUE_W,
         None => buttons,
     };
     toggle_ui.add_space(((toggles.width() - used) / 2.0).max(0.0));
@@ -828,7 +842,7 @@ fn level_block(ui: &mut egui::Ui, layout: StripLayout, block: &LevelBlock<'_>) -
         let colours = palette(ui.ctx());
         toggle_ui.add_space(2.0);
         let name = t!("common.name_pan", name = block.name);
-        if pan_slider(&mut toggle_ui, &mut pan, pan_w, colours.accent, &name).changed() {
+        if pan_knob(&mut toggle_ui, &mut pan, &name).changed() {
             events.pan = Some(pan);
         }
         toggle_ui.allocate_ui_with_layout(
@@ -861,32 +875,7 @@ fn toggle(ui: &mut egui::Ui, on: bool, label: &str, name: &str) -> egui::Respons
 
 /// Names nothing: no `row_info`, no hover text, so each caller sets both.
 pub(super) fn toggle_visual(ui: &mut egui::Ui, on: bool, label: &str) -> egui::Response {
-    let colours = palette(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(TOGGLE_W, TOGGLE_H), Sense::click());
-    let (fill, stroke, ink) = crate::ui::theme::control_face(
-        colours,
-        on,
-        response.hovered(),
-        response.is_pointer_button_down_on(),
-        colours.slot,
-        colours.text2,
-    );
-    ui.painter().rect_filled(rect, CornerRadius::same(3), fill);
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::same(3),
-        Stroke::new(1.0, stroke),
-        egui::StrokeKind::Inside,
-    );
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        label,
-        font(Face::SansMedium, TypeRole::Body),
-        ink,
-    );
-    crate::ui::widgets::palette_focus(ui, &response, rect);
-    response
+    lit_button(ui, on, label, Vec2::new(TOGGLE_W, TOGGLE_H))
 }
 
 #[cfg(test)]

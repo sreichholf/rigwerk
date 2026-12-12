@@ -5,22 +5,29 @@ use eframe::egui;
 use egui::{Layout, Rect, Sense, UiBuilder, Vec2};
 
 use super::paint;
+use crate::app::output_devices::OutputBadge;
 use crate::app::screen::Sheet;
 use crate::app::settings::{INPUT_GAIN_MAX_DB, INPUT_GAIN_MIN_DB};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{
-    format_db, horizontal_meter, row_info, styled_slider, FaderRange, SliderStyle,
+    format_db, horizontal_meter, horizontal_meter_bank, row_info, styled_slider, FaderRange,
+    SliderStyle,
 };
 
 pub(super) const MASTER_W: f32 = 240.0;
 pub(super) const MASTER_H: f32 = 96.0;
-pub(super) const OUTPUT_H: f32 = 160.0;
+pub(super) const OUTPUT_H: f32 = 120.0;
+/// Between the rows of a card.
+const ROW_GAP: f32 = 8.0;
+/// Half the board level slider's 9 pt cap, rounded up for its antialiased
+/// edge; the track's left end centres it.
+const LEVEL_CAP_OVERHANG: f32 = 5.0;
 pub(super) const OUTPUT_GAP: f32 = 10.0;
 /// The left margin the master bus runs in.
 pub(super) const OUTPUT_INSET: f32 = 30.0;
-const CHANNEL_H: f32 = 32.0;
+const CHANNEL_H: f32 = crate::ui::widgets::CONTROL_H;
 
 #[derive(Default)]
 struct LevelEvent {
@@ -30,19 +37,34 @@ struct LevelEvent {
 
 pub(super) fn input(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
     let mut body = card_body(ui, rect);
-    // The name and its line keep the chips on `channel_rects` in both modes.
     if app.file_input.is_file() {
         app.input_file_name(&mut body);
     } else {
         app.input_device_name(&mut body);
     }
-    for index in 0..2 {
-        body.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            app.input_channel_chip(ui, index);
-        });
+    // Each button sits on its jack's row, and a trace runs from it to the
+    // jack, so the cables say which channel they carry.
+    let colours = palette(ui.ctx());
+    let rows = channel_rects(&rect);
+    for (index, row) in rows.iter().enumerate() {
+        let mut row_ui = body.new_child(
+            UiBuilder::new()
+                .max_rect(*row)
+                .layout(Layout::left_to_right(egui::Align::Center)),
+        );
+        let button = app.input_channel_chip(&mut row_ui, index);
+        let lit = app.input_channels[index] && app.file_input.carries(index);
+        let trace = if lit { colours.text3 } else { colours.line2 };
+        body.painter().hline(
+            (button.rect.right() + 4.0)..=(rect.right() - 6.0),
+            row.center().y,
+            egui::Stroke::new(1.0, trace),
+        );
     }
-    app.input_source_switch(&mut body);
+    if let Some(last) = rows.last() {
+        body.advance_cursor_after_rect(*last);
+    }
+    app.input_source_switch(&mut body, true);
     if app.file_input.is_file() {
         app.input_file_transport(&mut body);
     }
@@ -53,13 +75,13 @@ pub(super) fn input(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
     if !app.file_input.is_file() {
         app.input_driver_panel(&mut body);
     }
-    let levels = [app.meters.in_l, app.meters.in_r];
-    for (level, label) in levels.iter().zip([
-        t!("console.board.input.meter_left"),
-        t!("console.board.input.meter_right"),
-    ]) {
-        horizontal_meter(&mut body, *level, &label);
-    }
+    horizontal_meter_bank(
+        &mut body,
+        [
+            (app.meters.in_l, &t!("console.board.input.meter_left")),
+            (app.meters.in_r, &t!("console.board.input.meter_right")),
+        ],
+    );
     let event = level_row(
         &mut body,
         app.input_gain,
@@ -145,9 +167,10 @@ pub(super) fn output(app: &mut RigWerkApp, ui: &mut egui::Ui, device: usize, rec
             .layout(Layout::top_down(egui::Align::Min)),
     );
     // A control that fills the width paints its 1 pt border on this edge; a
-    // clip exactly there cuts the border's last column off.
-    body.shrink_clip_rect(inner.expand(1.0));
-    body.spacing_mut().item_spacing.y = 4.0;
+    // clip exactly there cuts the border's last column off.  A level
+    // fader's cap overhangs the left edge by half its width at the bottom.
+    body.shrink_clip_rect(inner.expand2(Vec2::new(LEVEL_CAP_OVERHANG, 1.0)));
+    body.spacing_mut().item_spacing.y = ROW_GAP;
 
     let badge = app.output_badge(device);
     let marked = app.anchor_severity(crate::app::issues::Anchor::Output(device));
@@ -156,12 +179,27 @@ pub(super) fn output(app: &mut RigWerkApp, ui: &mut egui::Ui, device: usize, rec
         ui.spacing_mut().item_spacing.x = 6.0;
         let reserve = if marked.is_some() { 18.0 } else { 0.0 };
         let badge_text = badge.label().into_owned();
-        let badge_w = crate::ui::widgets::text_width(
-            ui,
-            &badge_text,
-            &font(Face::SansMedium, TypeRole::GridHeader),
-        ) + 18.0;
-        let hover = format!("{} · {} · {} · {buffer}", row.name, badge_text, row.backend);
+        // The clock output is the one card with an icon; an extra output
+        // needs no mark, and a state worth reading keeps its word.
+        let worded = !matches!(badge, OutputBadge::Clock | OutputBadge::Extra);
+        let badge_w = match badge {
+            OutputBadge::Clock => 16.0 + 6.0,
+            OutputBadge::Extra => 0.0,
+            _ => {
+                crate::ui::widgets::text_width(
+                    ui,
+                    &badge_text,
+                    &font(Face::SansMedium, TypeRole::GridHeader),
+                ) + 18.0
+            }
+        };
+        let hover = format!(
+            "{} · {} · {} · {buffer} · {}",
+            row.name,
+            badge_text,
+            row.backend,
+            super::super::output::loudness_line(row.loudness)
+        );
         ui.scope(|ui| {
             ui.set_max_width((ui.available_width() - reserve - badge_w).max(8.0));
             let shown = crate::ui::widgets::fit_text(
@@ -177,55 +215,63 @@ pub(super) fn output(app: &mut RigWerkApp, ui: &mut egui::Ui, device: usize, rec
             )
             .on_hover_text(hover);
         });
-        super::super::output::badge_chip(ui, badge);
-        if let Some(severity) = marked {
-            super::super::input::issue_marker(ui, severity, &t!("common.this_output_has_an_issue"));
-        }
+        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(severity) = marked {
+                super::super::input::issue_marker(
+                    ui,
+                    severity,
+                    &t!("common.this_output_has_an_issue"),
+                );
+            }
+            if badge == OutputBadge::Clock {
+                clock_icon(ui);
+            } else if worded {
+                super::super::output::badge_chip(ui, badge);
+            }
+        });
     });
 
+    // The buttons share the Plays row, so the level fader below keeps the
+    // card's width.  The buffer and the loudness are on the name's hover.
     body.horizontal(|ui| {
-        app.plays_dots(ui, device, true);
+        ui.spacing_mut().item_spacing.x = 4.0;
+        app.plays_dots(ui, device, false);
         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+            let mute = super::super::toggle_visual(ui, row.settings.mute, "M");
+            let mute_name = t!("common.mute_name", name = &row.name);
+            row_info(
+                &mute,
+                egui::Role::Button,
+                true,
+                mute_name.clone(),
+                Some(row.settings.mute),
+                None,
+            );
+            if mute.on_hover_text(mute_name).clicked() {
+                app.set_output_mute(device, !row.settings.mute);
+            }
             let on = app.metronome_on(device);
             if super::super::output::metronome_toggle(ui, on, true).clicked() {
                 app.toggle_metronome(device);
             }
+            let trim = super::super::trim_line(&t!("common.trim"), row.settings.loudness.trim_db);
+            if let Some(text) = trim {
+                ui.add_space(4.0);
+                let response = ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(text.clone())
+                            .font(font(Face::Mono, TypeRole::GridHeader))
+                            .color(colours.accent),
+                    )
+                    .sense(Sense::click()),
+                );
+                row_info(&response, egui::Role::Button, true, text, None, None);
+                if response.clicked() {
+                    app.open_sheet(Sheet::Output { output: device });
+                }
+            }
         });
     });
-    let detail_font = font(Face::Sans, TypeRole::GridHeader);
-    for line in [
-        buffer.clone(),
-        super::super::output::loudness_line(row.loudness),
-    ] {
-        body.label(
-            egui::RichText::new(crate::ui::widgets::fit_text(
-                &body,
-                &line,
-                &detail_font,
-                body.available_width(),
-            ))
-            .font(detail_font.clone())
-            .color(colours.text3),
-        );
-    }
-    super::super::output::limiter_bar(&mut body, row.reduction_db);
-
-    let trim = super::super::trim_line(&t!("common.trim"), row.settings.loudness.trim_db);
-    if let Some(text) = trim {
-        let text_font = font(Face::Mono, TypeRole::GridHeader);
-        let response = body.add(
-            egui::Label::new(
-                egui::RichText::new(text.clone())
-                    .font(text_font)
-                    .color(colours.accent),
-            )
-            .sense(Sense::click()),
-        );
-        row_info(&response, egui::Role::Button, true, text, None, None);
-        if response.clicked() {
-            app.open_sheet(Sheet::Output { output: device });
-        }
-    }
 
     let meters: &[f32] = match row.extra_output_index {
         None => &app.meters.out_channels,
@@ -245,13 +291,10 @@ pub(super) fn output(app: &mut RigWerkApp, ui: &mut egui::Ui, device: usize, rec
             max_db: rigwerk_audio::DEVICE_LEVEL_MAX_DB,
         },
         &row.name,
-        Some(row.settings.mute),
+        None,
     );
     if let Some(level) = event.level {
         app.set_output_level(device, level);
-    }
-    if event.mute {
-        app.set_output_mute(device, !row.settings.mute);
     }
 
     row_info(
@@ -294,6 +337,7 @@ fn level_row(
             0.1,
             SliderStyle::named(colours.meter, label)
                 .value(shown)
+                .fader()
                 .width(slider_w),
         )
         .changed()
@@ -336,9 +380,10 @@ fn card_body(ui: &mut egui::Ui, rect: Rect) -> egui::Ui {
             .layout(Layout::top_down(egui::Align::Min)),
     );
     // A control that fills the width paints its 1 pt border on this edge; a
-    // clip exactly there cuts the border's last column off.
-    body.shrink_clip_rect(inner.expand(1.0));
-    body.spacing_mut().item_spacing.y = 4.0;
+    // clip exactly there cuts the border's last column off.  A level
+    // fader's cap overhangs the left edge by half its width at the bottom.
+    body.shrink_clip_rect(inner.expand2(Vec2::new(LEVEL_CAP_OVERHANG, 1.0)));
+    body.spacing_mut().item_spacing.y = ROW_GAP;
     body
 }
 
@@ -348,7 +393,7 @@ pub(super) fn channel_rects(input: &Rect) -> Vec<Rect> {
             Rect::from_min_size(
                 egui::pos2(
                     input.left() + 10.0,
-                    input.top() + 52.0 + index as f32 * (CHANNEL_H + 4.0),
+                    input.top() + 56.0 + index as f32 * (CHANNEL_H + ROW_GAP),
                 ),
                 Vec2::new((input.width() - 20.0).max(1.0), CHANNEL_H),
             )
@@ -376,4 +421,20 @@ pub(super) fn add_path(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
 
 pub(super) fn add_output(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
     app.add_output_bar(ui, rect);
+}
+
+/// A clock face on the 16 pt icon grid: the clock output's mark.
+fn clock_icon(ui: &mut egui::Ui) {
+    let colours = palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+    let centre = rect.center();
+    let stroke = egui::Stroke::new(1.5, colours.text2);
+    ui.painter().circle_stroke(centre, 6.25, stroke);
+    ui.painter()
+        .line_segment([centre, centre + Vec2::new(0.0, -4.0)], stroke);
+    ui.painter()
+        .line_segment([centre, centre + Vec2::new(3.0, 0.0)], stroke);
+    let name = t!("common.clock_output");
+    row_info(&response, egui::Role::Image, true, name, None, None);
+    let _ = response.on_hover_text(t!("console.outputs.clock_hover"));
 }

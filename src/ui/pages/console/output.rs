@@ -13,7 +13,9 @@ use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
-use crate::ui::widgets::{clickable_surface, horizontal_meter, path_dot, row_info, FaderRange};
+use crate::ui::widgets::{
+    clickable_surface, horizontal_meter, lit_button, path_dot, row_info, FaderRange,
+};
 use rigwerk_audio::{LoudnessReading, DEVICE_LEVEL_MAX_DB, DEVICE_LEVEL_MIN_DB};
 
 const LIMITER_RANGE_DB: f32 = 12.0;
@@ -252,58 +254,30 @@ pub(super) fn badge_icon(ui: &mut egui::Ui, badge: OutputBadge) {
     let _ = response.on_hover_text(label);
 }
 
+/// The metronome as a lit button: the word on a wide strip, the glyph on
+/// a mini strip and a board card.
 pub(super) fn metronome_toggle(ui: &mut egui::Ui, on: bool, mini: bool) -> egui::Response {
-    let colours = palette(ui.ctx());
-    let text_font = font(Face::Sans, TypeRole::Secondary);
-    let width = if mini { 28.0 } else { ui.available_width() };
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::click());
-    let (fill, stroke, ink) = crate::ui::theme::control_face(
-        colours,
-        on,
-        response.hovered(),
-        response.is_pointer_button_down_on(),
-        colours.slot,
-        colours.text2,
-    );
-    ui.painter().rect_filled(rect, CornerRadius::same(3), fill);
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::same(3),
-        Stroke::new(1.0, stroke),
-        egui::StrokeKind::Inside,
-    );
-    if mini {
-        let centre = rect.center();
-        let shape = vec![
-            centre + Vec2::new(-4.0, 6.0),
-            centre + Vec2::new(4.0, 6.0),
-            centre + Vec2::new(1.5, -6.0),
-            centre + Vec2::new(-1.5, -6.0),
+    let name = t!("console.outputs.metronome");
+    let response = if mini {
+        let response = lit_button(ui, on, "", Vec2::new(28.0, 24.0));
+        let centre = egui::pos2(response.rect.center().x, response.rect.center().y + 2.0);
+        let stroke = Stroke::new(1.5, crate::ui::theme::pedal_material::CREAM_INK);
+        let body = vec![
+            centre + Vec2::new(-3.5, 5.0),
+            centre + Vec2::new(3.5, 5.0),
+            centre + Vec2::new(1.25, -5.0),
+            centre + Vec2::new(-1.25, -5.0),
         ];
-        ui.painter()
-            .add(egui::Shape::closed_line(shape, Stroke::new(1.5, ink)));
+        ui.painter().add(egui::Shape::closed_line(body, stroke));
         ui.painter().line_segment(
-            [centre + Vec2::new(0.0, 3.0), centre + Vec2::new(4.0, -5.0)],
-            Stroke::new(1.5, ink),
+            [centre + Vec2::new(0.0, 2.5), centre + Vec2::new(3.5, -4.0)],
+            stroke,
         );
+        response
     } else {
-        ui.painter().text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            t!("console.outputs.metronome").to_string(),
-            text_font,
-            ink,
-        );
-    }
-    row_info(
-        &response,
-        egui::Role::Button,
-        true,
-        t!("console.outputs.metronome"),
-        Some(on),
-        None,
-    );
-    crate::ui::widgets::palette_focus(ui, &response, rect);
+        lit_button(ui, on, &name, Vec2::new(ui.available_width(), 24.0))
+    };
+    row_info(&response, egui::Role::Button, true, name, Some(on), None);
     response.on_hover_text(if on {
         t!("console.outputs.metronome_hover")
     } else {

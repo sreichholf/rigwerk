@@ -6,10 +6,9 @@ use egui::{FontFamily, FontId};
 
 use super::{definitions, Face};
 
-/// Characters the UI writes that every bundled face must draw itself.
-const IN_PLEX: &str = "AZaz09 −·→←↑↓±≈Ø∞…‹›×°µ–—“”";
-/// Characters Plex lacks; the fallback draws them.
-const FROM_FALLBACK: &str = "⇧▴▾";
+const IN_EVERY_FACE: &str = "AZaz09 −·±≈Ø∞…‹›×°µ–—“”";
+const ARROWS: &str = "→←↑↓";
+const UI_CHARACTERS: &str = "AZaz09 −·→←↑↓±≈Ø∞…‹›×°µ–—“”⇧▴▾";
 
 fn fonts(definitions: FontDefinitions) -> Fonts {
     Fonts::new(TextOptions::default(), definitions)
@@ -63,7 +62,7 @@ fn egui_default_fonts_stay_as_fallbacks() {
 }
 
 #[test]
-fn each_face_draws_the_ui_characters_itself() {
+fn each_face_draws_letters_numbers_and_punctuation_itself() {
     for face in Face::ALL {
         let mut only = FontDefinitions::empty();
         only.font_data.insert(
@@ -74,20 +73,24 @@ fn each_face_draws_the_ui_characters_itself() {
             .insert(FontFamily::Proportional, vec![face.data_key().to_owned()]);
         let mut fonts = fonts(only);
         let id = FontId::proportional(13.0);
-        for c in IN_PLEX.chars() {
+        for c in IN_EVERY_FACE.chars().chain(if face.is_mono() {
+            ARROWS.chars()
+        } else {
+            "".chars()
+        }) {
             assert!(fonts.has_glyph(&id, c), "{} has no {c:?}", face.name());
         }
     }
 }
 
 #[test]
-fn the_fallback_draws_what_plex_lacks() {
+fn every_family_draws_all_ui_characters_with_its_fallbacks() {
     let mut fonts = fonts(definitions());
     for face in Face::ALL {
         let id = FontId::new(13.0, face.family());
         assert!(
-            fonts.has_glyphs(&id, FROM_FALLBACK),
-            "{} cannot draw {FROM_FALLBACK}",
+            fonts.has_glyphs(&id, UI_CHARACTERS),
+            "{} cannot draw {UI_CHARACTERS}",
             face.name()
         );
     }

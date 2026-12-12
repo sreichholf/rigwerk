@@ -1,6 +1,6 @@
 use super::{
-    db_at_travel, drag_delta_db, fader, fader_height, parse_level, scroll_delta_db, travel_at_db,
-    FaderRange,
+    db_at_travel, drag_delta_db, fader, fader_height, legend_marks, parse_level, scroll_delta_db,
+    travel_at_db, FaderRange,
 };
 use crate::ui::widgets::{format_db, node_named, run_frame, test_input};
 use eframe::egui;
@@ -222,4 +222,23 @@ fn a_focused_fader_moves_with_the_arrow_keys() {
         assert!(show(ui, &mut value).changed());
     });
     near(value, 0.1);
+}
+
+#[test]
+fn the_legend_prints_the_ends_unity_and_the_decades_that_fit() {
+    let input = FaderRange {
+        min_db: -24.0,
+        max_db: 18.0,
+    };
+    assert_eq!(legend_marks(input, 200.0), vec![18.0, 0.0, -10.0, -24.0]);
+    let master = FaderRange {
+        min_db: -36.0,
+        max_db: 6.0,
+    };
+    assert_eq!(
+        legend_marks(master, 200.0),
+        vec![6.0, 0.0, -10.0, -20.0, -36.0]
+    );
+    // A short rail drops the decades before it drops unity or an end.
+    assert_eq!(legend_marks(master, 40.0), vec![6.0, 0.0, -36.0]);
 }

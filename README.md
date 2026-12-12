@@ -11,7 +11,7 @@ and a gate, then out to monitors, headphones and a stream at once.
 Linux (PipeWire, ALSA) and Windows (ASIO, WASAPI). Alpha: expect rough
 edges.
 
-![The console](docs/screenshots/console.png)
+![The board](docs/screenshots/board.png)
 
 ## Features
 
@@ -40,6 +40,12 @@ edges.
 The full tour of every screen is in the [manual](docs/manual.md).
 
 ## Screenshots
+
+### Mixer
+
+The same rig as strips, each with its meter and fader.
+
+![The mixer](docs/screenshots/console.png)
 
 ### EQ
 
@@ -106,8 +112,9 @@ Guidelines: [`AGENTS.md`](AGENTS.md). Known gaps:
 
 ## License
 
-[GPL-3.0-or-later](LICENSE). Bundled fonts: IBM Plex subsets (renamed
-RigWerk Sans/Mono) under the [OFL 1.1](assets/fonts/OFL.txt), and egui's
+[GPL-3.0-or-later](LICENSE). Bundled fonts: Barlow under the
+[OFL 1.1](assets/fonts/BarlowOFL.txt), IBM Plex subsets (renamed RigWerk
+Sans/Mono) under the [OFL 1.1](assets/fonts/OFL.txt), and egui's
 fallback fonts (Ubuntu Font Licence, MIT). NAM inference is
 [nam-rs](https://github.com/OpenSauce/nam-rs), MIT. VST3 and ASIO are
 Steinberg technology with their own terms.

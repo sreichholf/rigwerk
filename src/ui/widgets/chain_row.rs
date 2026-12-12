@@ -540,7 +540,7 @@ fn paint_mark(ui: &egui::Ui, row: &ChainRow<'_>, rect: Rect, colours: &crate::ui
 }
 
 /// The mini curve, 20 Hz to 20 kHz, as dB.  The painter maps it into the row.
-pub(super) fn curve_db(eq: &EqSettings, sample_rate: u32) -> [f32; 24] {
+pub(crate) fn curve_db(eq: &EqSettings, sample_rate: u32) -> [f32; 24] {
     let rate = sample_rate.max(1);
     std::array::from_fn(|index| {
         let t = index as f32 / 23.0;

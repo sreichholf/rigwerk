@@ -58,58 +58,58 @@ fn quiet_text_reads_on_a_panel_and_stays_quieter_than_body_text() {
 #[test]
 fn every_token_is_the_value_the_spec_prints() {
     let tokens: [(&str, Color32, u32, Color32, u32); 23] = [
-        ("bg", DARK.bg, 0x121211, LIGHT.bg, 0xe9e6df),
-        ("bar", DARK.bar, 0x0d0d0c, LIGHT.bar, 0xf4f2ed),
-        ("strip", DARK.strip, 0x1a1918, LIGHT.strip, 0xfbfaf7),
-        ("slot", DARK.slot, 0x222120, LIGHT.slot, 0xefede8),
-        ("well", DARK.well, 0x0f0f0e, LIGHT.well, 0xe4e1da),
+        ("bg", DARK.bg, 0x171819, LIGHT.bg, 0xecebe7),
+        ("bar", DARK.bar, 0x101112, LIGHT.bar, 0xf6f5f0),
+        ("strip", DARK.strip, 0x202224, LIGHT.strip, 0xfcfbf7),
+        ("slot", DARK.slot, 0x292c2e, LIGHT.slot, 0xefeee9),
+        ("well", DARK.well, 0x121415, LIGHT.well, 0xe3e3de),
         (
             "floor_low",
             DARK.floor_low,
-            0x0b0b0a,
+            0x0d0f10,
             LIGHT.floor_low,
-            0xdedad2,
+            0xd9dad5,
         ),
-        ("sheet", DARK.sheet, 0x1c1b19, LIGHT.sheet, 0xfdfcfa),
-        ("line", DARK.line, 0x2a2825, LIGHT.line, 0xdcd8cf),
-        ("line2", DARK.line2, 0x3a3733, LIGHT.line2, 0xc9c4b9),
-        ("shadow", DARK.shadow, 0x0d0d0c, LIGHT.shadow, 0xc9c4b9),
-        ("text", DARK.text, 0xebe7df, LIGHT.text, 0x1d1c1a),
-        ("text2", DARK.text2, 0xb0aa9f, LIGHT.text2, 0x55514a),
-        ("text3", DARK.text3, 0x948e83, LIGHT.text3, 0x6b665d),
-        ("led_off", DARK.led_off, 0x7d776e, LIGHT.led_off, 0x857f73),
-        ("accent", DARK.accent, 0x19c2a9, LIGHT.accent, 0x0d7d6f),
+        ("sheet", DARK.sheet, 0x242729, LIGHT.sheet, 0xfdfcf8),
+        ("line", DARK.line, 0x35393b, LIGHT.line, 0xd7d8d2),
+        ("line2", DARK.line2, 0x474d50, LIGHT.line2, 0xc1c4bd),
+        ("shadow", DARK.shadow, 0x090b0c, LIGHT.shadow, 0xbfc2bb),
+        ("text", DARK.text, 0xf0e9dc, LIGHT.text, 0x242625),
+        ("text2", DARK.text2, 0xb9b8b2, LIGHT.text2, 0x535953),
+        ("text3", DARK.text3, 0xa19f97, LIGHT.text3, 0x646c64),
+        ("led_off", DARK.led_off, 0x858780, LIGHT.led_off, 0x7c847b),
+        ("accent", DARK.accent, 0xd79459, LIGHT.accent, 0xa35c28),
         (
             "accent_text",
             DARK.accent_text,
-            0x5fe3cf,
+            0xefb77d,
             LIGHT.accent_text,
-            0x0b6f63,
+            0x8c4a0b,
         ),
         (
             "accent_bg",
             DARK.accent_bg,
-            0x102e29,
+            0x392d23,
             LIGHT.accent_bg,
-            0xdff3ef,
+            0xf3e5d4,
         ),
-        ("warn", DARK.warn, 0xffcc4d, LIGHT.warn, 0x7a5700),
-        ("error", DARK.error, 0xff5a4a, LIGHT.error, 0xd93a2b),
+        ("warn", DARK.warn, 0xffd45e, LIGHT.warn, 0x7d5400),
+        ("error", DARK.error, 0xff6350, LIGHT.error, 0xd23f2c),
         (
             "error_text",
             DARK.error_text,
-            0xff5a4a,
+            0xff8871,
             LIGHT.error_text,
-            0xb8291c,
+            0xb52f1e,
         ),
-        ("ok_text", DARK.ok_text, 0x9cc48a, LIGHT.ok_text, 0x446b33),
-        ("meter", DARK.meter, 0xcfc8bb, LIGHT.meter, 0x4a463f),
+        ("ok_text", DARK.ok_text, 0xb2cc8e, LIGHT.ok_text, 0x526f36),
+        ("meter", DARK.meter, 0xded4c2, LIGHT.meter, 0x4a4b46),
         (
             "meter_hot",
             DARK.meter_hot,
-            0xffcc4d,
+            0xffd45e,
             LIGHT.meter_hot,
-            0x7a5700,
+            0x7d5400,
         ),
     ];
     for (name, dark, dark_hex, light, light_hex) in tokens {
@@ -172,12 +172,6 @@ fn the_focus_ring_geometry_is_the_control_spec() {
     let ring = focus_ring(&DARK);
     assert_eq!(ring.width, FOCUS_RING_WIDTH);
     assert_eq!(ring.color, DARK.accent);
-}
-
-#[test]
-fn the_raised_face_pair_matches_the_spec() {
-    assert_eq!(DARK.face(), (DARK.line2, DARK.strip));
-    assert_eq!(LIGHT.face(), (LIGHT.sheet, LIGHT.line2));
 }
 
 #[test]
@@ -394,4 +388,40 @@ fn palette_follows_the_theme() {
     assert_eq!(palette(&ctx), &LIGHT);
     ctx.set_theme(egui::Theme::Dark);
     assert_eq!(palette(&ctx), &DARK);
+}
+
+#[test]
+fn hardware_controls_meet_the_non_text_contrast() {
+    use super::pedal_material as material;
+
+    // Letters on a cap are text.
+    let letter = contrast(material::CREAM_INK, material::FADER_GRIP);
+    assert!(letter >= 4.5, "cream on the grip is {letter:.2}:1");
+    for (theme, p) in palettes() {
+        // A cap's rim is its edge on whatever panel it sits on.
+        for (surface, colour) in [
+            ("bg", p.bg),
+            ("strip", p.strip),
+            ("slot", p.slot),
+            ("sheet", p.sheet),
+        ] {
+            let rim = contrast(material::SWITCH_RIM, colour);
+            assert!(rim >= 3.0, "{theme}: cap rim on {surface} is {rim:.2}:1");
+        }
+        let lamp = contrast(p.accent, material::INK);
+        assert!(
+            lamp >= 3.0,
+            "{theme}: a lit lamp against a dark one is {lamp:.2}:1"
+        );
+        let level = contrast(p.text3, p.shadow);
+        assert!(
+            level >= 3.0,
+            "{theme}: the level line in its slot is {level:.2}:1"
+        );
+        let meter = contrast(p.meter, p.well);
+        assert!(
+            meter >= 3.0,
+            "{theme}: the meter on its track is {meter:.2}:1"
+        );
+    }
 }

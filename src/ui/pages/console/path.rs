@@ -274,6 +274,11 @@ impl RigWerkApp {
         if keep_draft {
             ui.data_mut(|data| data.insert_temp(draft_id, draft));
         }
+        if menu_entry(ui, &t!("console.path.open_sheet")) {
+            self.open_sheet(Sheet::Path { path: slot });
+            ui.close();
+            return;
+        }
         const STAGES: [ChainStage; 7] = [
             ChainStage::Double,
             ChainStage::Pitch,

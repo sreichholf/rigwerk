@@ -1,40 +1,19 @@
-//! The RigWerk mark, from the `.ico` files in `assets`.  The compact `RW`
-//! is for marks at 64 px and below, where the wordmark does not read.
+//! The RigWerk icon from `assets`, for the About window and the window
+//! icon.
 
 use eframe::egui;
 use egui::{ColorImage, TextureHandle, TextureOptions};
 
 const FULL: &[u8] = include_bytes!("../../assets/rigwerk.ico");
-const COMPACT: &[u8] = include_bytes!("../../assets/rigwerk-rw.ico");
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Mark {
-    Full,
-    Compact,
-}
+const NAME: &str = "rigwerk-mark";
 
-impl Mark {
-    fn bytes(self) -> &'static [u8] {
-        match self {
-            Self::Full => FULL,
-            Self::Compact => COMPACT,
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Full => "rigwerk-mark",
-            Self::Compact => "rigwerk-mark-rw",
-        }
-    }
-}
-
-pub(crate) fn texture(ctx: &egui::Context, mark: Mark) -> TextureHandle {
-    let id = egui::Id::unique(("rigwerk-icon", mark.name()));
+pub(crate) fn texture(ctx: &egui::Context) -> TextureHandle {
+    let id = egui::Id::unique(("rigwerk-icon", NAME));
     if let Some(texture) = ctx.data(|data| data.get_temp::<TextureHandle>(id)) {
         return texture;
     }
-    let texture = ctx.load_texture(mark.name(), color_image(mark), TextureOptions::LINEAR);
+    let texture = ctx.load_texture(NAME, color_image(), TextureOptions::LINEAR);
     ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
     texture
 }
@@ -48,8 +27,8 @@ pub(crate) fn window_icon() -> egui::IconData {
     }
 }
 
-fn color_image(mark: Mark) -> ColorImage {
-    let rgba = decode(mark.bytes());
+fn color_image() -> ColorImage {
+    let rgba = decode(FULL);
     ColorImage::from_rgba_unmultiplied(
         [rgba.width() as usize, rgba.height() as usize],
         rgba.as_raw(),

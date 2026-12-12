@@ -17,10 +17,12 @@ use crate::app::paths::PathInfo;
 use crate::app::screen::{format_ms, Sheet};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{control_face, font, palette, with_alpha, Palette, TypeRole};
+use crate::ui::theme::{
+    control_face, font, palette, pedal_material as material, with_alpha, Palette, TypeRole,
+};
 use crate::ui::widgets::{
-    format_db, format_pan, horizontal_meter, pan_slider, popover, row_info, styled_slider,
-    OutlineButton, SliderStyle,
+    format_db, format_pan, horizontal_meter, pan_knob, popover, row_info, styled_slider,
+    OutlineButton, SliderStyle, PAN_KNOB_W,
 };
 use geom::{layout, Band, Board, Input, PathInput, PathRow, Port, Side, Stroke as Cable, Tier};
 use pedal::{PedalEvent, StageSnap};
@@ -35,12 +37,6 @@ const COLUMN_H: f32 = 30.0;
 const BAR_STRIP: f32 = 6.0;
 const MIN_BOARD_H: f32 = 520.0;
 const ADD_H: f32 = 44.0;
-/// The board pan track. Fixed, so a wider readout cannot resize it.
-const PAN_SLIDER_W: f32 = 96.0;
-/// The shortened pan track on a path column narrower than [`PAN_SHORT_BELOW`];
-/// the pan itself stays.
-const PAN_SLIDER_NARROW_W: f32 = 64.0;
-const PAN_SHORT_BELOW: f32 = 480.0;
 /// The path name's floor: a two-word name stays readable before it ellipsizes.
 const NAME_MIN_W: f32 = 96.0;
 /// A long name cannot reserve more than this; it ellipsizes instead, so the
@@ -252,8 +248,10 @@ impl RigWerkApp {
                 ChainStage::Double => StageSnap {
                     stage,
                     colour: path.colour,
+                    enamel: material::BONE,
                     name: "Double".to_owned(),
                     title: "Double".to_owned(),
+                    eq_curve: None,
                     readout: crate::ui::sheets::double::row_mark(path.mix.double),
                     on: path.mix.double.enabled,
                     off: !path.mix.double.enabled,
@@ -267,8 +265,10 @@ impl RigWerkApp {
                 ChainStage::Pitch => StageSnap {
                     stage,
                     colour: path.colour,
+                    enamel: material::PITCH_RED,
                     name: "Pitch".to_owned(),
                     title: "Pitch".to_owned(),
+                    eq_curve: None,
                     readout: crate::ui::sheets::pitch::row_mark(path.mix.pitch),
                     on: path.mix.pitch.enabled,
                     off: !path.mix.pitch.enabled,
@@ -282,8 +282,10 @@ impl RigWerkApp {
                 ChainStage::Comp => StageSnap {
                     stage,
                     colour: path.colour,
+                    enamel: material::COMP_BLUE,
                     name: "Comp".to_owned(),
                     title: "Comp".to_owned(),
+                    eq_curve: None,
                     readout: crate::ui::sheets::compressor::row_mark(path.mix.compressor),
                     on: path.mix.compressor.enabled,
                     off: !path.mix.compressor.enabled,
@@ -297,8 +299,10 @@ impl RigWerkApp {
                 ChainStage::PreEq => StageSnap {
                     stage,
                     colour: path.colour,
+                    enamel: material::SILVER,
                     name: "Pre EQ".to_owned(),
                     title: "Pre EQ".to_owned(),
+                    eq_curve: Some(crate::ui::widgets::curve_db(&path.mix.eqs[0], context.rate)),
                     readout: "EQ".to_owned(),
                     on: path.mix.eqs[0].enabled,
                     off: !path.mix.eqs[0].enabled,
@@ -316,8 +320,10 @@ impl RigWerkApp {
                 ChainStage::Gate => StageSnap {
                     stage,
                     colour: path.colour,
+                    enamel: material::BONE,
                     name: "Gate".to_owned(),
                     title: "Gate".to_owned(),
+                    eq_curve: None,
                     readout: format_db(path.mix.gate.threshold_db, 0),
                     on: path.mix.gate.enabled,
                     off: !path.mix.gate.enabled,
@@ -349,8 +355,10 @@ impl RigWerkApp {
                     StageSnap {
                         stage,
                         colour: path.colour,
+                        enamel: material::CREAM,
                         name: "NAM".to_owned(),
                         title,
+                        eq_curve: None,
                         readout,
                         on,
                         off: !on,
@@ -370,6 +378,9 @@ impl RigWerkApp {
                     StageSnap {
                         stage,
                         colour: path.colour,
+                        enamel: material::effect_enamel(
+                            view.map_or("", |view| view.category.as_str()),
+                        ),
                         name: view.map_or_else(
                             || t!("common.effect").to_string(),
                             |view| view.name.clone(),
@@ -378,6 +389,7 @@ impl RigWerkApp {
                             || t!("common.effect").to_string(),
                             |view| view.name.clone(),
                         ),
+                        eq_curve: None,
                         readout: format_ms(latency),
                         on: view.is_some_and(|view| !view.bypass),
                         off: false,
@@ -394,8 +406,10 @@ impl RigWerkApp {
                     StageSnap {
                         stage,
                         colour: path.colour,
+                        enamel: material::CAB_FRAME,
                         name: "Cab".to_owned(),
                         title: "Cab".to_owned(),
+                        eq_curve: None,
                         readout: if none {
                             t!("common.off").to_string()
                         } else if path.cab_name.is_empty() {
@@ -416,8 +430,10 @@ impl RigWerkApp {
                 ChainStage::PostEq => StageSnap {
                     stage,
                     colour: path.colour,
+                    enamel: material::SILVER,
                     name: "Post EQ".to_owned(),
                     title: "Post EQ".to_owned(),
+                    eq_curve: Some(crate::ui::widgets::curve_db(&path.mix.eqs[1], context.rate)),
                     readout: "EQ".to_owned(),
                     on: path.mix.eqs[1].enabled,
                     off: !path.mix.eqs[1].enabled,
@@ -723,6 +739,21 @@ impl RigWerkApp {
         snap: &PathSnap,
     ) {
         let header = row.header();
+        // Empty header space opens the path sheet, as empty strip space does
+        // on the mixer.  The header's own controls sit above it.
+        let surface = ui.interact(
+            header.intersect(ui.clip_rect()),
+            egui::Id::unique(("board_path_header", snap.slot)),
+            Sense::click(),
+        );
+        row_info(
+            &surface,
+            egui::Role::Button,
+            true,
+            t!("console.path.surface", name = &snap.name),
+            None,
+            None,
+        );
         let content = Rect::from_min_max(
             pos2(header.left() + 8.0, header.top() + 5.0),
             pos2(header.right() - 8.0, header.bottom() - 3.0),
@@ -760,11 +791,7 @@ impl RigWerkApp {
         // "L100" is the widest readout. A label sized to its text would
         // grow the slot as the pan moves and shove the slider sideways.
         let pan_value_w = text_w("L100", Face::Mono, TypeRole::GridHeader);
-        let pan_w = if content.width() < PAN_SHORT_BELOW {
-            PAN_SLIDER_NARROW_W
-        } else {
-            PAN_SLIDER_W
-        };
+        let pan_w = PAN_KNOB_W;
         let caret_w = text_w(" ▾", Face::SansMedium, TypeRole::Control);
         // The name menu's padding plus the caret; `path_name` fits the text
         // into this width and adds a 2 pt margin.
@@ -786,7 +813,10 @@ impl RigWerkApp {
             + NAME_MIN_W
             + gap
             + CHEVRON_W;
-        let fixed = base + LEVEL_MIN_W + gap;
+        // The name's text is reserved before any optional item, so a wider
+        // header shows more items without ellipsizing the name.
+        let name_extra = (name_need - NAME_MIN_W).max(0.0);
+        let fixed = base + LEVEL_MIN_W + gap + name_extra;
         let room = (content.width() - fixed).max(0.0);
         let show_source = room >= source_w;
         let show_bypass = wants_bypass && room >= source_w + bypass_w;
@@ -803,7 +833,6 @@ impl RigWerkApp {
             } else {
                 0.0
             });
-        let name_extra = (name_need - NAME_MIN_W).max(0.0);
         let level_w =
             (content.width() - base - optional - gap - name_extra).clamp(LEVEL_MIN_W, LEVEL_W);
 
@@ -818,11 +847,9 @@ impl RigWerkApp {
             font(Face::Mono, TypeRole::GridHeader),
             colours.text2,
         );
-        if pan_slider(
+        if pan_knob(
             &mut hui,
             &mut pan,
-            pan_w,
-            colours.accent,
             &t!("common.name_pan", name = &snap.name),
         )
         .changed()
@@ -871,6 +898,7 @@ impl RigWerkApp {
                 t!("common.name_level", name = &snap.name).to_string(),
             )
             .value(shown)
+            .fader()
             .width(level_w),
         )
         .changed()
@@ -932,6 +960,9 @@ impl RigWerkApp {
         );
         if chevron(&mut hui, !snap.collapsed, &snap.name).clicked() {
             self.set_path_collapsed(snap.slot, !snap.collapsed);
+        }
+        if surface.clicked() {
+            self.open_sheet(Sheet::Path { path: snap.slot });
         }
     }
 }

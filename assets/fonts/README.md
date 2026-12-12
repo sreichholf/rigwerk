@@ -1,10 +1,21 @@
 # Fonts
 
-Subsets of IBM Plex Sans (Regular, Medium, SemiBold) and IBM Plex Mono
-(Regular, Medium), under the SIL Open Font License 1.1 (`OFL.txt`).
+Barlow (Regular, Medium, SemiBold), under the SIL Open Font License 1.1
+(`BarlowOFL.txt`), and IBM Plex Mono subsets (Regular, Medium), under the
+same licence (`OFL.txt`).  The Plex Sans subsets remain in this directory;
+the UI uses Barlow for sans.
 `src/ui/fonts.rs` embeds them with `include_bytes!`.
 
 ## Source
+
+Barlow 1.408, from the Barlow project named in `BarlowOFL.txt`.  Complete
+static TTFs, unmodified:
+
+| File | Bytes |
+|---|---|
+| `Barlow-Regular.ttf` | 104 068 |
+| `Barlow-Medium.ttf` | 103 536 |
+| `Barlow-SemiBold.ttf` | 108 348 |
 
 The static TTFs from IBM's repository, `master`, fetched 2026-11-18:
 
@@ -44,7 +55,7 @@ pyftsubset <file> --output-file=<out> \
 
 then "IBM Plex" → "RigWerk" and "IBMPlex" → "RigWerk" in the `name` table.
 
-The ranges are Basic Latin, Latin-1 Supplement, General Punctuation,
+The Plex subset ranges are Basic Latin, Latin-1 Supplement, General Punctuation,
 Arrows, Mathematical Operators and the two small triangles.  Plex has no
 ⇧ (U+21E7), ▴ (U+25B4) or ▾ (U+25BE); egui's default fonts, kept as the
-fallback, draw those.
+fallback, draw those.  They also supply Barlow's missing arrows (→ ← ↑ ↓).

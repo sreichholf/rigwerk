@@ -149,7 +149,7 @@ impl eframe::App for RigWerkApp {
                 .show(&ctx, |ui| {
                     ui.set_max_width(428.0);
                     ui.horizontal(|ui| {
-                        let mark = brand::texture(ui.ctx(), brand::Mark::Full);
+                        let mark = brand::texture(ui.ctx());
                         ui.add(egui::Image::new(egui::load::SizedTexture::new(
                             mark.id(),
                             Vec2::splat(84.0),

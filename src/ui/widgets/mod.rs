@@ -7,6 +7,7 @@ mod chip;
 mod db;
 mod dot;
 mod fader;
+mod lit_button;
 mod meter;
 mod pan;
 mod popover;
@@ -18,18 +19,24 @@ mod text_field;
 
 pub(crate) use button::{disabled_reason, OutlineButton, CONTROL_H};
 pub(crate) use chain_row::{
-    add_effect_row, arrows, bypass_all, chain_event, chain_row, dashed_rect, effects_header,
-    row_menu, ChainEvent, ChainMark, ChainRow, EffectDrag, NamDrag, RowMenu, CHAIN_ROW_H,
+    add_effect_row, arrows, bypass_all, chain_event, chain_row, curve_db, dashed_rect,
+    effects_header, row_menu, ChainEvent, ChainMark, ChainRow, EffectDrag, NamDrag, RowMenu,
+    CHAIN_ROW_H,
 };
 pub(crate) use chip::chip;
 pub(crate) use db::format_db;
 pub(crate) use dot::path_dot;
-pub(crate) use fader::{fader, fader_height, FaderRange};
-pub(crate) use meter::{horizontal_meter, vertical_meter, MeterChannel};
-pub(crate) use pan::{format_pan, pan_slider};
+pub(crate) use fader::{
+    fader, fader_height, fader_rail, paint_legend, FaderRange, LEGEND_REACH, UNITY_TICK_HALF_W,
+};
+pub(crate) use lit_button::{lit_button, lit_button_width};
+pub(crate) use meter::{horizontal_meter, horizontal_meter_bank, vertical_meter, MeterChannel};
+pub(crate) use pan::{format_pan, pan_knob, pan_slider, PAN_KNOB_W};
 pub(crate) use popover::popover;
 pub(crate) use position_picker::{moved_log, position_label, position_picker, PositionOption};
-pub(crate) use segmented::{segmented, segmented_hinted, segmented_with_tips};
+pub(crate) use segmented::{
+    navigation_tabs, navigation_width, segmented, segmented_hinted, segmented_with_tips,
+};
 
 pub(crate) use slider::{key_steps, row_info, slider_access, styled_slider, SliderStyle};
 pub(crate) use stage_controls::{
@@ -72,6 +79,53 @@ pub(crate) fn palette_focus(ui: &egui::Ui, response: &egui::Response, rect: Rect
             egui::StrokeKind::Inside,
         );
     }
+}
+
+/// Margin between a recessed rail or meter bar and the edge of its cutout.
+const CUTOUT_PAD: Vec2 = Vec2::new(2.5, 1.5);
+
+fn control_cutout(painter: &egui::Painter, rect: Rect, colours: &Palette) {
+    // Lighter than a well, so the bars and the rail inside still read.
+    let fill = colours.strip.lerp_to_gamma(colours.well, 0.5);
+    painter.rect_filled(rect, CornerRadius::same(2), fill);
+
+    let shade = with_alpha(colours.shadow, 120);
+    let side = with_alpha(colours.shadow, 70);
+    let clear = with_alpha(colours.shadow, 0);
+    let inner = rect.shrink(0.5);
+    let mut shadow = egui::Mesh::default();
+    let mut gradient = |a: egui::Pos2, b: egui::Pos2, c: egui::Pos2, d: egui::Pos2, from| {
+        let base = shadow.vertices.len() as u32;
+        shadow.colored_vertex(a, from);
+        shadow.colored_vertex(b, from);
+        shadow.colored_vertex(c, clear);
+        shadow.colored_vertex(d, clear);
+        shadow.add_triangle(base, base + 1, base + 2);
+        shadow.add_triangle(base, base + 2, base + 3);
+    };
+    let depth = 3.0_f32.min(inner.width() * 0.3);
+    gradient(
+        inner.left_top(),
+        inner.left_bottom(),
+        inner.left_bottom() + Vec2::X * depth,
+        inner.left_top() + Vec2::X * depth,
+        side,
+    );
+    gradient(
+        inner.right_top(),
+        inner.right_bottom(),
+        inner.right_bottom() - Vec2::X * depth,
+        inner.right_top() - Vec2::X * depth,
+        side,
+    );
+    gradient(
+        inner.left_top(),
+        inner.right_top(),
+        inner.right_top() + Vec2::Y * 3.0,
+        inner.left_top() + Vec2::Y * 3.0,
+        shade,
+    );
+    painter.add(egui::Shape::mesh(shadow));
 }
 
 /// A hand-painted click target.  This is the one place that gives it the

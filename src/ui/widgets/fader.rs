@@ -2,10 +2,10 @@
 //! the range, so caps at 0.0 line up.
 
 use eframe::egui;
-use egui::{Align, CornerRadius, FontId, Layout, Rect, Sense, Stroke, Vec2};
+use egui::{Align, CornerRadius, Direction, FontId, Layout, Rect, Sense, Stroke, Vec2};
 
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, TypeRole};
+use crate::ui::theme::{font, palette, pedal_material as material, Palette, TypeRole};
 use crate::ui::widgets::{format_db, palette_focus, row_info};
 
 use super::slider::{key_steps, slider_access};
@@ -23,7 +23,7 @@ const RAIL_W: f32 = 3.0;
 const CAP_W: f32 = 24.0;
 const CAP_H: f32 = 12.0;
 /// Wider than the cap, so the tick shows beside a cap parked at unity.
-const UNITY_TICK_HALF_W: f32 = CAP_W * 0.5 + 4.0;
+pub(crate) const UNITY_TICK_HALF_W: f32 = CAP_W * 0.5 + 2.5;
 /// Drag rate at and near unity, dB per point.
 const NEAR_DB_PER_PT: f32 = 0.1;
 /// Drag rate once the level is more than 12 dB from unity.
@@ -34,6 +34,16 @@ const NEAR_UNITY_DB: f32 = 12.0;
 /// Height of a strip fader: `clamp(strip_height × 0.3, 140, 300)`.
 pub(crate) const fn fader_height(strip_height: f32) -> f32 {
     (strip_height * 0.3).clamp(140.0, 300.0)
+}
+
+/// The rail of a fader allocated at `rect`.  The strip lines its meter up
+/// with it.
+pub(crate) fn fader_rail(rect: Rect) -> Rect {
+    let readout_top = rect.bottom() - READOUT_H;
+    Rect::from_center_size(
+        egui::pos2(rect.center().x, (rect.top() + readout_top) * 0.5),
+        Vec2::new(RAIL_W, (readout_top - rect.top() - 4.0).max(24.0)),
+    )
 }
 
 /// A typed level.  Accepts the printed form, a hyphen, and `−∞`.
@@ -93,10 +103,7 @@ pub(crate) fn fader(
         egui::pos2(rect.left(), rect.bottom() - READOUT_H),
         rect.right_bottom(),
     );
-    let rail = Rect::from_center_size(
-        egui::pos2(rect.center().x, (rect.top() + readout.top()) * 0.5),
-        Vec2::new(RAIL_W, (readout.top() - rect.top() - 4.0).max(24.0)),
-    );
+    let rail = fader_rail(rect);
 
     let edit_id = response.id.with("type");
     let mut editing = ui
@@ -401,7 +408,7 @@ fn paint(
 ) {
     let colours = palette(ui.ctx());
     let painter = ui.painter();
-    painter.rect_filled(rail, CornerRadius::same(1), colours.well);
+    paint_slot(painter, rail, colours);
     let y = y_at_db(value_db, rail, min, max);
     if y < rail.bottom() - 0.5 {
         painter.rect_filled(
@@ -420,23 +427,7 @@ fn paint(
     }
     let cap_y = y.clamp(rail.top() + CAP_H * 0.5, rail.bottom() - CAP_H * 0.5);
     let cap = Rect::from_center_size(egui::pos2(rail.center().x, cap_y), Vec2::new(CAP_W, CAP_H));
-    let cap_stroke = if response.dragged() || response.hovered() {
-        colours.accent
-    } else {
-        colours.line2
-    };
-    painter.rect_filled(cap, CornerRadius::same(2), colours.slot);
-    painter.rect_stroke(
-        cap,
-        CornerRadius::same(2),
-        Stroke::new(1.0, cap_stroke),
-        egui::StrokeKind::Inside,
-    );
-    painter.hline(
-        (cap.center().x - 4.0)..=(cap.center().x + 4.0),
-        cap.center().y,
-        Stroke::new(1.5, colours.text3),
-    );
+    paint_cap(painter, cap, Direction::TopDown, response);
     if !editing {
         painter.text(
             readout.center(),
@@ -449,5 +440,106 @@ fn paint(
     palette_focus(ui, response, rect);
 }
 
+pub(super) fn paint_cap(
+    painter: &egui::Painter,
+    cap: Rect,
+    travel: Direction,
+    response: &egui::Response,
+) {
+    let grip = if response.is_pointer_button_down_on() || !response.enabled() {
+        material::FADER_GRIP.lerp_to_gamma(material::INK, 0.22)
+    } else if response.hovered() {
+        material::FADER_GRIP.lerp_to_gamma(material::SWITCH_CAP, 0.22)
+    } else {
+        material::FADER_GRIP
+    };
+    painter.rect_filled(cap, CornerRadius::same(3), grip);
+    // The grip alone is under 3:1 on the dark panels; the rim is the edge.
+    painter.rect_stroke(
+        cap,
+        CornerRadius::same(3),
+        Stroke::new(1.0, material::SWITCH_RIM),
+        egui::StrokeKind::Inside,
+    );
+    let index = cap.shrink(4.0);
+    let stroke = Stroke::new(1.5, material::CREAM_INK);
+    if travel.is_horizontal() {
+        painter.vline(cap.center().x, index.y_range(), stroke);
+    } else {
+        painter.hline(index.x_range(), cap.center().y, stroke);
+    }
+}
+
+/// Width the legend takes to the right of the rail's centre.
+pub(crate) const LEGEND_REACH: f32 = UNITY_TICK_HALF_W + 26.0;
+/// Closest two legend marks may sit, in points.
+const LEGEND_MIN_GAP: f32 = 15.0;
+
+/// The levels printed beside the slot: the ends of the range, unity, and
+/// the decades in between that leave room for their label.
+pub(super) fn legend_marks(range: FaderRange, rail_h: f32) -> Vec<f32> {
+    let (min, max) = (range.min_db, range.max_db);
+    let y = |db: f32| travel_at_db(db, min, max) * rail_h;
+    let mut marks = vec![max, min];
+    if min < 0.0 && max > 0.0 {
+        marks.push(0.0);
+    }
+    for db in [-10.0, -20.0, -40.0] {
+        if db > min
+            && db < max.min(0.0)
+            && marks
+                .iter()
+                .all(|&mark| (y(mark) - y(db)).abs() >= LEGEND_MIN_GAP)
+        {
+            marks.push(db);
+        }
+    }
+    marks.sort_by(|a, b| b.total_cmp(a));
+    marks
+}
+
+/// Unsigned below unity, as on a console's printed legend.
+fn legend_label(db: f32) -> String {
+    let whole = db.round() as i32;
+    if whole > 0 {
+        format!("+{whole}")
+    } else {
+        whole.abs().to_string()
+    }
+}
+
+/// The printed scale on the panel to the right of a fader's slot, so the
+/// meter's scale on the left is not read as the fader's.
+pub(crate) fn paint_legend(ui: &egui::Ui, fader_rect: Rect, range: FaderRange) {
+    let colours = palette(ui.ctx());
+    let painter = ui.painter();
+    let rail = fader_rail(fader_rect);
+    let tick_x = rail.center().x + UNITY_TICK_HALF_W + 2.0;
+    let legend_font = font(Face::Mono, TypeRole::GridHeader);
+    for db in legend_marks(range, rail.height()) {
+        let y = y_at_db(db, rail, range.min_db, range.max_db);
+        painter.hline(tick_x..=tick_x + 3.0, y, Stroke::new(1.0, colours.text3));
+        painter.text(
+            egui::pos2(tick_x + 6.0, y),
+            egui::Align2::LEFT_CENTER,
+            legend_label(db),
+            legend_font.clone(),
+            colours.text3,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests;
+
+/// A slot cut through the panel: darker than any well, with the far wall's
+/// lower lip catching the light.
+fn paint_slot(painter: &egui::Painter, rail: Rect, colours: &Palette) {
+    let slot = rail.expand2(Vec2::new(3.5, 2.0));
+    painter.rect_filled(slot, CornerRadius::same(2), colours.shadow);
+    painter.hline(
+        (slot.left() + 1.5)..=(slot.right() - 1.5),
+        slot.bottom() - 0.5,
+        Stroke::new(1.0, colours.line),
+    );
+}

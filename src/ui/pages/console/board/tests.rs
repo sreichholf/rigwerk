@@ -299,8 +299,8 @@ fn the_path_name_stays_on_a_narrow_board() {
     );
     let pan = node_named(&tree, "Main pan").bounds().expect("pan");
     assert!(
-        pan.width() >= 60.0,
-        "the pan track disappeared instead of shortening: {pan:?}"
+        pan.width() >= f64::from(crate::ui::widgets::PAN_KNOB_W),
+        "the pan knob disappeared: {pan:?}"
     );
     assert!(
         !labels(&tree).iter().any(|label| label == "Source"),
@@ -330,7 +330,7 @@ fn the_meter_goes_before_bypass_all_and_source() {
 #[test]
 fn the_dsp_goes_before_bypass_all() {
     let mut app = three_effects();
-    let (_, output) = board_output_at(&mut app, 1366.0, 768.0);
+    let (_, output) = board_output_at(&mut app, 1294.0, 768.0);
     let tree = output
         .platform_output
         .accesskit_update
@@ -345,7 +345,7 @@ fn the_dsp_goes_before_bypass_all() {
         !painted_text(&output)
             .iter()
             .any(|text| text.contains("DSP")),
-        "the DSP load drops before Bypass all at 1366"
+        "the DSP load drops before Bypass all at 1294"
     );
 }
 
@@ -531,14 +531,14 @@ fn the_wide_header_keeps_the_readout() {
 }
 
 #[test]
-fn the_readout_hides_before_dsp_at_1440() {
+fn the_readout_hides_before_dsp_at_1368() {
     for dsp in [false, true] {
         let mut app = one_effect();
         stereo_source(&mut app);
         if dsp {
             full_dsp_share(&mut app);
         }
-        let (_, output) = board_output_at(&mut app, 1440.0, 900.0);
+        let (_, output) = board_output_at(&mut app, 1368.0, 900.0);
         let tree = output
             .platform_output
             .accesskit_update
@@ -1180,7 +1180,9 @@ fn effect_snap() -> super::pedal::StageSnap {
         colour: 0,
         name: "Room".to_owned(),
         title: "Room".to_owned(),
+        enamel: crate::ui::theme::pedal_material::SILVER,
         readout: "0.0 ms".to_owned(),
+        eq_curve: None,
         on: true,
         off: false,
         bypass: false,
@@ -1327,4 +1329,44 @@ fn a_lower_pitch_footswitch_changes_and_selects_that_path() {
     assert_eq!(app.selected_path, second);
     assert!(app.paths[second].as_ref().unwrap().mix.pitch.enabled);
     assert!(!app.paths[0].as_ref().unwrap().mix.pitch.enabled);
+}
+
+#[test]
+fn each_input_button_sits_on_its_jack_row() {
+    let mut app = blank_app();
+    let card = Rect::from_min_size(pos2(12.0, 96.0), Vec2::new(184.0, 600.0));
+    let tree = crate::ui::widgets::accesskit_frame(|ui| super::cards::input(&mut app, ui, card));
+    for (row, name) in super::cards::channel_rects(&card)
+        .iter()
+        .zip(["In 1", "In 2"])
+    {
+        let bounds = node_named(&tree, name).bounds().expect(name);
+        let centre = (bounds.y0 + bounds.y1) / 2.0;
+        assert!(
+            (centre - f64::from(row.center().y)).abs() < 0.5,
+            "{name} is centred at {centre}, its jack at {}",
+            row.center().y
+        );
+    }
+}
+
+#[test]
+fn empty_path_header_space_opens_the_path_sheet() {
+    let mut app = blank_app();
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    // The header's controls sit inside a 5 pt inset; its top edge is empty.
+    let bounds = node_named(&tree, "Main path").bounds().expect("header");
+    let at = pos2(
+        ((bounds.x0 + bounds.x1) / 2.0) as f32,
+        bounds.y0 as f32 + 2.0,
+    );
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    assert_eq!(app.chrome.sheet, Some(Sheet::Path { path: 0 }));
 }
