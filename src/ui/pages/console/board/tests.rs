@@ -1349,3 +1349,24 @@ fn each_input_button_sits_on_its_jack_row() {
         );
     }
 }
+
+#[test]
+fn empty_path_header_space_opens_the_path_sheet() {
+    let mut app = blank_app();
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let tree = run_frame(&ctx, board_input(), |ui| app.console_page(ui))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    // The header's controls sit inside a 5 pt inset; its top edge is empty.
+    let bounds = node_named(&tree, "Main path").bounds().expect("header");
+    let at = pos2(
+        ((bounds.x0 + bounds.x1) / 2.0) as f32,
+        bounds.y0 as f32 + 2.0,
+    );
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
+    assert_eq!(app.chrome.sheet, Some(Sheet::Path { path: 0 }));
+}

@@ -550,3 +550,16 @@ fn stepping_skips_a_removed_stage() {
         Some(Sheet::Compressor { path: 0 })
     );
 }
+
+#[test]
+fn the_path_menu_opens_the_path_sheet() {
+    let mut app = blank_app();
+    let ctx = eframe::egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    let tree = path_menu_tree(&mut app, &ctx, test_input(None));
+    let mut input = test_input(None);
+    click(&mut input, center(&tree, "Open path sheet"));
+    let _ = path_menu_tree(&mut app, &ctx, input);
+    assert_eq!(app.chrome.sheet, Some(Sheet::Path { path: 0 }));
+}

@@ -326,7 +326,7 @@ fills a lock-free ring; the callback only pops.
 
 - A 3 pt cap in the path colour, then the name with a `▾` and its menu:
   a name field (Enter, or leaving the field, renames; names are unique),
-  *Stages ▸* (a checkbox per built-in: *Double*,
+  *Open path sheet*, *Stages ▸* (a checkbox per built-in: *Double*,
   *Pitch*, *Compressor*, *Gate*, *Cab*, *Pre EQ*, *Post EQ*), *Colour ▸*,
   *Duplicate (muted)*, *Duplicate as double* (disabled on a return or when
   no path can be added, the reason on hover), *Apply layout ▸*, *Remove*
@@ -416,7 +416,9 @@ is not saved.
   ellipsis.  A narrow column hides the meter and the level value, then the
   DSP load, *Bypass all* and *Source*; the name's full text is reserved
   before any of them shows.  The pan knob stays, and the level fader
-  shortens to 64 pt before the name floor gives way.
+  shortens to 64 pt before the name floor gives way.  A click anywhere in
+  the header but its controls opens the path sheet, as on a mixer strip;
+  the readouts, the meter and the DSP load count as header.
 - In signal order: *Double*, *Pitch* (neither on a return), *Comp* when it
   sits before the EQ, *Pre EQ* and a *Gate* before the effects on the upper
   tier; the NAM stages, the effects, *Comp* when it sits after the effects

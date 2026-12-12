@@ -739,6 +739,21 @@ impl RigWerkApp {
         snap: &PathSnap,
     ) {
         let header = row.header();
+        // Empty header space opens the path sheet, as empty strip space does
+        // on the mixer.  The header's own controls sit above it.
+        let surface = ui.interact(
+            header.intersect(ui.clip_rect()),
+            egui::Id::unique(("board_path_header", snap.slot)),
+            Sense::click(),
+        );
+        row_info(
+            &surface,
+            egui::Role::Button,
+            true,
+            t!("console.path.surface", name = &snap.name),
+            None,
+            None,
+        );
         let content = Rect::from_min_max(
             pos2(header.left() + 8.0, header.top() + 5.0),
             pos2(header.right() - 8.0, header.bottom() - 3.0),
@@ -945,6 +960,9 @@ impl RigWerkApp {
         );
         if chevron(&mut hui, !snap.collapsed, &snap.name).clicked() {
             self.set_path_collapsed(snap.slot, !snap.collapsed);
+        }
+        if surface.clicked() {
+            self.open_sheet(Sheet::Path { path: snap.slot });
         }
     }
 }
