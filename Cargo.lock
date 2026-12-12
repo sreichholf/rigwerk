@@ -3141,7 +3141,7 @@ dependencies = [
 
 [[package]]
 name = "rigwerk"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "arboard",
  "cpal",
@@ -3165,7 +3165,7 @@ dependencies = [
 
 [[package]]
 name = "rigwerk-audio"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "azo",
  "clap-sys",
@@ -3185,11 +3185,11 @@ dependencies = [
 
 [[package]]
 name = "rigwerk-core"
-version = "0.14.0"
+version = "0.14.1"
 
 [[package]]
 name = "rigwerk-plugins"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "clap-sys",
  "libc",
