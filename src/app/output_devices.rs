@@ -1114,6 +1114,7 @@ impl RigWerkApp {
     pub(crate) fn remove_extra_output(&mut self, index: usize) {
         if index < self.extra_outputs.len() {
             self.extra_outputs.remove(index);
+            self.push_extra_outputs_to_engine();
             // The origins are indexed by output, the clock first: removing
             // one shifts every later extra output down.
             let slot = index + 1;

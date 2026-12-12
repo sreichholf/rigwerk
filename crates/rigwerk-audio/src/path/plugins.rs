@@ -536,6 +536,15 @@ impl PathControls {
         self.plugin_active.load(Ordering::Relaxed) > 0 || self.plugin_wake.load(Ordering::Acquire)
     }
 
+    pub(crate) fn has_plugin_work(&self, seat: Option<&ChainLease>) -> bool {
+        self.has_plugins() || self.chain_needs_service(seat)
+    }
+
+    fn chain_needs_service(&self, seat: Option<&ChainLease>) -> bool {
+        !self.chain_poisoned.load(Ordering::Relaxed)
+            && seat.is_some_and(|runtime| runtime.needs_audio_service())
+    }
+
     /// Lock and allocation free.  Returns whether a restored effect is
     /// still unopened, so the mixer keeps the path silent.
     pub fn begin_chain(&self, seat: &mut Option<ChainLease>) -> bool {
@@ -584,6 +593,7 @@ impl PathControls {
         if self.plugin_active.load(Ordering::Relaxed) == 0
             && self.latency_samples() == 0
             && !self.plugin_wake.swap(false, Ordering::AcqRel)
+            && !self.chain_needs_service(seat.as_ref())
         {
             return true;
         }

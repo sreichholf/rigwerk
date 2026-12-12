@@ -633,6 +633,11 @@ impl RigWerkApp {
     }
 
     fn output_rate_and_buffer(&mut self, ui: &mut egui::Ui) {
+        if self.asio_driver_linked() {
+            ui.push_id("linked_asio_output", |ui| self.input_rate_and_buffer(ui));
+            hint(ui, &t!("setup.output.asio_linked"));
+            return;
+        }
         let colours = palette(ui.ctx());
         ui.horizontal(|ui| {
             hint(ui, &t!("setup.devices.rate"));

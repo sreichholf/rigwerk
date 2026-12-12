@@ -180,31 +180,6 @@ fn record_path_sanitises_the_session_and_does_not_create_the_file() {
     assert!(!empty.exists());
 }
 
-#[test]
-fn record_path_appends_a_suffix_when_the_take_exists() {
-    let dir = Scratch::new();
-    let stamp = "20261113-094700";
-    let first = recording_path(&dir.0, "take", stamp);
-    assert_eq!(
-        first.file_name().and_then(|name| name.to_str()),
-        Some("take 20261113-094700.wav")
-    );
-    std::fs::write(&first, b"").expect("first take");
-    let second = recording_path(&dir.0, "take", stamp);
-    assert_eq!(
-        second.file_name().and_then(|name| name.to_str()),
-        Some("take 20261113-094700-2.wav")
-    );
-    assert!(!second.exists());
-    std::fs::write(&second, b"").expect("second take");
-    let third = recording_path(&dir.0, "take", stamp);
-    assert_eq!(
-        third.file_name().and_then(|name| name.to_str()),
-        Some("take 20261113-094700-3.wav")
-    );
-    assert!(!third.exists());
-}
-
 /// A finished take replaces the dry file *Reamp this take* loads, and a
 /// recorder with no take does not.
 #[test]
@@ -233,8 +208,9 @@ fn a_later_take_without_a_dry_file_drops_reamp() {
         }),
         TakeStart::Now,
     ));
+    wait_for_recording(&mut app, RecordPhase::Recording);
     app.engine.disarm_recording();
-    wait_until_idle(&mut app);
+    wait_for_recording(&mut app, RecordPhase::Idle);
     assert_eq!(app.last_dry_take.as_deref(), Some(dry.as_path()));
 
     assert!(app.engine.arm_recording(
@@ -243,19 +219,23 @@ fn a_later_take_without_a_dry_file_drops_reamp() {
         None,
         TakeStart::Now,
     ));
+    wait_for_recording(&mut app, RecordPhase::Recording);
     app.engine.disarm_recording();
-    wait_until_idle(&mut app);
+    wait_for_recording(&mut app, RecordPhase::Idle);
     assert!(app.last_dry_take.is_none());
 }
 
-fn wait_until_idle(app: &mut crate::app::RigWerkApp) {
+fn wait_for_recording(app: &mut crate::app::RigWerkApp, phase: RecordPhase) {
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         let status = app.engine_recording_status();
-        if status.phase == RecordPhase::Idle && status.path.is_some() {
+        if status.phase == phase {
             return;
         }
-        assert!(Instant::now() < deadline, "the take never finished");
+        assert!(
+            Instant::now() < deadline,
+            "the take never reached {phase:?}. {status:?}"
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -282,16 +262,46 @@ fn a_dry_take_sits_beside_its_take() {
 }
 
 #[test]
-fn a_left_over_dry_take_moves_the_next_take_on() {
+fn the_app_logs_writer_outcomes_once() {
     let dir = Scratch::new();
-    let stamp = "20261113-094700";
-    let first = recording_path(&dir.0, "take", stamp);
-    std::fs::write(dry_take_path(&first), b"").expect("dry take");
-    let next = recording_path(&dir.0, "take", stamp);
+    let mut app = crate::app::blank_app();
+    app.engine
+        .shared
+        .set_output(48_000, 64, OutputMode::Standard, "test");
+    app.engine.shared.clock_output.set_channels(2);
+    app.engine.state = rigwerk_audio::EngineState::Running;
+    let blocker = dir.0.join("file");
+    std::fs::write(&blocker, b"file").unwrap();
+    app.set_record_folder(blocker.to_string_lossy().into_owned());
+    app.start_recording();
+    wait_for_recording(&mut app, RecordPhase::Failed);
+    app.poll_recording();
     assert_eq!(
-        next.file_name().and_then(|name| name.to_str()),
-        Some("take 20261113-094700-2.wav")
+        app.log
+            .iter()
+            .filter(|entry| entry.text.starts_with("Recording failed."))
+            .count(),
+        1,
     );
+    assert!(!app
+        .log
+        .iter()
+        .any(|entry| entry.text.starts_with("Recording to ")));
+    assert!(app.engine_recording_status().path.is_none());
+
+    app.set_record_folder(dir.0.to_string_lossy().into_owned());
+    app.start_recording();
+    wait_for_recording(&mut app, RecordPhase::Recording);
+    app.poll_recording();
+    assert_eq!(
+        app.log
+            .iter()
+            .filter(|entry| entry.text.starts_with("Recording to "))
+            .count(),
+        1,
+    );
+    app.stop_recording();
+    wait_for_recording(&mut app, RecordPhase::Idle);
 }
 
 #[test]

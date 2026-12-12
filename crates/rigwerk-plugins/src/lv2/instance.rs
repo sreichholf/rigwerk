@@ -538,6 +538,7 @@ impl Lv2Instance {
                 &self.core._rings,
                 &mut responses,
                 self.worker_response,
+                usize::MAX,
             );
         }
         // SAFETY: the ports are connected, the instance is active, and no

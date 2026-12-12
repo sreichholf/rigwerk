@@ -10,9 +10,13 @@
 
 use std::env;
 use std::fs;
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
+#[cfg(target_os = "linux")]
+use std::time::{Duration, Instant};
 
 use crate::types::DeviceItem;
 #[cfg(target_os = "linux")]
@@ -177,14 +181,54 @@ pub fn state() -> Option<State> {
     read_metadata().map(|text| parse_state(&text))
 }
 
-/// `Ok(0)` was read and nothing is forced.  `Err` was not read: a later
-/// restore must not invent a 0 and clear a setting it never saw.
+/// Another instance holds it only for a few `pw-metadata` calls.
 #[cfg(target_os = "linux")]
-pub fn read_forced_quantum() -> Result<u32, String> {
-    let text = read_metadata().ok_or_else(|| {
-        "pw-metadata not available, so the current quantum was not read".to_owned()
-    })?;
-    Ok(metadata_value(&text, "clock.force-quantum").unwrap_or(0))
+const QUANTUM_LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// Per user, so a 0600 file in a shared temp directory cannot lock out
+/// another user.
+#[cfg(target_os = "linux")]
+fn open_quantum_lock(dir: &Path) -> std::io::Result<fs::File> {
+    use std::os::unix::fs::MetadataExt;
+
+    let uid = fs::metadata("/proc/self")?.uid();
+    fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(dir.join(format!("rigwerk-pipewire-quantum-{uid}.lock")))
+}
+
+/// Keep the same inode across releases so competing instances can't lock
+/// different files.  The runtime directory is shared by clients of the
+/// graph; the temp directory stands in without one.
+#[cfg(target_os = "linux")]
+fn lock_quantum() -> Result<fs::File, String> {
+    let dir = ["PIPEWIRE_RUNTIME_DIR", "XDG_RUNTIME_DIR"]
+        .into_iter()
+        .filter_map(env::var_os)
+        .find(|dir| !dir.is_empty())
+        .map_or_else(env::temp_dir, PathBuf::from);
+    let lock = open_quantum_lock(&dir)
+        .map_err(|error| format!("could not open the PipeWire quantum lock: {error}"))?;
+    let deadline = Instant::now() + QUANTUM_LOCK_WAIT;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(lock),
+            Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(fs::TryLockError::WouldBlock) => {
+                return Err(
+                    "another RigWerk is still changing the PipeWire graph buffer".to_owned(),
+                );
+            }
+            Err(fs::TryLockError::Error(error)) => {
+                return Err(format!("could not lock PipeWire quantum settings: {error}"));
+            }
+        }
+    }
 }
 
 /// Who wrote a force marker.  The start time in clock ticks keeps a reused
@@ -414,21 +458,13 @@ fn clear_owner(owner: ForceOwner) {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn root_previous(current: u32) -> u32 {
-    if current == 0 {
-        return 0;
-    }
-    let Some(text) = read_metadata() else {
-        return current;
-    };
-    chain_root(&parse_force_markers(&text), current)
-}
-
 /// Restores a force a dead instance left behind.  A live instance's marker
 /// belongs to its running force and is never undone.
 #[cfg(target_os = "linux")]
 pub fn recover_stale_quantum() {
+    let Ok(_lock) = lock_quantum() else {
+        return;
+    };
     let Some(text) = read_metadata() else {
         // Unread now: a later start can still decide.
         return;
@@ -453,6 +489,7 @@ pub fn recover_stale_quantum() {
 /// other live instance owns the same value.
 #[cfg(target_os = "linux")]
 pub fn release_quantum() -> Result<(), String> {
+    let _lock = lock_quantum()?;
     let text = read_metadata().ok_or_else(|| {
         "pw-metadata not available, so the graph buffer was not restored".to_owned()
     })?;
@@ -514,11 +551,15 @@ fn write_metadata(key: &str, value: &str) -> Result<(), String> {
     }
 }
 
-/// `Ok(None)`: the write was accepted and the read-back failed.  The caller
-/// owns the force and must restore the previous value.
+/// An accepted write without a read-back still transfers ownership.
 #[cfg(target_os = "linux")]
-pub fn force_low_quantum(frames: u32, previous: u32) -> Result<Option<State>, String> {
-    let previous = root_previous(previous);
+pub fn force_low_quantum(frames: u32) -> Result<(u32, Option<State>), String> {
+    let _lock = lock_quantum()?;
+    let text = read_metadata().ok_or_else(|| {
+        "pw-metadata not available, so the current quantum was not read".to_owned()
+    })?;
+    let current = metadata_value(&text, "clock.force-quantum").unwrap_or(0);
+    let previous = chain_root(&parse_force_markers(&text), current);
     let own = own_owner();
     let [previous_key, forced_key] = marker_keys(own);
     write_metadata(&previous_key, &previous.to_string())?;
@@ -531,7 +572,7 @@ pub fn force_low_quantum(frames: u32, previous: u32) -> Result<Option<State>, St
         clear_owner(own);
         return Err(error);
     }
-    Ok(state())
+    Ok((previous, state()))
 }
 
 /// Writes the value without touching any marker.  The error is returned so

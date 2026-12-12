@@ -103,32 +103,36 @@ impl RigWerkApp {
             );
         } else {
             let mut target = self.match_paths.target_lufs;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let slider_w = (ui.available_width() - 80.0 - 8.0).max(80.0);
-                let reading = format!("{target:.1} LUFS");
-                styled_slider(
-                    ui,
-                    &mut target,
-                    LOUDNESS_TARGET_MIN_LUFS,
-                    LOUDNESS_TARGET_MAX_LUFS,
-                    0.5,
-                    SliderStyle::named(colours.accent, t!("sheets.match_paths.reference_loudness"))
+            let changed = ui
+                .horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let slider_w = (ui.available_width() - 80.0 - 8.0).max(80.0);
+                    let reading = format!("{target:.1} LUFS");
+                    let changed = styled_slider(
+                        ui,
+                        &mut target,
+                        LOUDNESS_TARGET_MIN_LUFS,
+                        LOUDNESS_TARGET_MAX_LUFS,
+                        0.5,
+                        SliderStyle::named(
+                            colours.accent,
+                            t!("sheets.match_paths.reference_loudness"),
+                        )
                         .value(reading)
                         .width(slider_w),
-                )
-                .on_hover_text(t!("sheets.match_paths.target_hint"));
-                ui.label(
-                    RichText::new(format!("{target:.1} LUFS"))
-                        .font(font(Face::Mono, TypeRole::Secondary))
-                        .color(colours.text),
-                );
-            });
-            if (target - self.match_paths.target_lufs).abs() > 0.001 {
-                self.match_paths.target_lufs = target;
-                self.match_paths_result = None;
-                self.match_paths_ticks.clear();
-                self.match_paths_status = None;
+                    )
+                    .on_hover_text(t!("sheets.match_paths.target_hint"))
+                    .changed();
+                    ui.label(
+                        RichText::new(format!("{target:.1} LUFS"))
+                            .font(font(Face::Mono, TypeRole::Secondary))
+                            .color(colours.text),
+                    );
+                    changed
+                })
+                .inner;
+            if changed {
+                self.set_match_target(target);
             }
             ui.label(
                 RichText::new(t!("sheets.match_paths.target_default"))
@@ -175,25 +179,24 @@ impl RigWerkApp {
 
     fn match_results(&mut self, ui: &mut egui::Ui, colours: &Palette) {
         heading(ui, &t!("sheets.match_paths.paths"), colours);
-        let status = if self.is_matching_paths() {
-            t!("sheets.match_paths.status_measuring")
-        } else if self.match_paths_result.is_none() {
-            t!("sheets.match_paths.status_first")
+        let (status, ink) = if self.is_matching_paths() {
+            (t!("sheets.match_paths.status_measuring"), colours.warn)
         } else if let Some(status) = self.match_paths_status.as_deref() {
-            Cow::Borrowed(status)
+            let ink = if self.match_paths_result.is_some() {
+                colours.accent_text
+            } else {
+                colours.warn
+            };
+            (Cow::Borrowed(status), ink)
+        } else if self.match_paths_result.is_none() {
+            (t!("sheets.match_paths.status_first"), colours.text2)
         } else {
-            t!("sheets.match_paths.status_apply")
+            (t!("sheets.match_paths.status_apply"), colours.text2)
         };
         ui.label(
             RichText::new(status)
                 .font(font(Face::SansMedium, TypeRole::Body))
-                .color(if self.is_matching_paths() {
-                    colours.warn
-                } else if self.match_paths_status.is_some() {
-                    colours.accent_text
-                } else {
-                    colours.text2
-                }),
+                .color(ink),
         );
         let Some(result) = self.match_paths_result.clone() else {
             ui.label(

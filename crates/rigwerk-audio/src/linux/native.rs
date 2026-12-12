@@ -984,7 +984,9 @@ fn open_node_extra_output(
         )
         .map_err(|error| format!("Connecting PipeWire extra output: {error}"))?;
     // The rate this stream plays; PipeWire converts to the node's.
-    shared.extra_output_bus(slot).set_playback_rate(rate);
+    if !shared.open_extra_output_stream(slot, node, rate) {
+        return Err("The extra output changed while it was opening".to_owned());
+    }
     Ok(extra_output)
 }
 

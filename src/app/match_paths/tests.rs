@@ -1,6 +1,8 @@
 use super::{MatchPathReason, MatchPathsSettings, MATCH_PATHS_TARGET_DEFAULT_LUFS};
 use crate::app::blank_app;
-use rigwerk_audio::{LOUDNESS_TARGET_MAX_LUFS, LOUDNESS_TARGET_MIN_LUFS, SILENCE_LUFS};
+use rigwerk_audio::{
+    EngineState, LOUDNESS_TARGET_MAX_LUFS, LOUDNESS_TARGET_MIN_LUFS, SILENCE_LUFS,
+};
 
 /// Two input paths with their readings filled in, as if a measurement just
 /// finished.
@@ -88,6 +90,56 @@ fn a_path_reference_keeps_its_trim_and_matches_the_others_to_it() {
         (other.measured_lufs + other.new_db - reference_plays_at).abs() < 0.3,
         "{other:?} against {reference_plays_at:.2}"
     );
+}
+
+#[test]
+fn an_unheard_reference_produces_no_proposed_trims() {
+    let mut app = measured_app(&[(0, -20.0), (1, -24.0)]);
+    app.set_match_reference(Some(0));
+    app.engine.publish_path_match_for_test(0, SILENCE_LUFS, 0);
+    app.finish_match_paths();
+    assert_eq!(app.match_paths_reference, Some(0));
+    assert!(app.match_paths_result.is_none());
+    assert!(app.match_paths_ticks.is_empty());
+    assert!(app
+        .match_paths_status
+        .as_deref()
+        .is_some_and(|status| status.contains("reference path")));
+    app.apply_match_paths(&[true, true]);
+    assert_eq!(app.paths[1].as_ref().unwrap().mix.match_db, 0.0);
+}
+
+#[test]
+fn replacing_a_measured_path_discards_its_proposed_trim() {
+    let mut app = measured_app(&[(0, -24.0), (1, -12.0)]);
+    assert_ne!(app.match_paths_result.as_ref().unwrap().rows[1].new_db, 0.0);
+    assert!(app.remove_path(1));
+    assert!(app.match_paths_result.is_none());
+    app.engine.shared.service_paths();
+    assert_eq!(app.add_path(), Some(1));
+    app.apply_match_paths(&[true, true]);
+    assert_eq!(app.paths[1].as_ref().unwrap().mix.match_db, 0.0);
+}
+
+#[test]
+fn removing_a_path_stops_an_active_match_measurement() {
+    let mut app = measured_app(&[(0, -24.0), (1, -12.0)]);
+    app.engine.state = EngineState::Running;
+    app.start_match_paths();
+    assert!(app.is_matching_paths());
+    assert!(app.engine.shared.path(0).match_measuring());
+    assert!(app.remove_path(1));
+    assert!(!app.is_matching_paths());
+    assert!(!app.engine.shared.path(0).match_measuring());
+}
+
+#[test]
+fn changing_the_target_invalidates_the_cached_session_edited_state() {
+    let mut app = blank_app();
+    assert!(app.save_session_as("Match target"));
+    assert!(!app.session_edited());
+    app.set_match_target(-20.0);
+    assert!(app.session_edited());
 }
 
 #[test]

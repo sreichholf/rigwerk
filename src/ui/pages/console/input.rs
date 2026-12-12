@@ -9,14 +9,15 @@ use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{control_face, font, palette, TypeRole};
 use crate::ui::widgets::{
-    asio_panel_chip, chip, disabled_reason, fit_text, horizontal_meter, popover, row_info,
-    segmented_hinted, text_width, FaderRange,
+    asio_panel_chip, chip, disabled_reason, fit_text, horizontal_meter, key_steps, palette_focus,
+    popover, row_info, segmented_hinted, slider_access, text_width, FaderRange,
 };
 use rigwerk_audio::{AsioPanelSide, EngineState};
 
 const SCOPE_H: f32 = 56.0;
 const PLAY_SIZE: f32 = 32.0;
 const POSITION_H: f32 = 16.0;
+const POSITION_STEP: f64 = 0.01;
 
 impl RigWerkApp {
     /// *File* in the accent while a file plays into the paths.
@@ -468,16 +469,18 @@ fn play_button(ui: &mut egui::Ui, playing: bool, enabled: bool) -> egui::Respons
     }
 }
 
-/// A click or a drag seeks.  The result is the fraction of the file.
+/// The result is the fraction of the file to seek to.
 fn position_bar(ui: &mut egui::Ui, progress: f32, enabled: bool, time: &str) -> Option<f32> {
+    ui.add_enabled_ui(enabled, |ui| file_position_slider(ui, progress, time))
+        .inner
+}
+
+fn file_position_slider(ui: &mut egui::Ui, progress: f32, time: &str) -> Option<f32> {
+    let enabled = ui.is_enabled();
     let colours = palette(ui.ctx());
     let width = ui.available_width().max(8.0);
-    let sense = if enabled {
-        Sense::click_and_drag()
-    } else {
-        Sense::hover()
-    };
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, POSITION_H), sense);
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(width, POSITION_H), Sense::click_and_drag());
     let painter = ui.painter();
     let track = Rect::from_center_size(rect.center(), Vec2::new(width, 4.0));
     painter.rect_filled(track, CornerRadius::same(2), colours.well);
@@ -495,26 +498,32 @@ fn position_bar(ui: &mut egui::Ui, progress: f32, enabled: bool, time: &str) -> 
         };
         painter.circle_filled(egui::pos2(x, rect.center().y), radius, colours.accent);
     }
-    row_info(
+    palette_focus(ui, &response, rect);
+    slider_access(
+        ui,
         &response,
-        egui::Role::Slider,
-        enabled,
-        t!("console.input.position"),
-        None,
-        Some(time.to_owned()),
+        &t!("console.input.position"),
+        f64::from(progress),
+        0.0,
+        1.0,
+        POSITION_STEP,
+        time,
     );
-    // Same double duty as the play button: a hover sense still reports
-    // enabled to egui while AccessKit carries the disabled flag.
-    let response = if enabled {
-        response
-    } else {
-        disabled_reason(response, &t!("console.input.seek_no_file"))
-    };
-    if !(response.clicked() || response.dragged()) {
+    if !enabled {
+        disabled_reason(response, &t!("console.input.seek_no_file"));
         return None;
     }
-    let pointer = response.interact_pointer_pos()?;
-    Some(((pointer.x - rect.left()) / rect.width()).clamp(0.0, 1.0))
+    if response.clicked() || response.dragged() {
+        if let Some(pointer) = response.interact_pointer_pos() {
+            return Some(((pointer.x - rect.left()) / rect.width()).clamp(0.0, 1.0));
+        }
+    }
+    let (steps, _, set_value) = key_steps(ui, &response, false);
+    let next = set_value
+        .filter(|value| value.is_finite())
+        .unwrap_or_else(|| f64::from(progress) + f64::from(steps) * POSITION_STEP)
+        .clamp(0.0, 1.0) as f32;
+    (next != progress).then_some(next)
 }
 
 pub(super) fn issue_marker(
@@ -534,3 +543,6 @@ pub(super) fn issue_marker(
     )
     .on_hover_text(hover);
 }
+
+#[cfg(test)]
+mod tests;

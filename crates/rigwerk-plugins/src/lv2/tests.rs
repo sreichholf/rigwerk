@@ -2161,6 +2161,66 @@ pub fn responses_are_delivered_before_run_and_end_run_after_every_block() {
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn worker_responses_above_the_block_limit_wait_in_order() {
+    use super::processor::MAX_RESPONSES_PER_BLOCK;
+
+    struct ResponseLog {
+        received: Vec<u8>,
+        counts_at_run: Vec<usize>,
+    }
+
+    unsafe extern "C" fn record_response(
+        handle: LV2_Handle,
+        _size: u32,
+        body: *const c_void,
+    ) -> LV2_Worker_Status {
+        let log = unsafe { &mut *handle.cast::<ResponseLog>() };
+        log.received.push(unsafe { *body.cast::<u8>() });
+        LV2_WORKER_SUCCESS
+    }
+
+    unsafe extern "C" fn record_run(handle: LV2_Handle, _frames: u32) {
+        let log = unsafe { &mut *handle.cast::<ResponseLog>() };
+        log.counts_at_run.push(log.received.len());
+    }
+
+    let table = params_table();
+    let core = Arc::new(Lv2Core::for_test(true));
+    let (mut processor, _sender, _from_audio) = fake_processor(&table, core, record_run);
+    let rings = Arc::new(WorkerRings::new());
+    let total = MAX_RESPONSES_PER_BLOCK + 3;
+    let messages: Vec<u8> = (0..total as u8).collect();
+    for &message in &messages {
+        assert!(rings.push_response(&[message]));
+    }
+    let mut log = ResponseLog {
+        received: Vec::with_capacity(total),
+        counts_at_run: Vec::with_capacity(2),
+    };
+    processor.handle = (&raw mut log).cast();
+    processor.worker = Some(WorkerCallbacks {
+        rings: Arc::clone(&rings),
+        responses: vec![0u8; RING_BYTES],
+        work_response: Some(record_response),
+        end_run: None,
+    });
+
+    let (mut left, mut right) = ([0.0; 8], [0.0; 8]);
+    processor
+        .process(&mut left, &mut right)
+        .expect("first block");
+    assert_eq!(log.received, messages[..MAX_RESPONSES_PER_BLOCK]);
+    assert!(rings.response_pending());
+
+    processor
+        .process(&mut left, &mut right)
+        .expect("second block");
+    assert_eq!(log.received, messages);
+    assert_eq!(log.counts_at_run, [MAX_RESPONSES_PER_BLOCK, total]);
+    assert!(!rings.response_pending());
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
 pub fn a_plugin_without_work_response_has_its_responses_drained() {
     // Its own `run`: `process_run`'s counter belongs to the test that
     // counts frames, which runs in parallel.

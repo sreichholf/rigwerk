@@ -263,6 +263,35 @@ fn saving_and_applying_a_session_round_trips_the_mix() {
         .any(|line| line.contains("Loaded session")));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_session_uses_the_saved_low_latency_toggle() {
+    use rigwerk_audio::WasapiOutputMode;
+
+    let mut app = test_app();
+    app.devices.asio_idx = 0;
+    app.devices.use_asio_input = true;
+    app.devices.output_idx = 0;
+
+    for low_latency in [false, true] {
+        let stale_mode = WasapiOutputMode::from_low_latency(!low_latency);
+        app.wasapi_output_mode = stale_mode;
+        app.set_low_latency_output(low_latency);
+        app.save_session();
+        assert_eq!(
+            app.sessions[0].wasapi_output_mode,
+            Some(WasapiOutputMode::from_low_latency(low_latency))
+        );
+
+        // An older Linux session could store the stale mode beside the toggle.
+        app.sessions[0].wasapi_output_mode = Some(stale_mode);
+        app.set_low_latency_output(!low_latency);
+        app.apply_session(0);
+        assert_eq!(app.low_latency_output, low_latency);
+        assert!(!app.session_edited());
+    }
+}
+
 #[test]
 fn an_old_session_output_buffer_follows_the_input_buffer() {
     let mut app = test_app();
@@ -505,6 +534,38 @@ fn a_saved_session_is_edited_when_the_gain_changes() {
     app.start_new_session();
     assert_eq!(app.session_name, "Untitled session");
     assert!(app.session_edited());
+}
+
+#[test]
+fn starting_a_new_session_skips_saved_untitled_names() {
+    let mut app = test_app();
+    app.start_new_session();
+    app.set_input_gain(3.0);
+    app.save_session();
+    app.start_new_session();
+    app.set_input_gain(6.0);
+    app.save_session();
+
+    app.start_new_session();
+
+    assert_eq!(app.session_name, "Untitled session 3");
+    assert_eq!(app.selected_session, None);
+    assert_eq!(app.input_gain, 6.0);
+    app.set_input_gain(9.0);
+    app.save_session();
+    let sessions: Vec<_> = app
+        .sessions
+        .iter()
+        .map(|session| (session.name.as_str(), session.input_gain))
+        .collect();
+    assert_eq!(
+        sessions,
+        [
+            ("Untitled session 3", 9.0),
+            ("Untitled session 2", 6.0),
+            ("Untitled session", 3.0)
+        ]
+    );
 }
 
 #[test]

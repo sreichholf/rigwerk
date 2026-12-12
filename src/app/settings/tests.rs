@@ -767,6 +767,61 @@ fn corrupt_session_is_skipped_and_the_rest_kept() {
 }
 
 #[test]
+fn unreadable_effects_and_outputs_in_saved_sessions_keep_a_backup() {
+    let raw = r#"(
+        sessions:[
+            (name:"Old",plugins:[(path:"/old.vst3"),"unreadable"]),
+            (name:"Gig",
+                paths:[(plugins:[(path:"/amp.vst3"),(path:4),(path:"/verb.vst3")])],
+                followers:[(id:"out:phones",name:"Phones"),(id:4)]
+            )
+        ]
+    )"#;
+    let loaded = load_preferences(Some(raw), BACKUP);
+    let preferences = loaded.preferences.expect("sessions still load");
+    assert_eq!(
+        preferences.sessions[0].paths[0].plugins[0].path,
+        "/old.vst3"
+    );
+    let gig = &preferences.sessions[1];
+    let effects: Vec<_> = gig.paths[0]
+        .plugins
+        .iter()
+        .map(|plugin| plugin.path.as_str())
+        .collect();
+    assert_eq!(effects, ["/amp.vst3", "/verb.vst3"]);
+    assert_eq!(gig.extra_outputs.len(), 1);
+    assert_eq!(gig.extra_outputs[0].id, "out:phones");
+    assert_eq!(loaded.notices.len(), 1, "{:?}", loaded.notices);
+    assert!(loaded.notices[0].contains("2 plugin effect(s) and 1 output device(s)"));
+    assert_eq!(loaded.backup, Some((BACKUP.to_owned(), raw.to_owned())));
+}
+
+#[test]
+fn a_skipped_session_does_not_count_its_effects_again() {
+    let raw = r#"(
+        sessions:[
+            (name:"Broken",input_gain:"loud",
+                plugins:[(path:"/amp.vst3")],
+                paths:[(plugins:[(path:"/verb.vst3")])],
+                followers:[(id:"out:phones",name:"Phones")]
+            ),
+            (name:"Gig",plugins:[(path:"/drive.vst3"),"unreadable"])
+        ]
+    )"#;
+    let loaded = load_preferences(Some(raw), BACKUP);
+    let preferences = loaded.preferences.expect("the readable session loads");
+    assert_eq!(preferences.sessions.len(), 1);
+    assert_eq!(preferences.sessions[0].name, "Gig");
+    assert_eq!(loaded.notices.len(), 1, "{:?}", loaded.notices);
+    assert!(
+        loaded.notices[0].starts_with("Skipped 1 saved session(s) and 1 plugin effect(s) "),
+        "{}",
+        loaded.notices[0]
+    );
+}
+
+#[test]
 fn an_unreadable_path_keeps_its_slot_muted_and_the_routing_index() {
     let raw = r#"(
         paths:[
@@ -1452,7 +1507,7 @@ fn unreadable_extra_output_is_skipped_and_the_rest_kept() {
     assert_eq!(session.len(), 1);
     assert_eq!(session[0].settings.level_db, -36.0);
     assert!(
-        loaded.notices[0].starts_with("Skipped 2 output device(s) that could not be read."),
+        loaded.notices[0].starts_with("Skipped 3 output device(s) that could not be read."),
         "{}",
         loaded.notices[0]
     );

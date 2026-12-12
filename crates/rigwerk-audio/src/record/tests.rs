@@ -3,8 +3,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use super::{
-    push_device_frame, DryInput, DryTake, RecordPhase, RecordRing, RecordSource, RecordStatus,
-    Recorder, TakeStart, RECORD_SECONDS,
+    dry_take_path, push_device_frame, DryInput, DryTake, RecordEvent, RecordPhase, RecordRing,
+    RecordSource, RecordStatus, Recorder, TakeStart, RECORD_SECONDS,
 };
 use crate::output_map::DeviceFrame;
 
@@ -36,6 +36,112 @@ impl Drop for TempTake {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn simultaneous_writers_reserve_distinct_takes() {
+    let temp = TempTake::new("collision");
+    let path = temp.wav();
+    let first = Recorder::new();
+    let second = Recorder::new();
+    let dry = DryTake {
+        path: dry_take_path(&path),
+        input: DryInput::In1,
+    };
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&dry.path, b"leftover dry take").unwrap();
+
+    for recorder in [&first, &second] {
+        assert!(recorder.arm(
+            path.clone(),
+            8,
+            1,
+            RecordSource::Clock,
+            Some(dry.clone()),
+            TakeStart::Now,
+        ));
+    }
+    wait_phase(&first, RecordPhase::Recording);
+    wait_phase(&second, RecordPhase::Recording);
+    first.push(RecordSource::Clock, &[0.25], [0.5, 0.0]);
+    second.push(RecordSource::Clock, &[0.75], [1.0, 0.0]);
+    let first = finish(&first);
+    let second = finish(&second);
+    let path_for = |status: &RecordStatus| PathBuf::from(status.path.as_ref().unwrap());
+    let first_path = path_for(&first);
+    let second_path = path_for(&second);
+    assert_ne!(first_path, second_path);
+    assert_eq!(read_wav(&first_path).samples, [0.25]);
+    assert_eq!(read_wav(&second_path).samples, [0.75]);
+    assert_eq!(read_wav(&dry_take_path(&first_path)).samples, [0.5]);
+    assert_eq!(read_wav(&dry_take_path(&second_path)).samples, [1.0]);
+    assert_eq!(std::fs::read(&dry.path).unwrap(), b"leftover dry take");
+    assert!(!path.exists());
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn a_changed_output_stops_feeding_the_take_before_reindexing() {
+    use crate::shared::{ExtraOutputLink, ExtraOutputPlan};
+
+    let temp = TempTake::new("removed-output");
+    let engine = crate::AudioEngine::new(48_000);
+    let shared = &engine.shared;
+    let recorder = &shared.recorder;
+    let host = if cfg!(target_os = "windows") {
+        "wasapi"
+    } else if cfg!(target_os = "linux") {
+        "alsa"
+    } else {
+        "coreaudio"
+    };
+    let cable = format!("{host}:cable");
+    let mut plan = ExtraOutputPlan {
+        count: 2,
+        ..Default::default()
+    };
+    plan.slots[0] = ExtraOutputLink {
+        device_id: cable.clone(),
+        ..Default::default()
+    };
+    plan.slots[1] = ExtraOutputLink {
+        device_id: format!("{host}:speakers"),
+        ..Default::default()
+    };
+    shared.set_extra_outputs(&[Default::default(); 2], &plan, &[]);
+    assert!(shared.open_extra_output_stream(0, &cable, 8));
+    let source = RecordSource::ExtraOutput(0);
+    assert!(engine.arm_recording(temp.wav(), source, None, TakeStart::WithFile));
+    wait_phase(recorder, RecordPhase::Recording);
+    recorder.release_hold();
+    recorder.push(source, &[0.25], [0.0; 2]);
+
+    plan.slots[0] = plan.slots[1].clone();
+    plan.count = 1;
+    shared.set_extra_outputs(&[Default::default()], &plan, &[]);
+    assert!(!shared.file_feed.cancel_start_with_take());
+    recorder.push(source, &[0.75], [0.0; 2]);
+    wait_phase(recorder, RecordPhase::Idle);
+    assert_eq!(read_wav(&temp.wav()).samples, [0.25, 0.0]);
+    assert!(recorder
+        .take_events()
+        .iter()
+        .any(|event| matches!(event, RecordEvent::SourceChanged)));
+    assert!(!shared.open_extra_output_stream(0, &cable, 8));
+    assert!(!engine.arm_recording(temp.wav(), source, None, TakeStart::Now));
+}
+
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn closing_the_engine_finalizes_the_recording() {
+    let temp = TempTake::new("engine-drop");
+    let engine = crate::AudioEngine::new(48_000);
+    let recorder = &engine.shared.recorder;
+    assert!(recorder.arm(temp.wav(), 8, 1, RecordSource::Clock, None, TakeStart::Now));
+    wait_phase(recorder, RecordPhase::Recording);
+    recorder.push(RecordSource::Clock, &[0.375], [0.0; 2]);
+    drop(engine);
+    let take = read_wav(&temp.wav());
+    assert_eq!(take.data_size, 4);
+    assert_eq!(take.samples, [0.375]);
 }
 
 pub struct Wav {
@@ -451,8 +557,9 @@ pub fn channel_count_is_clamped_and_past_stereo_the_mask_is_zero() {
     assert_eq!(wav.mask, 0x1);
     assert_eq!(wav.samples, vec![0.5]);
 
+    let surround = temp.wav().with_file_name("surround.wav");
     assert!(recorder.arm(
-        temp.wav(),
+        surround.clone(),
         8,
         100,
         RecordSource::Clock,
@@ -465,7 +572,7 @@ pub fn channel_count_is_clamped_and_past_stereo_the_mask_is_zero() {
     recorder.push(RecordSource::Clock, &frame, [0.0; 2]);
     let done = finish(&recorder);
     assert!(done.error.is_none(), "{done:?}");
-    let wav = read_wav(&temp.wav());
+    let wav = read_wav(&surround);
     assert_eq!(wav.channels, 9);
     assert_eq!(wav.mask, 0);
     assert_eq!(wav.samples, &frame[..9]);

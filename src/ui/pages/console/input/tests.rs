@@ -1,0 +1,93 @@
+use eframe::egui;
+use egui::accesskit::{Action, ActionData, ActionRequest, TreeId};
+
+use super::position_bar;
+use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
+
+#[test]
+fn the_focused_file_position_seeks_with_arrow_keys() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let frame = run_frame(&ctx, test_input(None), |ui| {
+        assert_eq!(position_bar(ui, 0.5, true, "0:30 / 1:00"), None);
+    });
+    let tree = frame
+        .platform_output
+        .accesskit_update
+        .expect("AccessKit tree");
+    let target_node = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some("File position"))
+        .map(|(id, _)| *id)
+        .expect("file position");
+    let mut input = test_input(None);
+    input
+        .events
+        .push(egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Focus,
+            target_node,
+            target_tree: TreeId::ROOT,
+            data: None,
+        }));
+    let _ = run_frame(&ctx, input, |ui| {
+        position_bar(ui, 0.5, true, "0:30 / 1:00");
+    });
+    let _ = run_frame(&ctx, test_input(Some(egui::Key::ArrowRight)), |ui| {
+        assert_eq!(position_bar(ui, 0.5, true, "0:30 / 1:00"), Some(0.51));
+    });
+    let _ = run_frame(&ctx, test_input(Some(egui::Key::ArrowLeft)), |ui| {
+        assert_eq!(position_bar(ui, 0.5, true, "0:30 / 1:00"), Some(0.49));
+    });
+}
+
+#[test]
+fn file_position_handles_accesskit_seek_actions() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let frame = run_frame(&ctx, test_input(None), |ui| {
+        position_bar(ui, 0.5, true, "0:30 / 1:00");
+    });
+    let tree = frame
+        .platform_output
+        .accesskit_update
+        .expect("AccessKit tree");
+    let (target_node, node) = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some("File position"))
+        .expect("file position");
+    assert_eq!(node.role(), egui::Role::Slider);
+    assert_eq!(node.numeric_value(), Some(0.5));
+    assert_eq!(node.value(), Some("0:30 / 1:00"));
+    for (action, data, expected) in [
+        (Action::Increment, None, 0.51),
+        (Action::Decrement, None, 0.49),
+        (Action::SetValue, Some(ActionData::NumericValue(0.75)), 0.75),
+    ] {
+        assert!(node.supports_action(action));
+        let mut input = test_input(None);
+        input
+            .events
+            .push(egui::Event::AccessKitActionRequest(ActionRequest {
+                action,
+                target_node: *target_node,
+                target_tree: TreeId::ROOT,
+                data,
+            }));
+        let _ = run_frame(&ctx, input, |ui| {
+            assert_eq!(position_bar(ui, 0.5, true, "0:30 / 1:00"), Some(expected));
+        });
+    }
+}
+
+#[test]
+fn file_position_has_no_seek_actions_without_a_file() {
+    let tree = accesskit_frame(|ui| {
+        assert_eq!(position_bar(ui, 0.0, false, "0:00 / 0:00"), None);
+    });
+    let node = node_named(&tree, "File position");
+    assert!(node.is_disabled());
+    assert!(!node.supports_action(Action::Increment));
+    assert!(!node.supports_action(Action::SetValue));
+}

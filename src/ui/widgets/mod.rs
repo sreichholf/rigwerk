@@ -31,7 +31,7 @@ pub(crate) use popover::popover;
 pub(crate) use position_picker::{moved_log, position_label, position_picker, PositionOption};
 pub(crate) use segmented::{segmented, segmented_hinted, segmented_with_tips};
 
-pub(crate) use slider::{row_info, styled_slider, SliderStyle};
+pub(crate) use slider::{key_steps, row_info, slider_access, styled_slider, SliderStyle};
 pub(crate) use stage_controls::{
     ratio_label, reduction_meter, stage_body, stage_header, stage_position, StageControl, StageUnit,
 };

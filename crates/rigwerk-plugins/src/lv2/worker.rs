@@ -493,6 +493,7 @@ unsafe fn finish(instance: &WorkerInstance, message: &mut [u8]) {
             &instance.rings,
             message,
             interface.work_response,
+            usize::MAX,
         );
     }
 }

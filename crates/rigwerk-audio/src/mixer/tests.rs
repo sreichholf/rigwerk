@@ -101,6 +101,63 @@ pub fn render(mixer: &mut OutputMixer, shared: &Shared, frames: usize) -> Vec<[f
     out
 }
 
+#[cfg_attr(not(all(feature = "test-support", not(test))), test)]
+pub fn zero_latency_effect_bypass_services_clap_requests_and_smooths_the_audio() {
+    use crate::clap::tests::{fake, fake_plugin_with_params_for_test};
+    use crate::path::PathControls;
+
+    const FRAMES: usize = 64;
+    const DRY: [f32; 2] = [0.25, -0.5];
+    const WET: [f32; 2] = [1.0, 2.0];
+    let _main = crate::claim_main_thread();
+    for chain_bypass in [false, true] {
+        let plugin = fake_plugin_with_params_for_test();
+        let handle = plugin.handle().clone();
+        fake::record_audio(false);
+
+        let controls = PathControls::new(48_000);
+        controls.edit_chain(|chain| chain.insert_clap_for_test(plugin));
+        let mut path = PathProcessor::new(48_000, 0);
+        path.prepare(FRAMES);
+        let mut run_block = || -> [[f32; 2]; FRAMES] {
+            path.begin_block(&controls, 48_000, 1.0, false, false);
+            path.block.fill([DRY[0], DRY[1], 0.0, 0.0]);
+            let guard = RtGuard::enter();
+            path.run_effects(&controls, FRAMES);
+            let counts = (guard.allocations(), guard.frees());
+            drop(guard);
+            assert_eq!(counts, (0, 0));
+            std::array::from_fn(|index| [path.block[index][0], path.block[index][1]])
+        };
+        let set_bypass = |bypass| {
+            if chain_bypass {
+                controls.set_chain_bypass(bypass);
+            } else {
+                controls.set_plugin_bypass(0, bypass);
+            }
+        };
+
+        assert_eq!(run_block(), [WET; FRAMES]);
+        assert_eq!(controls.latency_samples(), 0);
+        set_bypass(true);
+        assert_eq!(run_block()[0], WET, "bypass steps from the wet signal");
+        assert_eq!(run_block()[FRAMES - 1], DRY, "the bypass fade settles");
+
+        let before = fake::process_calls();
+        fake::request_process();
+        assert_eq!(run_block(), [DRY; FRAMES]);
+        assert_eq!(fake::process_calls(), before + 1);
+        fake::request_flush();
+        assert_eq!(run_block(), [DRY; FRAMES]);
+        assert_eq!(fake::process_calls(), before + 1);
+        assert_eq!(handle.with_clap(|clap| clap.flush_requested()), Some(false));
+
+        set_bypass(false);
+        assert_eq!(run_block()[0], DRY, "unbypass steps from the dry signal");
+        assert_eq!(run_block()[FRAMES - 1], WET, "the wet fade settles");
+    }
+}
+
 /// The prepared size is the path scratch's length, so a block at that size
 /// must not touch it: the audio thread would allocate otherwise.
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]

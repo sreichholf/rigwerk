@@ -26,6 +26,10 @@ use super::instance::Lv2Core;
 use super::ports::{Lv2Range, PortBuffers};
 use super::worker::{WorkerRings, RING_BYTES};
 
+/// A producer can refill the ring during a drain.  Leave excess replies
+/// queued for the next block so a burst cannot monopolize the callback.
+pub(super) const MAX_RESPONSES_PER_BLOCK: usize = 16;
+
 /// Audio-class worker calls for one instance.
 pub struct WorkerCallbacks {
     /// The instance's response ring.  The worker thread's `respond` writes
@@ -133,6 +137,7 @@ impl Lv2Processor {
                     &worker.rings,
                     &mut worker.responses,
                     worker.work_response,
+                    MAX_RESPONSES_PER_BLOCK,
                 );
             }
             // SAFETY: the instance is active, every declared port is
@@ -194,12 +199,13 @@ pub(super) fn deliver_responses(
     work_response: Option<
         unsafe extern "C" fn(LV2_Handle, u32, *const c_void) -> LV2_Worker_Status,
     >,
+    limit: usize,
 ) {
     debug_assert!(
         responses.len() >= RING_BYTES,
         "the response buffer must hold a whole ring"
     );
-    while rings.response_pending() {
+    for _ in 0..limit {
         let Some(size) = rings.pop_response(responses) else {
             break;
         };

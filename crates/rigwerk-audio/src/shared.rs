@@ -70,7 +70,7 @@ use super::types::{BufferMode, OutputMode, Snapshot};
 use super::asio_panel::AsioPanelRequests;
 use super::calibration::Calibration;
 use super::file_input::FileFeed;
-use super::record::Recorder;
+use super::record::{DryTake, RecordSource, Recorder, TakeStart};
 
 pub use super::scope::SCOPE_LEN;
 
@@ -97,6 +97,23 @@ pub struct ExtraOutputLink {
 pub struct ExtraOutputPlan {
     pub slots: [ExtraOutputLink; MAX_EXTRA_OUTPUTS],
     pub count: usize,
+}
+
+#[derive(Default)]
+struct ExtraOutputState {
+    plan: ExtraOutputPlan,
+    /// The [`stream_key`] each slot's open stream was opened for.
+    opened: [String; MAX_EXTRA_OUTPUTS],
+}
+
+/// A cpal stream is opened for the device id, a native PipeWire stream for
+/// the node name.
+fn stream_key(link: &ExtraOutputLink) -> &str {
+    if crate::extra_output::is_generic_extra_output(&link.device_id) {
+        &link.device_id
+    } else {
+        &link.node_name
+    }
 }
 
 pub struct Shared {
@@ -154,7 +171,7 @@ pub struct Shared {
     pub extra_outputs: [DeviceControls; MAX_EXTRA_OUTPUTS],
     extra_output_count: AtomicUsize,
     /// Not touched by audio callbacks.
-    extra_output_plan: Mutex<ExtraOutputPlan>,
+    extra_output_state: Mutex<ExtraOutputState>,
     /// The callback reads these without the plan lock.
     extra_output_virtual: [AtomicBool; MAX_EXTRA_OUTPUTS],
     virtual_output_on: [AtomicBool; MAX_EXTRA_OUTPUTS],
@@ -272,7 +289,7 @@ impl Shared {
             clock_output: DeviceControls::new(),
             extra_outputs: std::array::from_fn(|_| DeviceControls::new()),
             extra_output_count: AtomicUsize::new(0),
-            extra_output_plan: Mutex::new(ExtraOutputPlan::default()),
+            extra_output_state: Mutex::new(ExtraOutputState::default()),
             extra_output_virtual: std::array::from_fn(|_| AtomicBool::new(false)),
             virtual_output_on: std::array::from_fn(|_| AtomicBool::new(false)),
             extra_output_buses: std::array::from_fn(|_| ExtraOutputBus::new(sample_rate)),
@@ -389,10 +406,10 @@ impl Shared {
             );
         }
         if let (Ok(mut to), Ok(from)) = (
-            self.extra_output_plan.lock(),
-            previous.extra_output_plan.lock(),
+            self.extra_output_state.lock(),
+            previous.extra_output_state.lock(),
         ) {
-            *to = from.clone();
+            to.plan = from.plan.clone();
         }
         self.bridge_buffer_mode.store(
             previous.bridge_buffer_mode.load(Ordering::Relaxed),
@@ -1025,22 +1042,24 @@ impl Shared {
         bridge_buffers: &[(BufferMode, f32)],
     ) {
         let count = settings.len().min(plan.count).min(MAX_EXTRA_OUTPUTS);
-        let previous = self
-            .extra_output_plan
+        let mut state = self
+            .extra_output_state
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .slots
-            .clone();
+            .unwrap_or_else(PoisonError::into_inner);
+        let previous = &state.plan;
         for (index, slot) in settings.iter().take(count).enumerate() {
-            let old = &previous[index];
+            let old = &previous.slots[index];
             let new = &plan.slots[index];
             if old.device_id != new.device_id
                 || old.node_name != new.node_name
                 || old.virtual_output != new.virtual_output
             {
+                self.disarm_extra_output_recording(index);
                 // The trim and the loudness history belong to the device
                 // that left.
                 self.extra_outputs[index].note_new_device();
+            } else if old.virtual_output && old.virtual_output_on && !new.virtual_output_on {
+                self.disarm_extra_output_recording(index);
             }
             self.extra_outputs[index].set(slot);
             // Stereo until a generic stream opens and overwrites the count.
@@ -1055,15 +1074,15 @@ impl Shared {
             }
         }
         for index in count..MAX_EXTRA_OUTPUTS {
+            if index < previous.count {
+                self.disarm_extra_output_recording(index);
+            }
             self.extra_output_virtual[index].store(false, Ordering::Relaxed);
             self.virtual_output_on[index].store(false, Ordering::Relaxed);
             self.extra_output_ring_active[index].store(false, Ordering::Relaxed);
         }
         self.extra_output_count.store(count, Ordering::Relaxed);
-        *self
-            .extra_output_plan
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = ExtraOutputPlan {
+        state.plan = ExtraOutputPlan {
             slots: plan.slots.clone(),
             count,
         };
@@ -1185,10 +1204,94 @@ impl Shared {
 
     /// A clone of the live extra output plan for the PipeWire linker.
     pub fn extra_output_plan(&self) -> ExtraOutputPlan {
-        self.extra_output_plan
+        self.extra_output_state
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .plan
             .clone()
+    }
+
+    pub(crate) fn open_extra_output_stream(&self, slot: usize, key: &str, rate: u32) -> bool {
+        let mut state = self
+            .extra_output_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let Some(link) = state.plan.slots[..state.plan.count].get(slot) else {
+            return false;
+        };
+        if key.is_empty()
+            || stream_key(link) != key
+            || (link.virtual_output && !link.virtual_output_on)
+        {
+            return false;
+        }
+        self.extra_output_bus(slot).set_playback_rate(rate);
+        key.clone_into(&mut state.opened[slot]);
+        true
+    }
+
+    pub(crate) fn stop_extra_output(&self, slot: usize) {
+        let mut state = self
+            .extra_output_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        state.opened[slot].clear();
+        self.extra_output_bus(slot).set_playback_rate(0);
+        self.disarm_extra_output_recording(slot);
+        self.extra_output_ring_active(slot)
+            .store(false, Ordering::Release);
+    }
+
+    fn disarm_extra_output_recording(&self, slot: usize) {
+        if self.recorder.disarm_extra_output(slot) {
+            self.file_feed.cancel_start_with_take();
+        }
+    }
+
+    pub(crate) fn arm_extra_output_recording(
+        &self,
+        slot: usize,
+        path: std::path::PathBuf,
+        dry: Option<DryTake>,
+        start: TakeStart,
+    ) -> bool {
+        let state = self
+            .extra_output_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let Some(link) = state.plan.slots[..state.plan.count].get(slot) else {
+            return false;
+        };
+        if link.virtual_output && !link.virtual_output_on {
+            return false;
+        }
+        // A stream still open for the slot's previous device stops this
+        // take when the bridge closes it.
+        let key = stream_key(link);
+        if !self.direct.load(Ordering::Relaxed) && (key.is_empty() || state.opened[slot] != key) {
+            return false;
+        }
+        // Only a duplex graph lends its rate to an output without a reading.
+        let mut rate = self.extra_output_bus(slot).playback_rate();
+        if rate == 0 && self.direct.load(Ordering::Relaxed) {
+            rate = self.output_rate.load(Ordering::Relaxed);
+        }
+        let channels = self.extra_outputs[slot].channels() as usize;
+        let armed = rate != 0
+            && channels != 0
+            && self.recorder.arm(
+                path,
+                rate,
+                channels,
+                RecordSource::ExtraOutput(slot),
+                dry,
+                start,
+            );
+        if armed {
+            self.file_feed
+                .set_start_with_take(start == TakeStart::WithFile);
+        }
+        armed
     }
 
     pub fn set_status(&self, text: impl Into<String>) {

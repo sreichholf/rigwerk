@@ -151,8 +151,7 @@ impl RigWerkApp {
         );
     }
 
-    /// Stops a running Match paths measurement.  A finished result is kept
-    /// so Cancel can leave the trims alone.
+    /// Stops the measurement and discards proposals for the previous paths.
     pub(crate) fn cancel_match_paths(&mut self) {
         if self.loudness_measurement.is_some_and(|request| {
             request.kind == crate::app::output_devices::LoudnessMeasurementKind::Paths
@@ -193,6 +192,22 @@ impl RigWerkApp {
         self.match_paths_ticks.clear();
         self.match_paths_status = None;
         self.touch_session();
+    }
+
+    pub(crate) fn set_match_target(&mut self, target_lufs: f32) {
+        let target_lufs = MatchPathsSettings {
+            target_lufs,
+            ..self.match_paths
+        }
+        .sanitized()
+        .target_lufs;
+        if target_lufs != self.match_paths.target_lufs {
+            self.match_paths.target_lufs = target_lufs;
+            self.match_paths_result = None;
+            self.match_paths_ticks.clear();
+            self.match_paths_status = None;
+            self.touch_session();
+        }
     }
 
     /// The saved settings: the reference slot becomes a position in the
@@ -238,13 +253,23 @@ impl RigWerkApp {
         // The meter reads before the path gain, so a reading never includes
         // its own path's match or level.  A target is therefore reached with
         // `target - measured`; matching to a path keeps that path's trim.
-        let reference_slot = self.match_paths_reference;
-        let reference = reference_slot
+        let reference = self
+            .match_paths_reference
             .and_then(|slot| readings.iter().find(|reading| reading.0 == slot))
             .map(|reading| (reading.0, reading.1, reading.3))
             .filter(|(_, _, (lufs, blocks))| {
                 *lufs > SILENCE_LUFS && *blocks >= MATCH_PATHS_MIN_BLOCKS
             });
+        if self.match_paths_reference.is_some() && reference.is_none() {
+            self.match_paths_result = None;
+            self.match_paths_ticks.clear();
+            self.match_paths_status = Some(t!("sheets.match_paths.reference_unheard").into_owned());
+            self.push_log(
+                "The reference path had no usable loudness reading.",
+                LogTone::Amber,
+            );
+            return;
+        }
         let reference_lufs = reference
             .map(|(_, _, (lufs, _))| lufs)
             .unwrap_or(settings.target_lufs);

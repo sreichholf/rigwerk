@@ -647,7 +647,7 @@ impl PathProcessor {
     /// The chain fades back after `chain_hold` frames.  Latency with no
     /// active effect still runs, so a bypass keeps its delay.
     pub(super) fn run_effects(&mut self, controls: &PathControls, frames: usize) {
-        if !controls.has_plugins() && self.chain_latency == 0 {
+        if self.chain_latency == 0 && !controls.has_plugin_work(self.chain.as_ref()) {
             // Nothing runs and nothing delays.  The history is stale from
             // here on; a chain that comes back starts from silence.
             self.chain_line.reset();
