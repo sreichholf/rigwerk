@@ -17,7 +17,9 @@ use crate::app::paths::PathInfo;
 use crate::app::screen::{format_ms, Sheet};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{control_face, font, palette, with_alpha, Palette, TypeRole};
+use crate::ui::theme::{
+    control_face, font, palette, pedal_material as material, with_alpha, Palette, TypeRole,
+};
 use crate::ui::widgets::{
     format_db, format_pan, horizontal_meter, pan_slider, popover, row_info, styled_slider,
     OutlineButton, SliderStyle,
@@ -252,8 +254,10 @@ impl RigWerkApp {
                 ChainStage::Double => StageSnap {
                     stage,
                     colour: path.colour,
+                    enamel: material::BONE,
                     name: "Double".to_owned(),
                     title: "Double".to_owned(),
+                    eq_curve: None,
                     readout: crate::ui::sheets::double::row_mark(path.mix.double),
                     on: path.mix.double.enabled,
                     off: !path.mix.double.enabled,
@@ -267,8 +271,10 @@ impl RigWerkApp {
                 ChainStage::Pitch => StageSnap {
                     stage,
                     colour: path.colour,
+                    enamel: material::PITCH_RED,
                     name: "Pitch".to_owned(),
                     title: "Pitch".to_owned(),
+                    eq_curve: None,
                     readout: crate::ui::sheets::pitch::row_mark(path.mix.pitch),
                     on: path.mix.pitch.enabled,
                     off: !path.mix.pitch.enabled,
@@ -282,8 +288,10 @@ impl RigWerkApp {
                 ChainStage::Comp => StageSnap {
                     stage,
                     colour: path.colour,
+                    enamel: material::COMP_BLUE,
                     name: "Comp".to_owned(),
                     title: "Comp".to_owned(),
+                    eq_curve: None,
                     readout: crate::ui::sheets::compressor::row_mark(path.mix.compressor),
                     on: path.mix.compressor.enabled,
                     off: !path.mix.compressor.enabled,
@@ -297,8 +305,10 @@ impl RigWerkApp {
                 ChainStage::PreEq => StageSnap {
                     stage,
                     colour: path.colour,
+                    enamel: material::SILVER,
                     name: "Pre EQ".to_owned(),
                     title: "Pre EQ".to_owned(),
+                    eq_curve: Some(crate::ui::widgets::curve_db(&path.mix.eqs[0], context.rate)),
                     readout: "EQ".to_owned(),
                     on: path.mix.eqs[0].enabled,
                     off: !path.mix.eqs[0].enabled,
@@ -316,8 +326,10 @@ impl RigWerkApp {
                 ChainStage::Gate => StageSnap {
                     stage,
                     colour: path.colour,
+                    enamel: material::BONE,
                     name: "Gate".to_owned(),
                     title: "Gate".to_owned(),
+                    eq_curve: None,
                     readout: format_db(path.mix.gate.threshold_db, 0),
                     on: path.mix.gate.enabled,
                     off: !path.mix.gate.enabled,
@@ -349,8 +361,10 @@ impl RigWerkApp {
                     StageSnap {
                         stage,
                         colour: path.colour,
+                        enamel: material::CREAM,
                         name: "NAM".to_owned(),
                         title,
+                        eq_curve: None,
                         readout,
                         on,
                         off: !on,
@@ -370,6 +384,9 @@ impl RigWerkApp {
                     StageSnap {
                         stage,
                         colour: path.colour,
+                        enamel: material::effect_enamel(
+                            view.map_or("", |view| view.category.as_str()),
+                        ),
                         name: view.map_or_else(
                             || t!("common.effect").to_string(),
                             |view| view.name.clone(),
@@ -378,6 +395,7 @@ impl RigWerkApp {
                             || t!("common.effect").to_string(),
                             |view| view.name.clone(),
                         ),
+                        eq_curve: None,
                         readout: format_ms(latency),
                         on: view.is_some_and(|view| !view.bypass),
                         off: false,
@@ -394,8 +412,10 @@ impl RigWerkApp {
                     StageSnap {
                         stage,
                         colour: path.colour,
+                        enamel: material::CAB_FRAME,
                         name: "Cab".to_owned(),
                         title: "Cab".to_owned(),
+                        eq_curve: None,
                         readout: if none {
                             t!("common.off").to_string()
                         } else if path.cab_name.is_empty() {
@@ -416,8 +436,10 @@ impl RigWerkApp {
                 ChainStage::PostEq => StageSnap {
                     stage,
                     colour: path.colour,
+                    enamel: material::SILVER,
                     name: "Post EQ".to_owned(),
                     title: "Post EQ".to_owned(),
+                    eq_curve: Some(crate::ui::widgets::curve_db(&path.mix.eqs[1], context.rate)),
                     readout: "EQ".to_owned(),
                     on: path.mix.eqs[1].enabled,
                     off: !path.mix.eqs[1].enabled,

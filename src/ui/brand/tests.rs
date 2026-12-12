@@ -1,12 +1,10 @@
-use super::{color_image, window_icon, Mark};
+use super::{color_image, window_icon};
 
 #[test]
-fn both_marks_decode_to_the_largest_frame() {
-    for mark in [Mark::Full, Mark::Compact] {
-        let image = color_image(mark);
-        assert_eq!(image.size, [256, 256], "{mark:?}");
-        assert!(image.pixels.iter().any(|pixel| pixel.a() > 0), "{mark:?}");
-    }
+fn the_mark_decodes_to_the_largest_frame() {
+    let image = color_image();
+    assert_eq!(image.size, [256, 256]);
+    assert!(image.pixels.iter().any(|pixel| pixel.a() > 0));
 }
 
 #[test]

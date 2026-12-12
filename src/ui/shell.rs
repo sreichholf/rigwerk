@@ -11,7 +11,6 @@ use crate::app::issues::StopReason;
 use crate::app::screen::{format_ms, Drawer, SetupSection, Sheet, SHEET_MIN};
 use crate::app::settings::rate_label;
 use crate::app::{Page, RigWerkApp};
-use crate::ui::brand;
 use crate::ui::theme::{font, palette, tune_ghost_toggle, tune_ghost_visuals, Face, TypeRole};
 use crate::ui::widgets::{engine_state_label, row_info, segmented, text_width};
 use rigwerk_audio::EngineState;
@@ -25,8 +24,7 @@ const OVERLAY_BLOCKER: egui::Sense = egui::Sense::CLICK;
 
 /// The gap the title bar puts between its items.
 const BAR_GAP: f32 = 6.0;
-/// The logo image, the bridge's state dot, and the bar's control height.
-const LOGO: f32 = 24.0;
+/// The bridge's state dot and the bar's control height.
 const STATE_DOT: f32 = 8.0;
 const BAR_CONTROL_H: f32 = 32.0;
 /// The smallest control and the arrow beside it, in points.
@@ -85,23 +83,11 @@ impl RigWerkApp {
             ui.set_height(BAR_CONTROL_H);
             let fit = title_bar_fit(self.title_bar_widths(ui, heard));
             let about = t!("common.about_rigwerk").into_owned();
-            let mark = brand::texture(ui.ctx(), brand::Mark::Compact);
-            let response = ui
-                .add(
-                    egui::Image::new(egui::load::SizedTexture::new(mark.id(), Vec2::splat(LOGO)))
-                        .sense(egui::Sense::click())
-                        .alt_text(&about),
-                )
-                .on_hover_text(&about);
-            if response.clicked() {
-                self.open_about();
-            }
             if ghost_button(
                 ui,
                 RichText::new("RigWerk")
-                    .font(font(Face::Sans, TypeRole::Title))
-                    .color(colours.text)
-                    .strong(),
+                    .font(font(Face::SansSemibold, TypeRole::Title))
+                    .color(colours.text),
             )
             .on_hover_text(&about)
             .clicked()
@@ -156,7 +142,7 @@ impl RigWerkApp {
     /// hiding it drops both.
     fn title_bar_widths(&self, ui: &egui::Ui, heard: &HeardEstimate) -> TitleBarWidths {
         let control_font = font(Face::Sans, TypeRole::Control);
-        let title_font = font(Face::Sans, TypeRole::Title);
+        let title_font = font(Face::SansSemibold, TypeRole::Title);
         let secondary_font = font(Face::Mono, TypeRole::Secondary);
         let pad = ui.spacing().button_padding.x * 2.0;
         let button = |label: &str, font: &egui::FontId| {
@@ -182,7 +168,6 @@ impl RigWerkApp {
         let setup = t!("common.setup").into_owned();
         let tuner = t!("shell.title.tuner").into_owned();
         let items = [
-            LOGO,
             text_width(ui, "RigWerk", &title_font) + pad,
             STATE_DOT,
             label_width(&engine_state_label(self.engine_state()), &control_font),

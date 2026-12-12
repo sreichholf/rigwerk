@@ -1,6 +1,7 @@
-//! Bundled IBM Plex subsets (`assets/fonts`, SIL OFL).  egui's fonts stay
-//! as the fallback, and Hack is last on the sans side: of those, only Hack
-//! draws ⇧, ▴ and ▾, which Plex lacks.
+//! Bundled Barlow (`assets/fonts`, SIL OFL) for the sans faces and IBM
+//! Plex Mono subsets for the numeric ones.  egui's fonts stay as the
+//! fallback, and Hack is last on the sans side: of those, only Hack draws
+//! ⇧, ▴ and ▾.
 
 use std::sync::{Arc, OnceLock};
 
@@ -59,9 +60,9 @@ impl Face {
 
     fn data_key(self) -> &'static str {
         match self {
-            Self::Sans => "plex-sans-regular",
-            Self::SansMedium => "plex-sans-medium",
-            Self::SansSemibold => "plex-sans-semibold",
+            Self::Sans => "barlow-sans-regular",
+            Self::SansMedium => "barlow-sans-medium",
+            Self::SansSemibold => "barlow-sans-semibold",
             Self::Mono => "plex-mono-regular",
             Self::MonoMedium => "plex-mono-medium",
         }
@@ -69,9 +70,9 @@ impl Face {
 
     fn bytes(self) -> &'static [u8] {
         match self {
-            Self::Sans => include_bytes!("../../assets/fonts/RigWerkSans-Regular.ttf"),
-            Self::SansMedium => include_bytes!("../../assets/fonts/RigWerkSans-Medium.ttf"),
-            Self::SansSemibold => include_bytes!("../../assets/fonts/RigWerkSans-SemiBold.ttf"),
+            Self::Sans => include_bytes!("../../assets/fonts/Barlow-Regular.ttf"),
+            Self::SansMedium => include_bytes!("../../assets/fonts/Barlow-Medium.ttf"),
+            Self::SansSemibold => include_bytes!("../../assets/fonts/Barlow-SemiBold.ttf"),
             Self::Mono => include_bytes!("../../assets/fonts/RigWerkMono-Regular.ttf"),
             Self::MonoMedium => include_bytes!("../../assets/fonts/RigWerkMono-Medium.ttf"),
         }

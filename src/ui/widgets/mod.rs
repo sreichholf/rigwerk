@@ -18,8 +18,9 @@ mod text_field;
 
 pub(crate) use button::{disabled_reason, OutlineButton, CONTROL_H};
 pub(crate) use chain_row::{
-    add_effect_row, arrows, bypass_all, chain_event, chain_row, dashed_rect, effects_header,
-    row_menu, ChainEvent, ChainMark, ChainRow, EffectDrag, NamDrag, RowMenu, CHAIN_ROW_H,
+    add_effect_row, arrows, bypass_all, chain_event, chain_row, curve_db, dashed_rect,
+    effects_header, row_menu, ChainEvent, ChainMark, ChainRow, EffectDrag, NamDrag, RowMenu,
+    CHAIN_ROW_H,
 };
 pub(crate) use chip::chip;
 pub(crate) use db::format_db;

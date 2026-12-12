@@ -104,59 +104,98 @@ const fn hex(rgb: u32) -> Color32 {
     Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 
+pub(crate) mod pedal_material {
+    use super::{hex, Color32};
+
+    pub(crate) const CREAM: Color32 = hex(0xe4cda0);
+    pub(crate) const SILVER: Color32 = hex(0xc1c7c7);
+    pub(crate) const PITCH_RED: Color32 = hex(0xde6861);
+    pub(crate) const COMP_BLUE: Color32 = hex(0x75b4e1);
+    pub(crate) const BONE: Color32 = hex(0xe2dfd3);
+    pub(crate) const CAB_FRAME: Color32 = hex(0xb19475);
+    pub(crate) const INK: Color32 = hex(0x211c18);
+    pub(crate) const EQ_GLASS: Color32 = hex(0x172b32);
+    pub(crate) const EQ_GRID: Color32 = hex(0x385459);
+    pub(crate) const EQ_TRACE: Color32 = hex(0xc9e6d9);
+    pub(crate) const AMP_DISPLAY: Color32 = hex(0x30251e);
+    pub(crate) const CAB_CLOTH: Color32 = hex(0x392e24);
+    pub(crate) const CAB_THREAD: Color32 = hex(0x9b8064);
+    pub(crate) const CREAM_INK: Color32 = hex(0xffebd8);
+
+    const PHASER_ORANGE: Color32 = hex(0xed9257);
+
+    pub(crate) fn effect_enamel(category: &str) -> Color32 {
+        for tag in category.split(|c: char| !c.is_ascii_alphanumeric()) {
+            if tag.eq_ignore_ascii_case("phaser") {
+                return PHASER_ORANGE;
+            }
+            if tag.eq_ignore_ascii_case("delay") {
+                return BONE;
+            }
+            if tag.eq_ignore_ascii_case("compressor") {
+                return COMP_BLUE;
+            }
+            if tag.eq_ignore_ascii_case("pitchshifter") || tag.eq_ignore_ascii_case("pitch") {
+                return PITCH_RED;
+            }
+        }
+        SILVER
+    }
+}
+
 pub(crate) const DARK: Palette = Palette {
     theme: egui::Theme::Dark,
-    bg: hex(0x121211),
-    bar: hex(0x0d0d0c),
-    strip: hex(0x1a1918),
-    slot: hex(0x222120),
-    well: hex(0x0f0f0e),
-    floor_low: hex(0x0b0b0a),
-    sheet: hex(0x1c1b19),
-    line: hex(0x2a2825),
-    line2: hex(0x3a3733),
-    shadow: hex(0x0d0d0c),
-    text: hex(0xebe7df),
-    text2: hex(0xb0aa9f),
-    text3: hex(0x948e83),
-    led_off: hex(0x7d776e),
-    accent: hex(0x19c2a9),
-    accent_text: hex(0x5fe3cf),
-    accent_bg: hex(0x102e29),
-    warn: hex(0xffcc4d),
-    error: hex(0xff5a4a),
-    error_text: hex(0xff5a4a),
-    ok_text: hex(0x9cc48a),
-    meter: hex(0xcfc8bb),
-    meter_hot: hex(0xffcc4d),
+    bg: hex(0x171819),
+    bar: hex(0x101112),
+    strip: hex(0x202224),
+    slot: hex(0x292c2e),
+    well: hex(0x121415),
+    floor_low: hex(0x0d0f10),
+    sheet: hex(0x242729),
+    line: hex(0x35393b),
+    line2: hex(0x474d50),
+    shadow: hex(0x090b0c),
+    text: hex(0xf0e9dc),
+    text2: hex(0xb9b8b2),
+    text3: hex(0xa19f97),
+    led_off: hex(0x858780),
+    accent: hex(0xd79459),
+    accent_text: hex(0xefb77d),
+    accent_bg: hex(0x392d23),
+    warn: hex(0xffd45e),
+    error: hex(0xff6350),
+    error_text: hex(0xff8871),
+    ok_text: hex(0xb2cc8e),
+    meter: hex(0xded4c2),
+    meter_hot: hex(0xffd45e),
     path: [hex(0x7fb2d6), hex(0xc49bd8), hex(0x9cc48a), hex(0xe39aa6)],
 };
 
 pub(crate) const LIGHT: Palette = Palette {
     theme: egui::Theme::Light,
-    bg: hex(0xe9e6df),
-    bar: hex(0xf4f2ed),
-    strip: hex(0xfbfaf7),
-    slot: hex(0xefede8),
-    well: hex(0xe4e1da),
-    floor_low: hex(0xdedad2),
-    sheet: hex(0xfdfcfa),
-    line: hex(0xdcd8cf),
-    line2: hex(0xc9c4b9),
-    shadow: hex(0xc9c4b9),
-    text: hex(0x1d1c1a),
-    text2: hex(0x55514a),
-    text3: hex(0x6b665d),
-    led_off: hex(0x857f73),
-    accent: hex(0x0d7d6f),
-    accent_text: hex(0x0b6f63),
-    accent_bg: hex(0xdff3ef),
-    warn: hex(0x7a5700),
-    error: hex(0xd93a2b),
-    error_text: hex(0xb8291c),
-    ok_text: hex(0x446b33),
-    meter: hex(0x4a463f),
-    meter_hot: hex(0x7a5700),
+    bg: hex(0xecebe7),
+    bar: hex(0xf6f5f0),
+    strip: hex(0xfcfbf7),
+    slot: hex(0xefeee9),
+    well: hex(0xe3e3de),
+    floor_low: hex(0xd9dad5),
+    sheet: hex(0xfdfcf8),
+    line: hex(0xd7d8d2),
+    line2: hex(0xc1c4bd),
+    shadow: hex(0xbfc2bb),
+    text: hex(0x242625),
+    text2: hex(0x535953),
+    text3: hex(0x646c64),
+    led_off: hex(0x7c847b),
+    accent: hex(0xa35c28),
+    accent_text: hex(0x8c4a0b),
+    accent_bg: hex(0xf3e5d4),
+    warn: hex(0x7d5400),
+    error: hex(0xd23f2c),
+    error_text: hex(0xb52f1e),
+    ok_text: hex(0x526f36),
+    meter: hex(0x4a4b46),
+    meter_hot: hex(0x7d5400),
     path: [hex(0x3f7fae), hex(0x8d5bb0), hex(0x5f8f4a), hex(0xb5566a)],
 };
 

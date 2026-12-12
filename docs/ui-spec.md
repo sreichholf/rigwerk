@@ -23,8 +23,9 @@ Contents: [principles](#1-principles) · [words](#2-ubiquitous-language) ·
    code.
 3. **Three intensities, one meaning each.**  The accent marks an engaged
    state: running, selected, armed, muted, soloed.  Path colours identify
-   paths.  Amber is a warning; red is what needs you now: an error, a clip
-   or a recording.  Amber and red always come with an icon or a word.
+   paths.  Copper is the accent; yellow is a warning; red is what needs you
+   now: an error, a clip or a recording.  Warnings and errors always come
+   with an icon or a word.
 4. **Measurements over decoration.**  Numbers that change use the mono face.
    An estimate and a measurement are never shown as one value.
 5. **No prose on the surface.**  No page taglines and no inline
@@ -142,7 +143,7 @@ Three screens and two overlays.  No sidebar.
 
 Left to right:
 
-- **Logo** and *RigWerk*.  A click opens *About*.
+- **RigWerk**, the wordmark alone.  A click opens *About*.
 - **Session menu**: the session name, then *edited* when the setup differs
   from the saved session of that name.  Actions, in `app/sessions.rs`, which
   matches sessions by name:
@@ -430,30 +431,40 @@ is not saved.
 
 **Pedals**
 
-- 96 × 148 pt, `slot` fill and a 1 pt `line2` border over a soft drop
-  shadow with a 2 pt `shadow` bottom edge, on 8 pt corners.  Off: square
-  corners, `bg` fill, and a dashed border 2 pt inside the edge.  A jack on
-  each side at the vertical centre; every cable ends on that point.
+- 96 × 148 pt, stage-coloured enamel with a dark edge, soft drop shadow
+  and 8 pt corners.  Off stages have a dashed border that follows their
+  rounded corners, inset 2 pt.
+  Off, bypassed, paused and failed stages keep their face with a faint
+  enamel tint over `bg`.  Their displays, grilles and footswitches dim.
+  A jack sits at the vertical centre of each side, where the cables meet
+  the pedal.
 - A 4 pt tab in the path colour, inset 8 pt, with its bottom corners
-  rounded, sits at the top edge: full while the stage is on, 35 % while it
-  is bypassed or paused, `line2` while it is off.
+  rounded, sits at the top edge: full while the stage is on, dimmed otherwise.
 - The top line: the LED on the left, a word on the right — *On*, *Bypass*,
-  *Off*, *Paused* or *!*.  The LED is filled with the accent when on, an
-  amber ring
-  when bypassed, a `led_off` ring when off, and a red ring with the nameplate
-  in `error_text` when the stage failed; the hover gives the reason.
-- The nameplate is the stage's name, or for a NAM stage its model.  Under it
-  one mono readout in a `well` box, the value the chain row already shows:
-  *Double*'s delay, *Pitch*'s mark (`−2 st`, *Off*), `EQ` for the
-  two EQs, *Gate*'s threshold, *Comp*'s ratio (`4:1`), a NAM stage's load or
-  *Off*, an effect's latency, *Cab*'s name or *Off*.  No knob.
+  *Off*, *Paused* or *!*.  The LED uses the dark palette over a dark socket:
+  copper when on, yellow ring when bypassed or paused, neutral ring when
+  off and red ring when failed.  Hovering a failed pedal gives the reason.
+- Both themes use the enamel colours in `theme::pedal_material`.  Model,
+  effect and cab capture names wrap to two lines, then ellipsize.
+  - EQ uses a silver enclosure and a recessed blue display with its name
+    and response curve, sampled at the path's rate, 20 Hz–20 kHz and ±12 dB.
+  - NAM is cream with a recessed display for the model name and mono load
+    readout.
+  - *Cab* has a brown enclosure and recessed grille with a speaker
+    silhouette and capture name.
+  - *Pitch* is red, *Comp* is blue, and *Double* and *Gate* are off-white.
+    Each has a name and a recessed readout.
+  - Effects print their name and latency on the enamel.  Reported plugin
+    categories give phaser orange, delay off-white, compressor blue and
+    pitch red.  Other effects are silver.
 - The footswitch, a 38 pt circle at the bottom centre, switches the stage on
   or off; on an effect that is its bypass.  It has a 2 pt `line2` border, a
   4 pt `slot` ring, and a radial face (`line2` → `strip` in dark, `sheet` →
   `line2` in light) lit from 40 % / 35 % over a soft `shadow` drop.
   Hovering adds a halo in the path colour; the keyboard focus ring stays
   the accent.  Pressing sinks it 1.5 pt.
-- Selected: the path-colour outline, as on a selected chain row.
+- Selected: the path-colour outline over a dark edge.  The body and LED
+  use a dark inset ring for keyboard focus.
 - *+ Add effect* is the dashed pedal at the end of the middle.  A click opens
   the browser at the end of the chain; at 32 effects it is disabled with *32
   effects is the most*.
@@ -1094,43 +1105,45 @@ but one, or Learn the output afterwards.*
 
 Both themes define the same tokens.  `ui/theme.rs` holds two `Palette`
 values; widgets read the active one, never a literal colour.
+Dark surfaces are neutral graphite with cream primary text; light surfaces
+are off-white with graphite text.  Copper marks engaged controls.
 
 | Token | Dark | Light | Use |
 |---|---|---|---|
-| `bg` | `#121211` | `#e9e6df` | console well, window |
-| `bar` | `#0d0d0c` | `#f4f2ed` | title bar, status bar |
-| `strip` | `#1a1918` | `#fbfaf7` | strips, setup panels |
-| `slot` | `#222120` | `#efede8` | chain rows, buttons |
-| `well` | `#0f0f0e` | `#e4e1da` | meter tracks, scope; the floor's group labels use `text2` |
-| `floor_low` | `#0b0b0a` | `#dedad2` | the board's lower tier; never text |
-| `sheet` | `#1c1b19` | `#fdfcfa` | sheets, drawers |
-| `line` | `#2a2825` | `#dcd8cf` | separators |
-| `line2` | `#3a3733` | `#c9c4b9` | control borders |
-| `shadow` | `#0d0d0c` | `#c9c4b9` | hard edge and drop under a raised control |
-| `text` | `#ebe7df` | `#1d1c1a` | primary text |
-| `text2` | `#b0aa9f` | `#55514a` | secondary text |
-| `text3` | `#948e83` | `#6b665d` | labels, hints |
-| `led_off` | `#7d776e` | `#857f73` | bypassed LED ring, off states |
-| `accent` | `#19c2a9` | `#0d7d6f` | engaged states, outlines and fills |
-| `accent_text` | `#5fe3cf` | `#0b6f63` | accent as text |
-| `accent_bg` | `#102e29` | `#dff3ef` | selected fill |
-| `warn` | `#ffcc4d` | `#7a5700` | warnings, with an icon |
-| `error` | `#ff5a4a` | `#d93a2b` | clip, recording, error icons |
-| `error_text` | `#ff5a4a` | `#b8291c` | error text |
-| `ok_text` | `#9cc48a` | `#446b33` | OK states as text: a measured result |
-| `meter` | `#cfc8bb` | `#4a463f` | meter below −6 dBFS |
+| `bg` | `#171819` | `#ecebe7` | console well, window |
+| `bar` | `#101112` | `#f6f5f0` | title bar, status bar |
+| `strip` | `#202224` | `#fcfbf7` | strips, setup panels |
+| `slot` | `#292c2e` | `#efeee9` | chain rows, buttons |
+| `well` | `#121415` | `#e3e3de` | meter tracks, scope; the floor's group labels use `text2` |
+| `floor_low` | `#0d0f10` | `#d9dad5` | the board's lower tier; never text |
+| `sheet` | `#242729` | `#fdfcf8` | sheets, drawers |
+| `line` | `#35393b` | `#d7d8d2` | separators |
+| `line2` | `#474d50` | `#c1c4bd` | control borders |
+| `shadow` | `#090b0c` | `#bfc2bb` | hard edge and drop under a raised control |
+| `text` | `#f0e9dc` | `#242625` | primary text |
+| `text2` | `#b9b8b2` | `#535953` | secondary text |
+| `text3` | `#a19f97` | `#646c64` | labels, hints |
+| `led_off` | `#858780` | `#7c847b` | bypassed LED ring, off states |
+| `accent` | `#d79459` | `#a35c28` | engaged states, outlines and fills |
+| `accent_text` | `#efb77d` | `#8c4a0b` | accent as text |
+| `accent_bg` | `#392d23` | `#f3e5d4` | selected fill |
+| `warn` | `#ffd45e` | `#7d5400` | warnings, with an icon |
+| `error` | `#ff6350` | `#d23f2c` | clip, recording, error icons |
+| `error_text` | `#ff8871` | `#b52f1e` | error text |
+| `ok_text` | `#b2cc8e` | `#526f36` | OK states as text: a measured result |
+| `meter` | `#ded4c2` | `#4a4b46` | meter below −6 dBFS |
 | `meter_hot` | = `warn` | = `warn` | meter −6 to −1 dBFS, limiter reduction |
 | `path[0..4]` | `#7fb2d6 #c49bd8 #9cc48a #e39aa6` | `#3f7fae #8d5bb0 #5f8f4a #b5566a` | path identity |
 
-- Path colours are *Blue*, *Violet*, *Green*, *Rose*.  Amber is not one: it
-  means warning.
+- Path colours are *Blue*, *Violet*, *Green*, *Rose*.  Copper is reserved
+  for engaged controls and yellow for warnings.
 - `theme/tests.rs` checks, in both themes:
   - text tokens (`text`, `text2`, `text3`, `accent_text`, `warn`,
     `error_text`, `ok_text`) against `bg`, `bar`, `strip`, `sheet` and `slot`
-    at 4.5:1.  The lowest pair is light `text3` on `bg`, 4.57:1;
+    at 4.5:1.  The lowest pair is light `text3` on `bg`, 4.55:1;
   - state colours (`accent`, `led_off`, `meter`, `meter_hot`, paths)
     against `strip` and `slot` at 3:1.  The lowest is the light green path
-    colour on `slot`, 3.25:1.
+    colour on `slot`, 3.28:1.
 - Control borders (`line2`) are below 3:1 on purpose: buttons are
   recognised by their label and fill, not the border.
 
@@ -1152,19 +1165,18 @@ values; widgets read the active one, never a literal colour.
 
 ### 7.3 Type
 
-- **IBM Plex Sans** (400, 500, 600) and **IBM Plex Mono** (400, 500),
-  SIL OFL 1.1.  Roboto and Roboto Mono are OFL 1.1 too (Google Fonts moved
-  them off Apache 2.0), so the licence is the same either way.  Plex is
-  chosen because Roboto reads as Android's default.
+- **Barlow** (400, 500, 600) and **IBM Plex Mono** (400, 500), SIL OFL 1.1.
 - Licence: the fonts are data shipped beside the program.  egui's
   `default_fonts`, which RigWerk embeds, are already under
   `(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0`.  `assets/fonts/`
-  holds the TTFs, `OFL.txt` and a note on source and version; the README's
-  licence section names them.
-- Embedded with `include_bytes!` and subset to Latin, Latin-1, General
-  Punctuation, arrows and math operators (− · → ↑ ↓ ⇧ ± ≈ Ø ∞ …).  The
-  size per face is measured when subsetting; the target is under 80 KB.
-  egui's default fonts stay as the fallback.
+  holds the TTFs, `BarlowOFL.txt`, `OFL.txt` and a note on source and
+  version; the README's licence section names them.
+- Embedded with `include_bytes!`.  Barlow uses complete static TTFs
+  (104–109 KB per face).  Plex Mono is subset to Latin, Latin-1, General
+  Punctuation, arrows and math operators, under 80 KB per face.
+  egui's default fonts stay as the fallback: they supply Barlow's arrows
+  and symbols missing from either face.  Every family stack must draw all
+  UI characters (− · → ↑ ↓ ⇧ ± ≈ Ø ∞ …).
 - Static weights, each a named family (`sans`, `sans-medium`,
   `sans-semibold`, `mono`, `mono-medium`).  epaint 0.37 can set variable
   axes (`FontTweak::coords`), but static files are simpler and smaller after

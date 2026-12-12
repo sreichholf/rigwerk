@@ -2,17 +2,18 @@
 //! never touches the app.
 
 use eframe::egui;
+use egui::epaint::{tessellator::path::rounded_rectangle, RoundedRect};
 use egui::{pos2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::paint;
 use crate::app::chain::ChainStage;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{
-    dash_colour, font, led_colour, palette, row_fill, with_alpha, Palette, TypeRole,
+    dash_colour, font, led_colour, palette, pedal_material as material, with_alpha, Palette,
+    TypeRole, DARK,
 };
 use crate::ui::widgets::{
-    arrows, dashed_rect, fit_text, palette_focus, row_info, row_menu, ChainEvent, EffectDrag,
-    NamDrag, RowMenu,
+    arrows, dashed_rect, fit_text, row_info, row_menu, ChainEvent, EffectDrag, NamDrag, RowMenu,
 };
 use rigwerk_audio::MAX_EFFECTS;
 
@@ -28,13 +29,15 @@ pub(super) struct StageSnap {
     pub(super) stage: ChainStage,
     /// The path's identity colour index, for the tab at the top.
     pub(super) colour: u8,
+    pub(super) enamel: Color32,
     /// What screen readers call it: the stage or the effect's name.
     pub(super) name: String,
     /// The nameplate: a NAM capture's name, or the stage's.
     pub(super) title: String,
     pub(super) readout: String,
+    pub(super) eq_curve: Option<[f32; 24]>,
     pub(super) on: bool,
-    /// Out of the chain, so it draws dashed on the background.
+    /// Out of the chain, so it has a dashed outline.
     pub(super) off: bool,
     /// In the chain but not processing.
     pub(super) bypass: bool,
@@ -119,16 +122,8 @@ impl StageSnap {
         }
     }
 
-    fn ink(&self, colours: &Palette) -> egui::Color32 {
-        if self.failed {
-            colours.error_text
-        } else if self.off {
-            colours.text3
-        } else if self.bypass {
-            colours.text2
-        } else {
-            colours.text
-        }
+    fn engaged(&self) -> bool {
+        self.on && !self.paused && !self.failed
     }
 }
 
@@ -150,15 +145,8 @@ pub(super) fn paint_pedal(
         return None;
     }
     let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
-    // An off pedal is square throughout: a rounded fill behind the square
-    // dash shows through on a light board.
-    let radius = if snap.off {
-        CornerRadius::ZERO
-    } else {
-        CornerRadius::same(8)
-    };
+    let radius = CornerRadius::same(8);
     let path = colours.path[snap.colour as usize % colours.path.len()];
-    // The fill and the dash read hover off this response.
     let sense = if snap.drag_index().is_some() {
         Sense::click_and_drag()
     } else {
@@ -166,28 +154,38 @@ pub(super) fn paint_pedal(
     };
     let mut body = ui.interact(visible, id, sense);
     paint::pedal_shadow(&painter, rect, colours, radius);
-    // Hover only lifts an unselected pedal.  Selection is the path stroke,
-    // so a hovered selected pedal stays `slot`.
-    let fill = if snap.off {
-        colours.bg
-    } else if snap.selected {
-        colours.slot
+    let engaged = snap.engaged();
+    let (mut enamel, ink) = if engaged {
+        (snap.enamel, material::INK)
     } else {
-        row_fill(colours, false, body.hovered())
+        (snap.enamel.lerp_to_gamma(colours.bg, 0.82), colours.text2)
     };
-    painter.rect_filled(rect, radius, fill);
+    if body.hovered() && !snap.selected {
+        enamel = enamel.lerp_to_gamma(Color32::WHITE, 0.12);
+    }
+    painter.rect_filled(rect, radius, enamel);
     if snap.off {
-        dashed_rect(
-            &painter,
-            rect.shrink(2.0),
-            dash_colour(colours, true, body.hovered()),
-        );
+        let mut outline = Vec::new();
+        rounded_rectangle(&mut outline, RoundedRect::new(rect, radius).shrink(2.0));
+        outline.push(outline[0]);
+        let stroke = Stroke::new(1.0, with_alpha(ink, if body.hovered() { 175 } else { 85 }));
+        painter.extend(egui::Shape::dashed_line(&outline, stroke, 4.0, 3.0));
     } else {
         painter.rect_stroke(
             rect,
             radius,
-            Stroke::new(1.0, colours.line2),
+            Stroke::new(1.0, with_alpha(ink, if engaged { 165 } else { 65 })),
             egui::StrokeKind::Inside,
+        );
+        painter.hline(
+            rect.shrink(5.0).x_range(),
+            rect.top() + 1.5,
+            Stroke::new(1.0, Color32::from_white_alpha(85)),
+        );
+        painter.hline(
+            rect.shrink(5.0).x_range(),
+            rect.bottom() - 1.5,
+            Stroke::new(1.0, Color32::from_black_alpha(80)),
         );
     }
     painter.rect_filled(
@@ -201,16 +199,16 @@ pub(super) fn paint_pedal(
             sw: 3,
             se: 3,
         },
-        if snap.off {
-            colours.line2
-        } else if snap.bypass || snap.paused {
-            with_alpha(path, 90)
-        } else {
-            path
-        },
+        if engaged { path } else { with_alpha(path, 60) },
     );
 
     if snap.selected {
+        painter.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(3.0, material::INK),
+            egui::StrokeKind::Inside,
+        );
         painter.rect_stroke(
             rect,
             radius,
@@ -230,75 +228,34 @@ pub(super) fn paint_pedal(
         .is_positive()
         .then(|| ui.interact(led_hit, id.with("led"), Sense::click()));
     let led_hovered = led.as_ref().is_some_and(|led| led.hovered());
-    // A failed load stays the error colour.  `led_colour` has no failure case.
+    painter.circle_filled(led_centre, LED_R + 1.5, material::INK);
     if snap.failed {
-        painter.circle_stroke(led_centre, LED_R, Stroke::new(1.5, colours.error));
+        painter.circle_stroke(led_centre, LED_R - 1.0, Stroke::new(1.5, DARK.error));
+    } else if snap.paused || snap.bypass {
+        painter.circle_stroke(led_centre, LED_R - 1.0, Stroke::new(1.5, DARK.warn));
     } else if snap.on {
-        painter.circle_filled(led_centre, LED_R, led_colour(colours, true, led_hovered));
+        let light = led_colour(&DARK, true, led_hovered);
+        painter.circle_filled(led_centre, LED_R + 2.5, with_alpha(light, 44));
+        painter.circle_filled(led_centre, LED_R - 0.5, light);
     } else {
-        // Bypass stays the amber ring.  Hover only recolours the on fill and
-        // the off ring.
-        let ring = if snap.bypass {
-            colours.warn
-        } else {
-            led_colour(colours, false, led_hovered)
-        };
-        painter.circle_stroke(led_centre, LED_R - 0.5, Stroke::new(1.5, ring));
+        let ring = led_colour(&DARK, false, led_hovered);
+        painter.circle_stroke(led_centre, LED_R - 1.0, Stroke::new(1.0, ring));
     }
     painter.text(
         pos2(rect.right() - 9.0, rect.top() + 16.0),
         egui::Align2::RIGHT_CENTER,
         snap.state_word(),
         font(Face::Sans, TypeRole::GridHeader),
-        if snap.on {
-            colours.accent_text
-        } else if snap.bypass {
-            colours.warn
-        } else {
-            colours.text3
-        },
+        ink,
     );
 
-    let title_font = font(Face::SansMedium, TypeRole::Control);
-    let title = fit_text(ui, &snap.title, &title_font, rect.width() - 16.0);
-    painter.text(
-        pos2(rect.left() + 8.0, rect.top() + 36.0),
-        egui::Align2::LEFT_CENTER,
-        title,
-        title_font,
-        snap.ink(colours),
-    );
-
-    let readout = Rect::from_min_size(
-        pos2(rect.left() + 8.0, rect.top() + 48.0),
-        Vec2::new(rect.width() - 16.0, READOUT_H),
-    );
-    painter.rect_filled(readout, CornerRadius::same(4), colours.well);
-    painter.rect_stroke(
-        readout,
-        CornerRadius::same(4),
-        Stroke::new(1.0, colours.line),
-        egui::StrokeKind::Inside,
-    );
-    let readout_font = font(Face::Mono, TypeRole::Secondary);
-    let shown = fit_text(ui, &snap.readout, &readout_font, readout.width() - 8.0);
-    painter.text(
-        readout.center(),
-        egui::Align2::CENTER_CENTER,
-        shown,
-        readout_font,
-        if snap.off {
-            colours.text3
-        } else {
-            colours.text2
-        },
-    );
+    paint_faceplate(ui, &painter, colours, rect, snap, ink);
 
     let open_editor = matches!(snap.stage, ChainStage::Effect(_))
         && ui.input(|input| input.focused)
         && ui.memory(|memory| memory.has_focus(id))
         && ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
-    palette_focus(ui, &body, visible);
+    paint_focus(&painter, &body, rect, ink);
     if body.dragged() {
         body = body.on_hover_and_drag_cursor(egui::CursorIcon::Grabbing);
     }
@@ -323,7 +280,7 @@ pub(super) fn paint_pedal(
             _ => (t!("common.bypass_name", name = &snap.name), !snap.on),
         };
         row_info(led, egui::Role::Button, true, name, Some(on), None);
-        palette_focus(ui, led, led_hit);
+        paint_focus(&painter, led, led_hit, ink);
     }
     let pointer = body
         .interact_pointer_pos()
@@ -387,6 +344,221 @@ pub(super) fn paint_pedal(
     event
 }
 
+fn paint_focus(painter: &egui::Painter, response: &egui::Response, rect: Rect, ink: Color32) {
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect.shrink(3.0),
+            CornerRadius::same(3),
+            Stroke::new(1.5, ink),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
+fn paint_faceplate(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    colours: &Palette,
+    rect: Rect,
+    snap: &StageSnap,
+    ink: Color32,
+) {
+    let panel = |top, height| {
+        Rect::from_min_size(
+            pos2(rect.left() + 5.0, rect.top() + top),
+            Vec2::new(rect.width() - 10.0, height),
+        )
+    };
+    let mut display = painter.clone();
+    if !snap.engaged() {
+        display.multiply_opacity(0.65);
+    }
+    match (snap.stage, &snap.eq_curve) {
+        (ChainStage::Nam(_), _) => {
+            painter.text(
+                panel(26.0, 16.0).center(),
+                egui::Align2::CENTER_CENTER,
+                &snap.name,
+                font(Face::MonoMedium, TypeRole::Micro),
+                ink,
+            );
+            let well = panel(44.0, 50.0);
+            paint_recess(&display, well, material::AMP_DISPLAY);
+            let readout = if snap.title == snap.name {
+                well.center()
+            } else {
+                paint_name(
+                    &display,
+                    panel(46.0, 32.0).shrink2(Vec2::new(2.0, 0.0)),
+                    &snap.title,
+                    material::CREAM_INK,
+                    font(Face::SansSemibold, TypeRole::Control),
+                );
+                panel(78.0, 15.0).center()
+            };
+            display.text(
+                readout,
+                egui::Align2::CENTER_CENTER,
+                &snap.readout,
+                font(Face::Mono, TypeRole::Micro),
+                material::CREAM_INK,
+            );
+        }
+        (_, Some(curve)) => {
+            paint_eq_display(&display, panel(26.0, 68.0), &snap.title, curve);
+        }
+        (ChainStage::Cab, _) => {
+            let painter = &display;
+            let grille = panel(26.0, 68.0);
+            paint_recess(painter, grille, material::CAB_CLOTH);
+            let weave = grille.shrink(3.0);
+            let speaker = pos2(grille.center().x, grille.top() + 24.0);
+            painter.circle_stroke(speaker, 17.0, Stroke::new(2.0, material::CAB_THREAD));
+            painter.circle_filled(speaker, 6.0, material::CAB_THREAD);
+            let thread = Stroke::new(1.0, with_alpha(material::CAB_THREAD, 105));
+            for i in 1..(weave.height() / 4.0) as u32 {
+                painter.hline(weave.x_range(), weave.top() + 4.0 * i as f32, thread);
+            }
+            for i in 1..(weave.width() / 4.0) as u32 {
+                painter.vline(weave.left() + 4.0 * i as f32, weave.y_range(), thread);
+            }
+            let badge = Rect::from_min_size(weave.min, Vec2::new(23.0, 15.0));
+            painter.rect_filled(badge, CornerRadius::same(1), material::CAB_CLOTH);
+            painter.text(
+                badge.center(),
+                egui::Align2::CENTER_CENTER,
+                &snap.title,
+                font(Face::SansSemibold, TypeRole::Micro),
+                material::CREAM_INK,
+            );
+            let label = panel(66.0, 26.0).shrink2(Vec2::new(4.0, 0.0));
+            painter.rect_filled(label, CornerRadius::same(2), material::CAB_CLOTH);
+            paint_name(
+                painter,
+                label.shrink2(Vec2::new(3.0, 0.0)),
+                &snap.readout,
+                material::CREAM_INK,
+                font(Face::SansMedium, TypeRole::Secondary),
+            );
+        }
+        (ChainStage::Effect(_), _) => {
+            paint_name(
+                painter,
+                panel(32.0, 37.0).shrink2(Vec2::new(4.0, 0.0)),
+                &snap.title,
+                ink,
+                font(Face::SansSemibold, TypeRole::Control),
+            );
+            painter.text(
+                panel(68.0, 24.0).center(),
+                egui::Align2::CENTER_CENTER,
+                &snap.readout,
+                font(Face::Mono, TypeRole::Secondary),
+                ink,
+            );
+        }
+        _ => {
+            let title = font(Face::SansMedium, TypeRole::Control);
+            painter.text(
+                panel(26.0, 20.0).left_center() + Vec2::new(3.0, 0.0),
+                egui::Align2::LEFT_CENTER,
+                fit_text(ui, &snap.title, &title, rect.width() - 16.0),
+                title,
+                ink,
+            );
+            paint_readout(
+                ui,
+                painter,
+                colours,
+                panel(48.0, READOUT_H).shrink2(Vec2::new(3.0, 0.0)),
+                &snap.readout,
+            );
+        }
+    }
+}
+
+fn paint_recess(painter: &egui::Painter, rect: Rect, fill: Color32) {
+    painter.rect_filled(rect, CornerRadius::same(3), fill);
+    painter.hline(
+        rect.shrink(3.0).x_range(),
+        rect.top() + 1.5,
+        Stroke::new(2.0, Color32::from_black_alpha(105)),
+    );
+}
+
+fn paint_eq_display(painter: &egui::Painter, display: Rect, name: &str, curve: &[f32; 24]) {
+    paint_recess(painter, display, material::EQ_GLASS);
+    painter.text(
+        display.left_top() + Vec2::new(6.0, 4.0),
+        egui::Align2::LEFT_TOP,
+        name,
+        font(Face::SansSemibold, TypeRole::Secondary),
+        material::EQ_TRACE,
+    );
+    let plot = Rect::from_min_max(
+        display.min + Vec2::new(6.0, 22.0),
+        display.max - Vec2::splat(6.0),
+    );
+    let grid = Stroke::new(1.0, material::EQ_GRID);
+    for t in [0.0, 0.25, 0.5, 0.75, 1.0] {
+        painter.hline(plot.x_range(), plot.top() + plot.height() * t, grid);
+    }
+    for t in [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0] {
+        painter.vline(plot.left() + plot.width() * t, plot.y_range(), grid);
+    }
+    let points = curve
+        .iter()
+        .enumerate()
+        .map(|(index, db)| {
+            pos2(
+                plot.left() + plot.width() * index as f32 / (curve.len() - 1) as f32,
+                plot.center().y - db.clamp(-12.0, 12.0) / 12.0 * plot.height() * 0.5,
+            )
+        })
+        .collect();
+    painter.add(egui::Shape::line(
+        points,
+        Stroke::new(1.5, material::EQ_TRACE),
+    ));
+}
+
+fn paint_name(painter: &egui::Painter, rect: Rect, text: &str, ink: Color32, font: egui::FontId) {
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, ink, rect.width());
+    job.wrap.max_rows = 2;
+    job.halign = egui::Align::Center;
+    let galley = painter.layout_job(job);
+    painter.galley(
+        pos2(rect.center().x, rect.center().y - galley.size().y * 0.5),
+        galley,
+        ink,
+    );
+}
+
+fn paint_readout(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    colours: &Palette,
+    rect: Rect,
+    text: &str,
+) {
+    painter.rect_filled(rect, CornerRadius::same(3), colours.well);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(3),
+        Stroke::new(1.0, colours.line),
+        egui::StrokeKind::Inside,
+    );
+    let readout_font = font(Face::Mono, TypeRole::Secondary);
+    let shown = fit_text(ui, text, &readout_font, rect.width() - 8.0);
+    painter.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        shown,
+        readout_font,
+        colours.text2,
+    );
+}
+
 fn drag_hover(body: &egui::Response, stage: ChainStage) -> Option<usize> {
     match stage {
         ChainStage::Effect(_) => body.dnd_hover_payload::<EffectDrag>().map(|drag| drag.0),
@@ -427,7 +599,10 @@ fn footswitch(
     let glow = ui
         .ctx()
         .animate_bool_with_time(id.with("foot_glow"), response.hovered(), 0.09);
-    let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
+    let mut painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
+    if !snap.engaged() && !response.hovered() && !response.has_focus() {
+        painter.multiply_opacity(0.6);
+    }
     let shadow = egui::epaint::Shadow {
         offset: [0, 4],
         blur: 10,

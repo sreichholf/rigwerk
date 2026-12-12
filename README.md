@@ -106,8 +106,9 @@ Guidelines: [`AGENTS.md`](AGENTS.md). Known gaps:
 
 ## License
 
-[GPL-3.0-or-later](LICENSE). Bundled fonts: IBM Plex subsets (renamed
-RigWerk Sans/Mono) under the [OFL 1.1](assets/fonts/OFL.txt), and egui's
+[GPL-3.0-or-later](LICENSE). Bundled fonts: Barlow under the
+[OFL 1.1](assets/fonts/BarlowOFL.txt), IBM Plex subsets (renamed RigWerk
+Sans/Mono) under the [OFL 1.1](assets/fonts/OFL.txt), and egui's
 fallback fonts (Ubuntu Font Licence, MIT). NAM inference is
 [nam-rs](https://github.com/OpenSauce/nam-rs), MIT. VST3 and ASIO are
 Steinberg technology with their own terms.
