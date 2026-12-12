@@ -640,7 +640,7 @@ impl RigWerkApp {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             for option in MapPreset::available(channels) {
-                if chip(ui, &mut false, option.label(channels)).clicked() {
+                if chip(ui, &mut false, option.label()).clicked() {
                     preset = Some(*option);
                 }
             }

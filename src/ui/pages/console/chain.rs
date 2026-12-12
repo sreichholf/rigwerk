@@ -28,6 +28,20 @@ const HEADER_H: f32 = 32.0;
 /// A dragged row scrolls the list inside this distance of an edge.
 const EDGE: f32 = 16.0;
 
+/// Scrolls the chain while a dragged row sits near its top or bottom edge.
+fn drag_edge_scroll(ui: &mut egui::Ui) {
+    if let Some(pointer) = ui.ctx().pointer_hover_pos() {
+        let clip = ui.clip_rect();
+        if clip.x_range().contains(pointer.x) {
+            if pointer.y < clip.top() + EDGE {
+                ui.scroll_with_delta(Vec2::new(0.0, 4.0));
+            } else if pointer.y > clip.bottom() - EDGE {
+                ui.scroll_with_delta(Vec2::new(0.0, -4.0));
+            }
+        }
+    }
+}
+
 /// How the effects sit in the column.  One scroll at a time.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum EffectRows {
@@ -583,6 +597,9 @@ impl RigWerkApp {
             }
             self.chain_row_event(slot, stage, chain_event(&response), on);
         }
+        if egui::DragAndDrop::has_payload_of_type::<NamDrag>(ui.ctx()) {
+            drag_edge_scroll(ui);
+        }
         if let Some((from, to)) = moved {
             let index = self
                 .move_nam_block(slot, from, to as isize - from as isize)
@@ -728,16 +745,7 @@ impl RigWerkApp {
                     );
                 }
                 if egui::DragAndDrop::has_payload_of_type::<EffectDrag>(ui.ctx()) {
-                    if let Some(pointer) = ui.ctx().pointer_hover_pos() {
-                        let clip = ui.clip_rect();
-                        if clip.x_range().contains(pointer.x) {
-                            if pointer.y < clip.top() + EDGE {
-                                ui.scroll_with_delta(Vec2::new(0.0, 4.0));
-                            } else if pointer.y > clip.bottom() - EDGE {
-                                ui.scroll_with_delta(Vec2::new(0.0, -4.0));
-                            }
-                        }
-                    }
+                    drag_edge_scroll(ui);
                 }
             };
             if let EffectRows::Scroll(height) = mode {
