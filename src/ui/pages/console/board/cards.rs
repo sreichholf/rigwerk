@@ -144,7 +144,9 @@ pub(super) fn output(app: &mut RigWerkApp, ui: &mut egui::Ui, device: usize, rec
             .max_rect(inner)
             .layout(Layout::top_down(egui::Align::Min)),
     );
-    body.shrink_clip_rect(inner);
+    // A control that fills the width paints its 1 pt border on this edge; a
+    // clip exactly there cuts the border's last column off.
+    body.shrink_clip_rect(inner.expand(1.0));
     body.spacing_mut().item_spacing.y = 4.0;
 
     let badge = app.output_badge(device);
@@ -333,7 +335,9 @@ fn card_body(ui: &mut egui::Ui, rect: Rect) -> egui::Ui {
             .max_rect(inner)
             .layout(Layout::top_down(egui::Align::Min)),
     );
-    body.shrink_clip_rect(inner);
+    // A control that fills the width paints its 1 pt border on this edge; a
+    // clip exactly there cuts the border's last column off.
+    body.shrink_clip_rect(inner.expand(1.0));
     body.spacing_mut().item_spacing.y = 4.0;
     body
 }
