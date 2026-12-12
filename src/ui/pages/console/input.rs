@@ -32,7 +32,7 @@ impl RigWerkApp {
 
     pub(super) fn input_strip(&mut self, ui: &mut egui::Ui, rect: Rect, layout: StripLayout) {
         let (mut top, mut bottom) = strip_parts(ui, rect, layout);
-        self.input_source_switch(&mut top);
+        self.input_source_switch(&mut top, false);
         if self.file_input.is_file() {
             self.input_file_name(&mut top);
         } else {
@@ -145,8 +145,9 @@ impl RigWerkApp {
         );
     }
 
-    /// Device or File.  The device stays the clock either way.
-    pub(super) fn input_source_switch(&mut self, ui: &mut egui::Ui) {
+    /// Device or File.  The device stays the clock either way.  `fill`
+    /// splits the row's width between the two.
+    pub(super) fn input_source_switch(&mut self, ui: &mut egui::Ui, fill: bool) {
         let mut choice = usize::from(self.file_input.is_file());
         let device = t!("console.input.device");
         let file = t!("common.file");
@@ -154,10 +155,16 @@ impl RigWerkApp {
         let file_hint = t!("console.input.file_hint");
         let options = [(device, device_hint), (file, file_hint)];
         let height = crate::ui::widgets::CONTROL_H;
+        let half = ((ui.available_width() - 4.0) / 2.0).max(0.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             for (index, (label, hint)) in options.iter().enumerate() {
-                let size = Vec2::new(lit_button_width(ui, label), height);
+                let width = if fill {
+                    half
+                } else {
+                    lit_button_width(ui, label)
+                };
+                let size = Vec2::new(width, height);
                 let response = lit_button(ui, choice == index, label, size);
                 row_info(
                     &response,
@@ -184,7 +191,8 @@ impl RigWerkApp {
         let label = ["In 1", "In 2"][index];
         let present = self.file_input.carries(index);
         let mut on = self.input_channels[index] && present;
-        let size = Vec2::new(lit_button_width(ui, label), crate::ui::widgets::CONTROL_H);
+        // One width for every channel, wide enough for a two-digit channel.
+        let size = Vec2::new(lit_button_width(ui, "In 88"), crate::ui::widgets::CONTROL_H);
         let response = ui
             .add_enabled_ui(present, |ui| {
                 let response = lit_button(ui, on, label, size);

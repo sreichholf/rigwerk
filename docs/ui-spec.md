@@ -365,7 +365,8 @@ fills a lock-free ring; the callback only pops.
   On an empty map a click applies *Out 1/2*.  On a plain *Out 1/2* map it
   clears it.  On any other map it opens the output sheet, so a custom map
   is never lost to one click.
-- *Metronome* toggle.  It changes only the output's click channels: on
+- *Metronome*, a lit button (§4.5): the word on a wide strip, a
+  metronome glyph on a narrow one.  It changes only the output's click channels: on
   restores the channels last used (a `last_click_mask`,
   `#[serde(default)]`), or channels 3 and 4 on a device with four or more,
   or 1 and 2.  Native PipeWire extra outputs take at most two click
@@ -505,10 +506,14 @@ is not saved.
 
 **Cards**
 
+Rows inside a card sit 8 pt apart.
+
 - *Input*: the device name (a click opens Setup ›
-  Input), driver and channel count, *In 1* / *In 2*, each centred on its
+  Input), driver and channel count, *In 1* / *In 2* (one width, room for
+  a two-digit channel), each centred on its
   jack's row with a 1 pt trace to the jack (`text3` while that channel is
-  on, `line2` while off), then *Device* / *File*,
+  on, `line2` while off), then *Device* / *File* splitting the card's
+  width equally,
   the scope (a click opens the scope sheet), *Driver panel* for ASIO, and
   input gain over a stereo meter.  On *File* it is the input strip's *File*
   mode: the accent *File* header, the file name and its menu, transport,
@@ -518,10 +523,20 @@ is not saved.
   value and *M*.
 - *Master* spans the whole output column; the output cards start 30 pt in
   under it, leaving the bus margin.
-- One card per output: name and badge, *Plays* dots and *Metronome*, the
-  buffer line, loudness, the limiter bar, the trim line while it is not zero,
-  and a meter, level fader, value and *M*.  A click elsewhere opens the
-  output sheet.
+- One card per output, 120 pt, in four rows:
+  - the name, then the clock output's clock icon (hover: what the clock
+    output is), or the badge's word for any state but *Extra*;
+  - the *Plays* dots, then on the right the trim line while it is not
+    zero, the metronome as a lit button, and *M*;
+  - the meter;
+  - the level fader and its value, across the card.
+
+  The card has no limiter bar; the output sheet and the mixer strip show
+  the limiter's reduction.
+
+  The buffer line and the loudness are on the name's hover.
+
+  A click elsewhere opens the output sheet.
 - *Add path* under the rows opens *Empty path*, *Effects return*,
   *Duplicate ▸*, *Duplicate as double ▸* and *Apply layout ▸*; *Add
   output* under the outputs opens the device list and shares each output
@@ -755,8 +770,9 @@ body, so both bars stay visible.  Esc or a click on the scrim closes it.
   with no border, such as a name or a menu row, fills `slot` on hover.
   A dashed add target turns its dashes `accent`. A path-coloured
   control (a Plays dot, a colour swatch) hovers in that path colour.
-- *M* and *S* on the strips and the board, and the input's *In 1*,
-  *In 2*, *Device* and *File*, are lit push-buttons, not outline toggles
+- *M* and *S* on the strips and the board, the input's *In 1*,
+  *In 2*, *Device* and *File*, and each output's *Metronome*, are lit
+  push-buttons, not outline toggles
   or a segmented choice: a matte cap (the fader grip) with a cream letter and a
   lamp above it, raised on a 1.5 pt shadow.  The lamp glows `accent` while
   on and stays dark while off.  The cap lightens on hover and sinks while
