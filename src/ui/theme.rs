@@ -121,6 +121,10 @@ pub(crate) mod pedal_material {
     pub(crate) const CAB_CLOTH: Color32 = hex(0x392e24);
     pub(crate) const CAB_THREAD: Color32 = hex(0x9b8064);
     pub(crate) const CREAM_INK: Color32 = hex(0xffebd8);
+    pub(crate) const SWITCH_SOCKET: Color32 = hex(0x282c2d);
+    pub(crate) const SWITCH_RIM: Color32 = hex(0x717777);
+    pub(crate) const SWITCH_WALL: Color32 = hex(0x515656);
+    pub(crate) const SWITCH_CAP: Color32 = hex(0xb8bcb9);
 
     const PHASER_ORANGE: Color32 = hex(0xed9257);
 
@@ -200,16 +204,6 @@ pub(crate) const LIGHT: Palette = Palette {
 };
 
 impl Palette {
-    /// The lit centre and darker rim of a raised face, such as a stomp
-    /// button.  In dark the rim is `strip`; in light it is the control
-    /// border.
-    pub(crate) fn face(&self) -> (Color32, Color32) {
-        match self.theme {
-            Theme::Dark => (self.line2, self.strip),
-            Theme::Light => (self.sheet, self.line2),
-        }
-    }
-
     pub(crate) fn of(theme: Theme) -> &'static Self {
         match theme {
             Theme::Dark => &DARK,

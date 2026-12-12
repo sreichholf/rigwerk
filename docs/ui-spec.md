@@ -457,12 +457,10 @@ is not saved.
   - Effects print their name and latency on the enamel.  Reported plugin
     categories give phaser orange, delay off-white, compressor blue and
     pitch red.  Other effects are silver.
-- The footswitch, a 38 pt circle at the bottom centre, switches the stage on
-  or off; on an effect that is its bypass.  It has a 2 pt `line2` border, a
-  4 pt `slot` ring, and a radial face (`line2` → `strip` in dark, `sheet` →
-  `line2` in light) lit from 40 % / 35 % over a soft `shadow` drop.
-  Hovering adds a halo in the path colour; the keyboard focus ring stays
-  the accent.  Pressing sinks it 1.5 pt.
+- The footswitch sits in a 38 pt dark mounting ring at the bottom centre.
+  Its flat brushed metal cap lightens on hover and sinks 2.5 pt on press.
+  Keyboard focus adds a copper ring.  The switch toggles the stage or its
+  bypass, and the lamp above shows the state.
 - Selected: the path-colour outline over a dark edge.  The body and LED
   use a dark inset ring for keyboard focus.
 - *+ Add effect* is the dashed pedal at the end of the middle.  A click opens

@@ -175,12 +175,6 @@ fn the_focus_ring_geometry_is_the_control_spec() {
 }
 
 #[test]
-fn the_raised_face_pair_matches_the_spec() {
-    assert_eq!(DARK.face(), (DARK.line2, DARK.strip));
-    assert_eq!(LIGHT.face(), (LIGHT.sheet, LIGHT.line2));
-}
-
-#[test]
 fn the_floor_group_labels_read_on_the_floor() {
     for (theme, p) in palettes() {
         for (surface, colour) in [("well", p.well), ("floor_low", p.floor_low)] {
