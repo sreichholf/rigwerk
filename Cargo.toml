@@ -76,6 +76,11 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(windows)'.build-dependencies]
+# Explorer, a shortcut and a taskbar pin take the file icon from the PE
+# resource; the window icon `main` sets at run time does not reach them.
+winresource = "0.1"
+
 # Linux needs a window system; the default features that bring it are off
 # above, so X11 and Wayland are switched back on here.
 [target.'cfg(target_os = "linux")'.dependencies]

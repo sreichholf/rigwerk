@@ -185,6 +185,15 @@ jobs:
       - name: Release build
         run: cargo build --locked --release
 
+      # The icon lives in the PE resource, so a build script that stopped
+      # embedding it would only show up in a downloaded exe.
+      - name: Check the exe icon
+        shell: pwsh
+        run: |
+          Add-Type -Namespace Win -Name IconApi -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern uint ExtractIconEx(string file, int index, IntPtr[] large, IntPtr[] small, uint count);'
+          $icons = [Win.IconApi]::ExtractIconEx("target/release/rigwerk.exe", -1, $null, $null, 0)
+          if ($icons -lt 1) { throw "target/release/rigwerk.exe carries no icon resource" }
+
       # The same download as the Linux one: the exe carries its assets, and
       # Windows 10 and later provide the rest.
       - name: Package
