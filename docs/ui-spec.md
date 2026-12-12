@@ -641,6 +641,9 @@ Right: time and preferences.
 - Meter bars of 5 pt (2–3 pt when a strip shows more than two channels), a
   scale (0, 6, 12, 24, 48), a fader cap of 24 × 12 pt on a 3 pt rail, and a
   unity tick wider than the cap.
+- The board's horizontal level caps are 9 × 14 pt.  Both fader orientations
+  use a matte grip with a cream index mark across the direction of travel.
+  The grip lightens on hover and darkens while held.
 - One taper on every fader: unity at 75 % of the travel whatever the range,
   linear above it, bent below it so the travel near unity is finer than
   near the floor.

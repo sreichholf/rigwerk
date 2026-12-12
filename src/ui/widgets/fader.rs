@@ -2,10 +2,10 @@
 //! the range, so caps at 0.0 line up.
 
 use eframe::egui;
-use egui::{Align, CornerRadius, FontId, Layout, Rect, Sense, Stroke, Vec2};
+use egui::{Align, CornerRadius, Direction, FontId, Layout, Rect, Sense, Stroke, Vec2};
 
 use crate::ui::fonts::Face;
-use crate::ui::theme::{font, palette, TypeRole};
+use crate::ui::theme::{font, palette, pedal_material as material, TypeRole};
 use crate::ui::widgets::{format_db, palette_focus, row_info};
 
 use super::slider::{key_steps, slider_access};
@@ -420,23 +420,7 @@ fn paint(
     }
     let cap_y = y.clamp(rail.top() + CAP_H * 0.5, rail.bottom() - CAP_H * 0.5);
     let cap = Rect::from_center_size(egui::pos2(rail.center().x, cap_y), Vec2::new(CAP_W, CAP_H));
-    let cap_stroke = if response.dragged() || response.hovered() {
-        colours.accent
-    } else {
-        colours.line2
-    };
-    painter.rect_filled(cap, CornerRadius::same(2), colours.slot);
-    painter.rect_stroke(
-        cap,
-        CornerRadius::same(2),
-        Stroke::new(1.0, cap_stroke),
-        egui::StrokeKind::Inside,
-    );
-    painter.hline(
-        (cap.center().x - 4.0)..=(cap.center().x + 4.0),
-        cap.center().y,
-        Stroke::new(1.5, colours.text3),
-    );
+    paint_cap(painter, cap, Direction::TopDown, response);
     if !editing {
         painter.text(
             readout.center(),
@@ -447,6 +431,29 @@ fn paint(
         );
     }
     palette_focus(ui, response, rect);
+}
+
+pub(super) fn paint_cap(
+    painter: &egui::Painter,
+    cap: Rect,
+    travel: Direction,
+    response: &egui::Response,
+) {
+    let grip = if response.is_pointer_button_down_on() || !response.enabled() {
+        material::FADER_GRIP.lerp_to_gamma(material::INK, 0.22)
+    } else if response.hovered() {
+        material::FADER_GRIP.lerp_to_gamma(material::SWITCH_CAP, 0.22)
+    } else {
+        material::FADER_GRIP
+    };
+    painter.rect_filled(cap, CornerRadius::same(3), grip);
+    let index = cap.shrink(4.0);
+    let stroke = Stroke::new(1.5, material::CREAM_INK);
+    if travel.is_horizontal() {
+        painter.vline(cap.center().x, index.y_range(), stroke);
+    } else {
+        painter.hline(index.x_range(), cap.center().y, stroke);
+    }
 }
 
 #[cfg(test)]

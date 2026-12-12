@@ -125,6 +125,7 @@ pub(crate) mod pedal_material {
     pub(crate) const SWITCH_RIM: Color32 = hex(0x717777);
     pub(crate) const SWITCH_WALL: Color32 = hex(0x515656);
     pub(crate) const SWITCH_CAP: Color32 = hex(0xb8bcb9);
+    pub(crate) const FADER_GRIP: Color32 = hex(0x5c625e);
 
     const PHASER_ORANGE: Color32 = hex(0xed9257);
 

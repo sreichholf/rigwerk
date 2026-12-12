@@ -893,6 +893,7 @@ impl RigWerkApp {
                 t!("common.name_level", name = &snap.name).to_string(),
             )
             .value(shown)
+            .fader()
             .width(level_w),
         )
         .changed()

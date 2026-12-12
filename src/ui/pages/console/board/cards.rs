@@ -294,6 +294,7 @@ fn level_row(
             0.1,
             SliderStyle::named(colours.meter, label)
                 .value(shown)
+                .fader()
                 .width(slider_w),
         )
         .changed()
