@@ -249,6 +249,8 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          # No checkout here: gh has no remote to read the repository from.
+          GH_REPO: ${{ github.repository }}
         run: |
           version=${GITHUB_REF_NAME#v}
           tarball=$(find dist -name 'rigwerk-*-linux-x86_64.tar.gz' -print -quit)
