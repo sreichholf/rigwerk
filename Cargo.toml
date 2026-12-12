@@ -1,6 +1,6 @@
 [package]
 name = "rigwerk"
-version = "0.14.0"
+version = "0.14.1"
 edition = "2021"
 rust-version = "1.95"
 description = "Independent audio bridge: any input clock to any output clock (PipeWire, ALSA, ASIO, WASAPI)"
@@ -75,6 +75,11 @@ windows = { version = "0.62", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(windows)'.build-dependencies]
+# Explorer, a shortcut and a taskbar pin take the file icon from the PE
+# resource; the window icon `main` sets at run time does not reach them.
+winresource = "0.1"
 
 # Linux needs a window system; the default features that bring it are off
 # above, so X11 and Wayland are switched back on here.
