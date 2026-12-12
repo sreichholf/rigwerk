@@ -200,6 +200,9 @@ entries below still hold.
   bundled Plex subsets lack is drawn from the platform's fonts; a
   machine that has none draws a blank box.
 
+- **Packaging.**  CI uploads a versioned release archive for Linux and
+  Windows.  There is no installer, system package or signature yet, and
+  the Windows binary is unsigned.
 - **PipeWire force cleanup.**  A force orphaned by a build that wrote the
   old global markers is ignored, not restored, and several dead markers
   that disagree about the previous value are left in place.  Clear

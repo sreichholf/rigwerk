@@ -64,7 +64,9 @@ before its fader.
 
 ## Build and run
 
-No release builds yet. With Rust 1.95 or newer:
+CI uploads a release archive for Linux and Windows on every push to
+`master` and on `v*` tags; `gh workflow run CI --ref <branch>` builds one
+for any branch. There is no installer yet. With Rust 1.95 or newer:
 
 ```bash
 cargo run --release
@@ -72,8 +74,10 @@ cargo run --release
 
 - **Linux:** X11 or Wayland, plus `libpipewire-0.3-dev` and
   `libasound2-dev` (Debian/Ubuntu). For the lowest latency with ALSA
-  devices, join the `audio` group for real-time threads.
-- **Windows:** MSVC toolchain. ASIO drivers are optional.
+  devices, join the `audio` group for real-time threads. The release
+  archive needs the same libraries at run time; it does not bundle them.
+- **Windows:** MSVC toolchain. ASIO drivers are optional. The release
+  archive is a single `.exe` and needs nothing beside it.
 
 ## Keys
 

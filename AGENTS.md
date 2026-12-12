@@ -68,7 +68,12 @@ The hardware tests read the devices from the environment: `RIGWERK_IN`,
 CI (`.github/workflows/ci.yml`) also compiles the ignored hardware tests
 (`cargo test --locked --no-run -- --ignored`) and runs
 `cargo build --locked --release`. That release build is CI's gate, not
-the local one.  A `Deny` job runs cargo-deny against `deny.toml`, whose
+the local one.  A push to `master`, a `v*` tag or
+`gh workflow run CI --ref <branch>` also packages that binary as the
+workflow artifact `rigwerk-<version>-linux-x86_64` (a tar.gz inside) or
+`rigwerk-<version>-windows-x86_64` (the exe inside) and keeps it for 30
+days.
+A `Deny` job runs cargo-deny against `deny.toml`, whose
 `allow` list takes a deliberate edit when a dependency licence changes.
 A pull request that only touches markdown or `docs/` runs nothing: no
 test reads those files.

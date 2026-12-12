@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [master]
+    tags: ['v*']
   pull_request:
     # No test reads docs/ and nothing compiles markdown, so prose and images
     # do not run the build.  There is no protected branch to wait on a check
@@ -12,6 +13,9 @@ on:
       - 'docs/**'
       - 'LICENSE*'
       - '.cursor/**'
+  # Build a downloadable binary without pushing, e.g. for a pull request
+  # branch: gh workflow run CI --ref <branch>.
+  workflow_dispatch:
 
 # A new push to a pull request cancels its older runs; a stacked series
 # otherwise fills the runner queue with superseded commits.  Pushes to
@@ -67,6 +71,30 @@ jobs:
 
       - name: Release build
         run: cargo build --locked --release
+
+      # A binary anyone can download.  It carries its fonts, locales and
+      # icons; the distro's PipeWire, ALSA and X11 libraries are still
+      # needed at run time.  The tar keeps the executable bit that an
+      # artifact zip does not.
+      - name: Package
+        id: package
+        shell: bash
+        run: |
+          version=$(cargo pkgid -p rigwerk)
+          version=${version##*#}
+          name="rigwerk-$version-linux-x86_64"
+          mkdir -p "dist/$name"
+          cp target/release/rigwerk "dist/$name/"
+          cp LICENSE README.md "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
 
       # The Steinberg SDK samples the vst3_fixture tests load, built by the
       # script and cached per runner OS and script revision (which pins the
@@ -156,6 +184,26 @@ jobs:
 
       - name: Release build
         run: cargo build --locked --release
+
+      # The same download as the Linux one: the exe carries its assets, and
+      # Windows 10 and later provide the rest.
+      - name: Package
+        id: package
+        shell: pwsh
+        run: |
+          $version = (cargo pkgid -p rigwerk) -replace '^.*#', ''
+          $name = "rigwerk-$version-windows-x86_64"
+          New-Item -ItemType Directory -Force "dist/$name" | Out-Null
+          Copy-Item target/release/rigwerk.exe "dist/$name/"
+          Copy-Item LICENSE, README.md "dist/$name/"
+          "name=$name" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 30
 
       # The Steinberg SDK samples the vst3_fixture tests load, built by the
       # script and cached per runner OS and script revision (which pins the
