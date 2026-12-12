@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use eframe::egui;
 use egui::{CornerRadius, Rect, Sense, Stroke, Vec2};
 
+use super::{control_cutout, CUTOUT_PAD};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
 use crate::ui::widgets::{palette_focus, row_info};
@@ -14,6 +15,7 @@ const FLOOR_DB: f32 = -48.0;
 const PEAK_HOLD_S: f64 = 1.5;
 const MAX_CHANNELS: usize = 8;
 const SCALE_W: f32 = 22.0;
+const HORIZONTAL_BAR_H: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct MeterChannel {
@@ -53,6 +55,12 @@ pub(super) fn bar_width(channels: usize) -> f32 {
         3..=4 => 3.0,
         _ => 2.0,
     }
+}
+
+/// A hold at or under the floor would sit on the bottom of an idle meter
+/// as the brightest mark in the strip.
+pub(super) fn hold_shown(peak_db: f32) -> bool {
+    peak_db > FLOOR_DB
 }
 
 fn advance(channel: &mut MeterChannel, db: f32, now: f64) {
@@ -205,15 +213,20 @@ fn paint_vertical(
             );
         }
     }
+    if let Some((first, last)) = bars.first().zip(bars.last()) {
+        control_cutout(painter, first.union(*last).expand2(CUTOUT_PAD), colours);
+    }
     for ((bar, db), channel) in bars.iter().zip(live_db.iter()).zip(state.iter()) {
         painter.rect_filled(*bar, CornerRadius::same(1), colours.well);
         paint_fill(painter, *bar, *db, colours);
-        let y = bar.bottom() - meter_fraction(channel.peak_db) * bar.height();
-        painter.hline(
-            (bar.left() - 1.0)..=(bar.right() + 1.0),
-            y,
-            Stroke::new(2.0, colours.text),
-        );
+        if hold_shown(channel.peak_db) {
+            let y = bar.bottom() - meter_fraction(channel.peak_db) * bar.height();
+            painter.hline(
+                (bar.left() - 1.0)..=(bar.right() + 1.0),
+                y,
+                Stroke::new(2.0, colours.text),
+            );
+        }
         if channel.clipped {
             let cap = Rect::from_min_max(bar.min, egui::pos2(bar.right(), bar.top() + 4.0));
             painter.rect_filled(cap, CornerRadius::same(1), colours.error);
@@ -252,23 +265,51 @@ fn fill_zone(
 /// The 4 pt meter a strip keeps under its name while a sheet is open.
 /// `level` is a linear amplitude.  There is no peak hold and no latch.
 pub(crate) fn horizontal_meter(ui: &mut egui::Ui, level: f32, label: &str) -> egui::Response {
-    let width = ui.available_width().clamp(8.0, 10_000.0);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 4.0), Sense::hover());
-    let colours = palette(ui.ctx());
-    let db = linear_to_db(level);
-    ui.painter()
-        .rect_filled(rect, CornerRadius::same(1), colours.well);
-    let end = rect.left() + meter_fraction(db) * rect.width();
-    fill_h(ui, rect, rect.left(), end, zone_colour(colours, db));
-    row_info(
-        &response,
-        egui::Role::Meter,
-        true,
-        label,
-        None,
-        Some(super::format_db(db, 1)),
-    );
+    let [response] = horizontal_meter_bank(ui, [(level, label)]);
     response
+}
+
+pub(crate) fn horizontal_meter_bank<const N: usize>(
+    ui: &mut egui::Ui,
+    channels: [(f32, &str); N],
+) -> [egui::Response; N] {
+    let width = ui.available_width().clamp(8.0, 10_000.0);
+    let pitch = 2.0 * HORIZONTAL_BAR_H;
+    let height = HORIZONTAL_BAR_H + pitch * N.saturating_sub(1) as f32;
+    // Space, not a widget: each bar is the labelled node, with no unnamed
+    // node around them.
+    let (bank, rect) = ui.allocate_space(Vec2::new(width, height));
+    let colours = palette(ui.ctx());
+    control_cutout(ui.painter(), rect.expand2(Vec2::new(0.0, 1.5)), colours);
+    std::array::from_fn(|index| {
+        let bar = Rect::from_min_size(
+            rect.min + Vec2::new(0.0, index as f32 * pitch),
+            Vec2::new(width, HORIZONTAL_BAR_H),
+        );
+        let response = ui.interact(bar, bank.with(index), Sense::hover());
+        let (level, label) = channels[index];
+        let db = linear_to_db(level);
+        ui.painter()
+            .rect_filled(bar, CornerRadius::same(1), colours.well);
+        // A scale under the fill, so an idle meter reads as a meter and not
+        // as an empty field.
+        for mark in [-24.0, -12.0, -6.0] {
+            let x = bar.left() + meter_fraction(mark) * width;
+            ui.painter()
+                .vline(x, bar.y_range(), Stroke::new(1.0, colours.line2));
+        }
+        let end = bar.left() + meter_fraction(db) * width;
+        fill_h(ui, bar, bar.left(), end, zone_colour(colours, db));
+        row_info(
+            &response,
+            egui::Role::Meter,
+            true,
+            label,
+            None,
+            Some(super::format_db(db, 1)),
+        );
+        response
+    })
 }
 
 fn fill_h(ui: &egui::Ui, rect: Rect, from: f32, to: f32, colour: egui::Color32) {

@@ -347,8 +347,9 @@ fills a lock-free ring; the callback only pops.
   the total (`app::issues`); the strip of the path with the
   largest share carries its marker.
 - Level fader, M, S, then the pan and its value (`C`, `L40`;
-  double-click centres it).  A muted path dims its fader and lights M.
-  While any path is soloed, the others dim.  Under the fader readout, *match +2.5*
+  double-click centres it).  A muted path dims its fader, its legend and
+  its meter to 45 %, and lights M.  While any path is soloed, the others
+  dim the same way.  Under the fader readout, *match +2.5*
   in the accent colour while the path's loudness match is not zero; a
   click opens the path sheet.  Nothing is drawn at 0 dB.
 
@@ -644,11 +645,27 @@ Right: time and preferences.
 - The board's horizontal level caps are 9 × 14 pt.  Both fader orientations
   use a matte grip with a cream index mark across the direction of travel.
   The grip lightens on hover and darkens while held.
+- A shallow cutout surrounds each meter bank.  The cutout is darker than
+  the panel and lighter than the bars inside it, shaded along its upper
+  edge and its left and right sides.  Meter scales and level readouts sit on the
+  panel beside it.  A horizontal meter's track carries 1 pt `line2` marks
+  at −24, −12 and −6 dBFS under its fill.  The board's horizontal level
+  faders have no cutout: the track starts at the meter's left edge, and
+  at the bottom of the range the cap overhangs it into the card's padding.
+- In a mixer strip the vertical fader sits in a slot through the panel,
+  darker than any well, with a light lower lip; the cap and the unity tick
+  ride over the panel.  The meter's cutout sits
+  just clear of the tick, and its bars run the length of the rail.
+- A strip that shows the meter's scale also prints the fader's legend on
+  the panel right of the slot: the top of the range (`+6`), `0`, the
+  bottom (`36`), and 10, 20 and 40 where they leave 15 pt to the next
+  mark.  Below unity it is unsigned, as on a console.  A strip too narrow
+  for it drops it with the meter's scale.
 - One taper on every fader: unity at 75 % of the travel whatever the range,
   linear above it, bent below it so the travel near unity is finer than
   near the floor.
 - Meter colours: `meter` up to −6 dBFS, `meter_hot` to −1, `error` above.
-  Peak hold 1.5 s as a 2 pt line.  A clip latches red until clicked.
+  Peak hold 1.5 s as a 2 pt line, drawn only above the floor.  A clip latches red until clicked.
 - Drag 0.1 dB per pt near unity, Shift for fine, double-click for `0.0 dB`,
   scroll ±0.5 dB.  Double-click the value to type one.
 - Fader height: `clamp(strip_height × 0.3, 140, 300)` pt.

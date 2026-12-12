@@ -150,9 +150,8 @@ pub(crate) fn styled_slider(
     let width = style.width.unwrap_or_else(|| ui.available_width());
     let (rect, mut response) =
         ui.allocate_exact_size(Vec2::new(width, 22.0), Sense::click_and_drag());
-    // Inset so the grip stays inside the rect.  The empty part is the
-    // well, so a short fill is not a short slider.  The caller colour is
-    // only the filled part.
+    // The empty part is the well, so a short fill is not a short slider.
+    // The caller colour is only the filled part.
     let colours = palette(ui.ctx());
     let enabled = ui.is_enabled();
     let accent = if enabled { style.color } else { colours.text3 };
@@ -176,7 +175,9 @@ pub(crate) fn styled_slider(
     } else {
         0.0
     };
-    let track_left = rect.left() + 7.0;
+    // A level fader's track starts at the row's edge, in line with the
+    // meter above it; its narrow cap may overhang into the card's padding.
+    let track_left = rect.left() + if style.fader { 0.0 } else { 7.0 };
     let track = Rect::from_min_max(
         egui::pos2(track_left, rect.center().y - 2.0),
         egui::pos2(

@@ -11,7 +11,8 @@ use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{
-    format_db, horizontal_meter, row_info, styled_slider, FaderRange, SliderStyle,
+    format_db, horizontal_meter, horizontal_meter_bank, row_info, styled_slider, FaderRange,
+    SliderStyle,
 };
 
 pub(super) const MASTER_W: f32 = 240.0;
@@ -21,6 +22,9 @@ pub(super) const OUTPUT_GAP: f32 = 10.0;
 /// The left margin the master bus runs in.
 pub(super) const OUTPUT_INSET: f32 = 30.0;
 const CHANNEL_H: f32 = 32.0;
+/// Half the board level slider's 9 pt cap, rounded up for its antialiased
+/// edge; the track's left end centres it.
+const LEVEL_CAP_OVERHANG: f32 = 5.0;
 
 #[derive(Default)]
 struct LevelEvent {
@@ -53,13 +57,13 @@ pub(super) fn input(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
     if !app.file_input.is_file() {
         app.input_driver_panel(&mut body);
     }
-    let levels = [app.meters.in_l, app.meters.in_r];
-    for (level, label) in levels.iter().zip([
-        t!("console.board.input.meter_left"),
-        t!("console.board.input.meter_right"),
-    ]) {
-        horizontal_meter(&mut body, *level, &label);
-    }
+    horizontal_meter_bank(
+        &mut body,
+        [
+            (app.meters.in_l, &t!("console.board.input.meter_left")),
+            (app.meters.in_r, &t!("console.board.input.meter_right")),
+        ],
+    );
     let event = level_row(
         &mut body,
         app.input_gain,
@@ -145,8 +149,9 @@ pub(super) fn output(app: &mut RigWerkApp, ui: &mut egui::Ui, device: usize, rec
             .layout(Layout::top_down(egui::Align::Min)),
     );
     // A control that fills the width paints its 1 pt border on this edge; a
-    // clip exactly there cuts the border's last column off.
-    body.shrink_clip_rect(inner.expand(1.0));
+    // clip exactly there cuts the border's last column off.  A level
+    // fader's cap overhangs the left edge by half its width at the bottom.
+    body.shrink_clip_rect(inner.expand2(Vec2::new(LEVEL_CAP_OVERHANG, 1.0)));
     body.spacing_mut().item_spacing.y = 4.0;
 
     let badge = app.output_badge(device);
@@ -337,8 +342,9 @@ fn card_body(ui: &mut egui::Ui, rect: Rect) -> egui::Ui {
             .layout(Layout::top_down(egui::Align::Min)),
     );
     // A control that fills the width paints its 1 pt border on this edge; a
-    // clip exactly there cuts the border's last column off.
-    body.shrink_clip_rect(inner.expand(1.0));
+    // clip exactly there cuts the border's last column off.  A level
+    // fader's cap overhangs the left edge by half its width at the bottom.
+    body.shrink_clip_rect(inner.expand2(Vec2::new(LEVEL_CAP_OVERHANG, 1.0)));
     body.spacing_mut().item_spacing.y = 4.0;
     body
 }

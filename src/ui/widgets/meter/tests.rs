@@ -1,6 +1,6 @@
 use super::{
-    bar_width, horizontal_meter, linear_to_db, meter_fraction, vertical_meter, zone_colour,
-    MeterChannel,
+    bar_width, hold_shown, horizontal_meter, horizontal_meter_bank, linear_to_db, meter_fraction,
+    vertical_meter, zone_colour, MeterChannel,
 };
 use crate::ui::theme::{palette, DARK, LIGHT};
 use crate::ui::widgets::{node_named, run_frame, test_input};
@@ -198,6 +198,15 @@ fn meters_expose_their_labels() {
 }
 
 #[test]
+fn a_horizontal_bank_reports_each_channel() {
+    let tree = crate::ui::widgets::accesskit_frame(|ui| {
+        horizontal_meter_bank(ui, [(0.5, "Left"), (0.25, "Right")]);
+    });
+    assert_eq!(node_named(&tree, "Left").value(), Some("−6.0 dB"));
+    assert_eq!(node_named(&tree, "Right").value(), Some("−12.0 dB"));
+}
+
+#[test]
 fn eight_channels_still_draw() {
     let mut state = Vec::new();
     let levels = [0.2; 8];
@@ -206,4 +215,13 @@ fn eight_channels_still_draw() {
     });
     assert_eq!(state.len(), 8);
     assert_eq!(node_named(&tree, "Output meter").role(), egui::Role::Meter);
+}
+
+#[test]
+fn the_peak_hold_shows_only_on_the_scale() {
+    assert!(!hold_shown(MeterChannel::default().peak_db));
+    assert!(!hold_shown(linear_to_db(0.0)));
+    assert!(!hold_shown(-48.0));
+    assert!(hold_shown(-47.5));
+    assert!(hold_shown(0.0));
 }
