@@ -2,6 +2,11 @@
   <img src="assets/rigwerk-pedal.svg" alt="RigWerk" width="120">
 </p>
 
+<p align="center">
+  <a href="https://github.com/sreichholf/rigwerk/actions/workflows/ci.yml?query=branch%3Amaster"><img src="https://github.com/sreichholf/rigwerk/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
+  <a href="https://github.com/sreichholf/rigwerk/blob/master/LICENSE"><img src="https://img.shields.io/github/license/sreichholf/rigwerk" alt="License: GPL-3.0-or-later"></a>
+</p>
+
 # RigWerk
 
 Run an audio interface through effects and out to any other device, even
@@ -82,7 +87,12 @@ cargo run --release
 - **Linux:** X11 or Wayland, plus `libpipewire-0.3-dev` and
   `libasound2-dev` (Debian/Ubuntu). For the lowest latency with ALSA
   devices, join the `audio` group for real-time threads. The release
-  archive needs the same libraries at run time; it does not bundle them.
+  archive links the system's PipeWire, ALSA and X11 or Wayland libraries.
+  It is built on Debian 12 and needs glibc 2.36 and PipeWire 0.3.50 or
+  newer: Debian 12, Ubuntu 24.04, current Fedora and Arch. Ubuntu 22.04
+  ships PipeWire 0.3.48 and has to build from source. Releases up to
+  v0.14.1 were built on Ubuntu 24.04 and need glibc 2.39 (Debian 13,
+  Ubuntu 24.04).
 - **Windows:** MSVC toolchain. ASIO drivers are optional. The release
   archive is a single `.exe` and needs nothing beside it.
 
