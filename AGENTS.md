@@ -73,6 +73,9 @@ the local one.  A push to `master`, a `v*` tag or
 workflow artifact `rigwerk-<version>-linux-x86_64` (a tar.gz inside) or
 `rigwerk-<version>-windows-x86_64` (the exe inside) and keeps it for 30
 days.  A `v*` tag attaches the tar.gz and the exe to a GitHub Release.
+The Linux binary comes from the `Linux package` job, which builds in a
+`debian:12` container so it runs on glibc 2.36 and PipeWire 0.3.50; its
+package list is in that job, not in `linux-deps`.
 A `Deny` job runs cargo-deny against `deny.toml`, whose
 `allow` list takes a deliberate edit when a dependency licence changes.
 A pull request that only touches markdown or `docs/` runs nothing: no

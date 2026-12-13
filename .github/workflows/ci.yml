@@ -69,33 +69,6 @@ jobs:
       - name: Compile ignored hardware tests
         run: cargo test --locked --no-run -- --ignored
 
-      - name: Release build
-        run: cargo build --locked --release
-
-      # A binary anyone can download.  It carries its fonts, locales and
-      # icons; the distro's PipeWire, ALSA and X11 libraries are still
-      # needed at run time.  The tar keeps the executable bit that an
-      # artifact zip does not.
-      - name: Package
-        id: package
-        shell: bash
-        run: |
-          version=$(cargo pkgid -p rigwerk)
-          version=${version##*#}
-          name="rigwerk-$version-linux-x86_64"
-          mkdir -p "dist/$name"
-          cp target/release/rigwerk "dist/$name/"
-          cp LICENSE README.md "dist/$name/"
-          tar -C dist -czf "dist/$name.tar.gz" "$name"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.package.outputs.name }}
-          path: dist/*.tar.gz
-          if-no-files-found: error
-          retention-days: 30
-
       # The Steinberg SDK samples the vst3_fixture tests load, built by the
       # script and cached per runner OS and script revision (which pins the
       # SDK tag).
@@ -138,6 +111,66 @@ jobs:
         env:
           RIGWERK_LV2_FIXTURES: ${{ github.workspace }}/.lv2-fixtures/plugins
         run: cargo test --locked lv2_fixture -- --nocapture
+
+  # The downloadable Linux binary.  Built on Debian 12, so it needs glibc
+  # 2.36 and PipeWire 0.3.50 (the pipewire crate's `v0_3_50`), not the
+  # glibc 2.39 of the test runner.  PipeWire, ALSA and GL load their own
+  # modules, so a static build is not an option; the system's libraries
+  # are linked dynamically.  The tar keeps the executable bit that an
+  # artifact zip does not.
+  linux-package:
+    name: Linux package
+    runs-on: ubuntu-24.04
+    container: debian:12
+    timeout-minutes: 40
+    steps:
+      - name: Install system libraries
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential \
+            ca-certificates \
+            curl \
+            git \
+            pkg-config \
+            libasound2-dev \
+            libpipewire-0.3-dev \
+            libclang-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libx11-dev \
+            libfontconfig1-dev
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master @ 2026-11-15
+        with:
+          toolchain: 1.95.0
+
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+
+      - name: Release build
+        run: cargo build --locked --release
+
+      - name: Package
+        id: package
+        shell: bash
+        run: |
+          version=$(cargo pkgid -p rigwerk)
+          version=${version##*#}
+          name="rigwerk-$version-linux-x86_64"
+          mkdir -p "dist/$name"
+          cp target/release/rigwerk "dist/$name/"
+          cp LICENSE README.md "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
 
   # Advisories, licences, bans, and sources for the locked crates (deny.toml).
   # No build: the action's image ships cargo-deny, which reads Cargo.lock
@@ -194,7 +227,7 @@ jobs:
           $icons = [Win.IconApi]::ExtractIconEx("target/release/rigwerk.exe", -1, $null, $null, 0)
           if ($icons -lt 1) { throw "target/release/rigwerk.exe carries no icon resource" }
 
-      # The same download as the Linux one: the exe carries its assets, and
+      # Like the Linux archive, the exe carries its assets, and
       # Windows 10 and later provide the rest.
       - name: Package
         id: package
@@ -244,7 +277,7 @@ jobs:
   release:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows]
+    needs: [linux, linux-package, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -277,6 +310,6 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" "$asset" "$tarball" \
               --title "RigWerk $version" \
-              --notes "Linux and Windows release binaries.  The Linux archive needs the distribution's PipeWire, ALSA and X11 libraries; the Windows exe is standalone.  Unsigned, and there is no installer yet.  See the [manual](https://github.com/$GITHUB_REPOSITORY/blob/master/docs/manual.md)."
+              --notes "Linux and Windows release binaries.  The Linux archive needs glibc 2.36 and PipeWire 0.3.50 or newer (Debian 12, Ubuntu 24.04, current Fedora and Arch) with the distribution's ALSA and X11 or Wayland libraries; the Windows exe is standalone.  Unsigned, and there is no installer yet.  See the [manual](https://github.com/$GITHUB_REPOSITORY/blob/master/docs/manual.md)."
           fi
 
