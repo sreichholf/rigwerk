@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.sreichholf.RigWerk</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>RigWerk</name>
+  <summary>Guitar effects between any two audio devices</summary>
+  <developer id="io.github.sreichholf">
+    <name>sreichholf</name>
+  </developer>
+  <description>
+    <p>
+      Run an audio interface through effects and out to any other device,
+      even when the two do not share a clock.  Guitar into one interface,
+      EQ, plugins and a gate, then out to monitors, headphones and a stream
+      at once.
+    </p>
+    <ul>
+      <li>Any input to any output, across clocks and sample rates</li>
+      <li>Up to four paths with EQ, compressor, gate and VST3, CLAP or LV2 effects</li>
+      <li>Neural Amp Modeler captures and cab IRs without a plugin</li>
+      <li>Double, pitch shifter and tuner</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.sreichholf.RigWerk.desktop</launchable>
+  <url type="homepage">https://github.com/sreichholf/rigwerk</url>
+  <url type="bugtracker">https://github.com/sreichholf/rigwerk/issues</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+</component>

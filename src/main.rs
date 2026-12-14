@@ -27,6 +27,16 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// The Wayland app ID and X11 class.  Desktops match it to
+/// `packaging/linux/<APP_ID>.desktop` for the icon and the launcher.
+const APP_ID: &str = "io.github.sreichholf.RigWerk";
+
+/// eframe names the settings folder after the app ID.  The settings stay
+/// where the app name `RigWerk` put them.
+fn settings_file() -> Option<PathBuf> {
+    eframe::storage_dir("RigWerk").map(|dir| dir.join("app.ron"))
+}
+
 fn parse_screenshot() -> Option<PathBuf> {
     // `args_os`: a non-UTF-8 path is valid, including a scan child's `TEMP`.
     let mut args = std::env::args_os().skip(1);
@@ -237,6 +247,7 @@ fn main() -> eframe::Result<()> {
     };
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_inner_size([size.x, size.y])
+        .with_app_id(APP_ID)
         .with_icon(ui::brand::window_icon())
         .with_title("RigWerk - independent audio bridge");
     if screenshot_mode {
@@ -249,6 +260,7 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport,
         persist_window: !screenshot_mode,
+        persistence_path: settings_file(),
         ..Default::default()
     };
 

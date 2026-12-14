@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RigWerk
+GenericName=Audio Bridge
+Comment=Run an audio interface through effects and out to any other device
+Exec=rigwerk
+Icon=io.github.sreichholf.RigWerk
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=guitar;amp;effects;NAM;PipeWire;ALSA;VST3;LV2;CLAP;tuner;
+StartupWMClass=io.github.sreichholf.RigWerk
