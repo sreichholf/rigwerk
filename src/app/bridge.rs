@@ -545,9 +545,11 @@ impl RigWerkApp {
         if self.engine.state == EngineState::Running {
             self.engine
                 .copy_scope(&mut self.meters.scope_in, &mut self.meters.scope_out);
+            self.meters.update_scope_zoom(dt);
         } else {
             self.meters.scope_in.fill(0.0);
             self.meters.scope_out.fill(0.0);
+            self.meters.reset_scope_zoom();
         }
     }
 

@@ -130,3 +130,41 @@ fn the_strip_scope_draws_the_input_and_not_the_gated_output() {
         "the trace is not the input"
     );
 }
+
+#[test]
+fn the_strip_scope_magnifies_a_quiet_input_and_says_how_far() {
+    let mut app = blank_app();
+    app.engine.state = EngineState::Running;
+    app.meters.scope_in.fill(0.1);
+    app.meters.scope_zoom_db = 18.0;
+    let ctx = egui::Context::default();
+    configure_style(&ctx);
+    let mut rect = egui::Rect::NOTHING;
+    let frame = run_frame(&ctx, test_input(None), |ui| {
+        rect = app.mini_scope(ui).rect;
+    });
+    let trace = frame
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Path(path) => Some(path),
+            _ => None,
+        })
+        .expect("a trace");
+    let expected = rect.center().y - 0.1 * app.meters.scope_zoom() * rect.height() * 0.45;
+    assert!((trace.points[0].y - expected).abs() < 0.01);
+    let tree = accesskit_frame(|ui| {
+        app.mini_scope(ui);
+    });
+    assert_eq!(node_named(&tree, "Scope").value(), Some("×8"));
+}
+
+#[test]
+fn the_strip_scope_at_true_scale_has_no_label() {
+    let mut app = blank_app();
+    app.engine.state = EngineState::Running;
+    let tree = accesskit_frame(|ui| {
+        app.mini_scope(ui);
+    });
+    assert_eq!(node_named(&tree, "Scope").value(), None);
+}
