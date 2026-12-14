@@ -75,10 +75,10 @@ before its fader.
 
 ## Build and run
 
-CI uploads a release archive for Linux and Windows on every push to
-`master`; `v*` tags publish them as GitHub Releases, and
-`gh workflow run CI --ref <branch>` builds one for any branch. There is no
-installer yet. With Rust 1.95 or newer:
+CI uploads a Linux AppImage and archive and a Windows exe on every push
+to `master`; `v*` tags publish them as GitHub Releases, and
+`gh workflow run CI --ref <branch>` builds them for any branch. With Rust
+1.95 or newer:
 
 ```bash
 cargo run --release
@@ -86,9 +86,13 @@ cargo run --release
 
 - **Linux:** X11 or Wayland, plus `libpipewire-0.3-dev` and
   `libasound2-dev` (Debian/Ubuntu). For the lowest latency with ALSA
-  devices, join the `audio` group for real-time threads. The release
-  archive links the system's PipeWire, ALSA and X11 or Wayland libraries.
-  It is built on Debian 12 and needs glibc 2.36 and PipeWire 0.3.50 or
+  devices, join the `audio` group for real-time threads. The AppImage
+  runs after `chmod +x`; without FUSE, set `APPIMAGE_EXTRACT_AND_RUN=1`.
+  The archive's `./install.sh` copies RigWerk to `~/.local` with its
+  launcher entry and icon (`./install.sh --uninstall` removes them; a
+  prefix is the optional last argument). Both link the system's PipeWire,
+  ALSA and X11 or Wayland libraries rather than bundling them. They are
+  built on Debian 12 and need glibc 2.36 and PipeWire 0.3.50 or
   newer: Debian 12, Ubuntu 24.04, current Fedora and Arch. Ubuntu 22.04
   ships PipeWire 0.3.48 and has to build from source. Releases up to
   v0.14.1 were built on Ubuntu 24.04 and need glibc 2.39 (Debian 13,
