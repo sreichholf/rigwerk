@@ -392,14 +392,10 @@ impl RigWerkApp {
             rect.center().y,
             Stroke::new(1.0, colours.line),
         );
-        let active = matches!(self.engine_state(), EngineState::Running);
-        for (samples, colour) in [
-            (&self.meters.scope_in, colours.text3),
-            (&self.meters.scope_out, colours.meter),
-        ] {
-            if !active || samples.is_empty() {
-                continue;
-            }
+        // The input strip shows the input only.  The output follows each
+        // path's gate and reads as the input here; the sheet overlays both.
+        let samples = &self.meters.scope_in;
+        if matches!(self.engine_state(), EngineState::Running) && !samples.is_empty() {
             let count = samples.len().max(2);
             let points: Vec<egui::Pos2> = samples
                 .iter()
@@ -410,7 +406,7 @@ impl RigWerkApp {
                     egui::pos2(x, y)
                 })
                 .collect();
-            painter.add(egui::Shape::line(points, Stroke::new(1.0, colour)));
+            painter.add(egui::Shape::line(points, Stroke::new(1.0, colours.meter)));
         }
         row_info(
             &response,

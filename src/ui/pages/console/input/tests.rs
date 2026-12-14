@@ -2,7 +2,10 @@ use eframe::egui;
 use egui::accesskit::{Action, ActionData, ActionRequest, TreeId};
 
 use super::position_bar;
+use crate::app::blank_app;
+use crate::ui::theme::{configure_style, palette};
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
+use rigwerk_audio::EngineState;
 
 #[test]
 fn the_focused_file_position_seeks_with_arrow_keys() {
@@ -90,4 +93,40 @@ fn file_position_has_no_seek_actions_without_a_file() {
     assert!(node.is_disabled());
     assert!(!node.supports_action(Action::Increment));
     assert!(!node.supports_action(Action::SetValue));
+}
+
+#[test]
+fn the_strip_scope_draws_the_input_and_not_the_gated_output() {
+    let mut app = blank_app();
+    app.engine.state = EngineState::Running;
+    app.meters.scope_in.fill(0.5);
+    // A closed gate: the output lane is silent while the input plays.
+    app.meters.scope_out.fill(0.0);
+    let ctx = egui::Context::default();
+    configure_style(&ctx);
+    let mut rect = egui::Rect::NOTHING;
+    let frame = run_frame(&ctx, test_input(None), |ui| {
+        rect = app.mini_scope(ui).rect;
+    });
+    let meter = palette(&ctx).meter;
+    let traces: Vec<&egui::epaint::PathShape> = frame
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Path(path) => Some(path),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(traces.len(), 1, "the strip scope drew the output as well");
+    assert_eq!(
+        traces[0].stroke.color,
+        egui::epaint::ColorMode::Solid(meter)
+    );
+    assert!(
+        traces[0]
+            .points
+            .iter()
+            .all(|point| point.y < rect.center().y),
+        "the trace is not the input"
+    );
 }

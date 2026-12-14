@@ -23,7 +23,7 @@ the console there. The dot beside the bridge reads *Stopped*, *Starting…*,
 *Running*, *Demo*, *Stopping…* or *Error*.
 **Ctrl+Shift+M** mutes the master from any RigWerk window.
 
-**Input.** The device, driver and channel count; In 1 and In 2; the scope;
+**Input.** The device, driver and channel count; In 1 and In 2; the scope, which shows the input before any path or gate;
 and the input gain. A click on the device opens Setup › Input.
 
 **Paths.** Up to four, each with:

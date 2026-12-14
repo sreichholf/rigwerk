@@ -295,8 +295,9 @@ on paths, then the pan), so the faders line up across the screen.
   mix of both.
 - Device name, driver and channel count.  A click opens Setup › Input.
 - *In 1* / *In 2*, lit buttons (§4.5).
-- Scope.  A click opens the scope sheet: input and output overlaid, the
-  peaks, and the sample count.
+- Scope: the input before any path, so a gate never shows here.  A click
+  opens the scope sheet: input and output overlaid, the peaks, and the
+  sample count.
 - *Driver panel* when the input is ASIO.  Disabled until the bridge runs on
   that driver, with that reason on hover.
 - Input gain fader, stereo meter.
