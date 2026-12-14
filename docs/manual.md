@@ -148,6 +148,8 @@ pitch, EQ, gate, NAM, cab, effect, path, output or scope. It can be resized
 from its top edge and moves through the chain with *‹ previous* and
 *next ›*. Esc closes it. The title bar and status bar keep working while it is open,
 and each strip shows a thin meter.
+Double-click a slider to put it back to its default: the stage's or the
+effect's own, 0 dB for a send, or zero on a range that runs either side of it.
 
 - **Double** plays the path late, a little early or late on each attack, so a
   copy of a path panned against the original sounds like a second take.

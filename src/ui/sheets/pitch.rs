@@ -478,7 +478,8 @@ fn controls(
         |ui, width| {
             let style = SliderStyle::named(colours.accent, t!("common.wet"))
                 .value(wet_text.clone())
-                .width(width);
+                .width(width)
+                .reset(rigwerk_audio::PitchSettings::default().wet);
             styled_slider(ui, &mut pitch.wet, 0.0, 1.0, 0.01, style).on_hover_text(&*hint);
         },
     );
@@ -544,7 +545,8 @@ fn controls(
         |ui, width| {
             let style = SliderStyle::named(colours.accent, t!("common.delay"))
                 .value(delay_text.clone())
-                .width(width);
+                .width(width)
+                .reset(rigwerk_audio::PitchSettings::default().delay_ms);
             let response = styled_slider(
                 ui,
                 &mut delay_ms,

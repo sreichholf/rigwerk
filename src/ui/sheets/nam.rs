@@ -642,6 +642,7 @@ fn trim_row(ui: &mut egui::Ui, name: &str, hint: &str, value: &mut f32, colours:
         value,
         NAM_MIN_TRIM_DB..=NAM_MAX_TRIM_DB,
         0.1,
+        0.0,
         colours,
         true,
     );
@@ -655,6 +656,7 @@ fn width_row(ui: &mut egui::Ui, value: &mut f32, colours: &Palette) {
         value,
         0.0..=1.0,
         0.01,
+        rigwerk_audio::NamBlockControls::default().slim,
         colours,
         false,
     );
@@ -668,6 +670,7 @@ fn slider_row(
     value: &mut f32,
     range: std::ops::RangeInclusive<f32>,
     step: f32,
+    reset: f32,
     colours: &Palette,
     decibels: bool,
 ) {
@@ -707,7 +710,8 @@ fn slider_row(
                 step,
                 SliderStyle::named(colours.accent, name)
                     .value(show(*value))
-                    .width(slider_w),
+                    .width(slider_w)
+                    .reset(reset),
             )
             .on_hover_text(hint);
             let text = show(*value);

@@ -177,6 +177,7 @@ impl RigWerkApp {
                 if noted {
                     ui.add_space(12.0);
                 }
+                let defaults = CabControls::default();
                 value_slider(
                     ui,
                     &t!("common.level"),
@@ -184,6 +185,7 @@ impl RigWerkApp {
                     &mut cab.level_db,
                     CAB_MIN_LEVEL_DB..=CAB_MAX_LEVEL_DB,
                     0.1,
+                    defaults.level_db,
                     false,
                 );
                 value_slider(
@@ -193,6 +195,7 @@ impl RigWerkApp {
                     &mut cab.low_cut_hz,
                     0.0..=CAB_MAX_LOW_CUT_HZ,
                     1.0,
+                    defaults.low_cut_hz,
                     true,
                 );
                 value_slider(
@@ -202,6 +205,7 @@ impl RigWerkApp {
                     &mut cab.high_cut_hz,
                     0.0..=CAB_MAX_HIGH_CUT_HZ,
                     100.0,
+                    defaults.high_cut_hz,
                     true,
                 );
 
@@ -229,6 +233,7 @@ impl RigWerkApp {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn value_slider(
     ui: &mut egui::Ui,
     name: &str,
@@ -236,6 +241,7 @@ fn value_slider(
     value: &mut f32,
     range: std::ops::RangeInclusive<f32>,
     step: f32,
+    reset: f32,
     hertz: bool,
 ) {
     let colours = palette(ui.ctx());
@@ -273,7 +279,9 @@ fn value_slider(
         *range.start(),
         *range.end(),
         step,
-        SliderStyle::named(colours.accent, name).value(shown),
+        SliderStyle::named(colours.accent, name)
+            .value(shown)
+            .reset(reset),
     )
     .on_hover_text(hint);
 }

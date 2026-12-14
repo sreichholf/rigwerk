@@ -385,3 +385,67 @@ fn fit_text_measures_a_logarithmic_number_of_prefixes() {
         );
     });
 }
+
+/// Double-clicks the track 20 % from its left end.
+fn double_click_slider(
+    min: f32,
+    max: f32,
+    start: f32,
+    style: impl Fn() -> SliderStyle,
+) -> (f32, bool) {
+    let ctx = egui::Context::default();
+    let mut value = start;
+    let mut rect = egui::Rect::NOTHING;
+    let _ = run_frame(&ctx, test_input(None), |ui| {
+        rect = styled_slider(ui, &mut value, min, max, 0.1, style()).rect;
+    });
+    let at = egui::pos2(rect.left() + rect.width() * 0.2, rect.center().y);
+    let mut changed = false;
+    for time in [0.0, 0.05] {
+        let mut input = test_input(None);
+        input.time = Some(time);
+        input.events.push(egui::Event::PointerMoved(at));
+        for pressed in [true, false] {
+            input.events.push(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+        let _ = run_frame(&ctx, input, |ui| {
+            changed |= styled_slider(ui, &mut value, min, max, 0.1, style()).changed();
+        });
+    }
+    (value, changed)
+}
+
+#[test]
+fn a_double_click_centres_a_range_across_zero() {
+    let (value, changed) =
+        double_click_slider(-12.0, 12.0, 6.0, || SliderStyle::named(DARK.accent, "Gain"));
+    near(value, 0.0);
+    assert!(changed);
+}
+
+#[test]
+fn a_double_click_restores_the_given_default() {
+    let (value, _) = double_click_slider(0.0, 100.0, 30.0, || {
+        SliderStyle::named(DARK.accent, "Wet").reset(100.0)
+    });
+    near(value, 100.0);
+    let (value, _) = double_click_slider(-60.0, 0.0, -40.0, || {
+        SliderStyle::named(DARK.accent, "Level").reset(-12.0)
+    });
+    near(value, -12.0);
+}
+
+#[test]
+fn a_double_click_without_a_default_only_sets_the_click() {
+    let (value, _) =
+        double_click_slider(0.0, 1.0, 0.9, || SliderStyle::named(DARK.accent, "Width"));
+    assert!(
+        value < 0.5,
+        "the click should still set the slider, got {value}"
+    );
+}

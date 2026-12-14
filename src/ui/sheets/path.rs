@@ -665,7 +665,8 @@ fn send_row(
             0.5,
             SliderStyle::named(colour, name)
                 .value(send_label(*level))
-                .width(slider_w),
+                .width(slider_w)
+                .reset(0.0),
         )
         .on_hover_text(t!("sheets.path.send_hover"));
         changed = response.changed();

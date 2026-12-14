@@ -130,7 +130,8 @@ impl RigWerkApp {
                 |ui, width| {
                     let style = SliderStyle::named(colours.accent, t!("common.delay"))
                         .value(delay_text.clone())
-                        .width(width);
+                        .width(width)
+                        .reset(DoubleSettings::default().delay_ms);
                     styled_slider(
                         ui,
                         &mut double.delay_ms,
@@ -153,7 +154,8 @@ impl RigWerkApp {
                 |ui, width| {
                     let style = SliderStyle::named(colours.accent, t!("common.drift"))
                         .value(drift_text.clone())
-                        .width(width);
+                        .width(width)
+                        .reset(DoubleSettings::default().drift_ms);
                     let drift_max =
                         (double.delay_ms - DOUBLE_MIN_DELAY_MS).clamp(0.0, DOUBLE_MAX_DRIFT_MS);
                     styled_slider(ui, &mut double.drift_ms, 0.0, drift_max, 0.1, style)
