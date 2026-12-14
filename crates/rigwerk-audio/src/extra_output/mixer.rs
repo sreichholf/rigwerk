@@ -50,6 +50,7 @@ pub struct ExtraOutputMixer {
     split: bool,
     resampler: FrameResampler<LaneFrame>,
     last: LaneFrame,
+    bridge_gain: f32,
     fade_gain: f32,
     held: LaneFrame,
     played: bool,
@@ -83,6 +84,7 @@ impl ExtraOutputMixer {
             split: carries_record(channels),
             resampler,
             last: SILENCE,
+            bridge_gain: 0.0,
             fade_gain: 1.0,
             held: SILENCE,
             played: false,
@@ -271,6 +273,10 @@ impl ExtraOutputMixer {
         }
 
         let mut missed = false;
+        let stopping = shared.fading_out.load(Ordering::Relaxed);
+        if !shared.bridge_started.load(Ordering::Relaxed) {
+            self.bridge_gain = 1.0;
+        }
         let fade_step = 1.0 / (DROPOUT_FADE_SECONDS * self.output_rate as f32).max(1.0);
         let slot = self.slot;
         let lanes = self.lanes;
@@ -322,7 +328,13 @@ impl ExtraOutputMixer {
             } else {
                 DeviceFrame::from_lanes(device, self.channels)
             };
-            let mapped = mapped.with_input([input[0], input[1]]);
+            let mut mapped = mapped.with_input([input[0], input[1]]);
+            if stopping {
+                self.bridge_gain = fade_down(self.bridge_gain, fade_step);
+            } else if self.played {
+                self.bridge_gain = fade_up(self.bridge_gain, fade_step);
+            }
+            mapped.apply_bridge_gain(self.bridge_gain);
             write(index, &mapped);
         }
 

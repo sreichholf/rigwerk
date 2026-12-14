@@ -556,6 +556,7 @@ impl AudioEngine {
         // A user stop owns the state until teardown confirms.  A late error
         // must not turn `Stopping` into `Error`.
         if self.state == EngineState::Stopping {
+            self.advance_stop();
             if self.shared.asio_panel.is_open() {
                 // `controlPanel` is still on the bridge thread.  This wait is
                 // not a driver that refused to release the device.
@@ -996,6 +997,7 @@ impl AudioEngine {
             };
         }
         self.stop = Arc::new(AtomicBool::new(false));
+        self.shared.bridge_started.store(true, Ordering::Relaxed);
         self.shared.set_status("Opening independent output…");
         self.state = EngineState::Starting;
         self.started_at = Some(Instant::now());
@@ -1047,7 +1049,13 @@ impl AudioEngine {
     pub fn stop(&mut self) {
         self.disarm_recording();
         self.forget_asio_panel();
-        self.stop.store(true, Ordering::Relaxed);
+        if self.state != EngineState::Stopping {
+            if self.shared.running.load(Ordering::Relaxed) {
+                self.shared.fading_out.store(true, Ordering::Relaxed);
+            } else {
+                self.stop.store(true, Ordering::Relaxed);
+            }
+        }
         self.reap_finished_bridge();
 
         let live = self.park_current_bridge() || !self.lingering.is_empty();
@@ -1069,6 +1077,17 @@ impl AudioEngine {
         }
 
         self.finish_stop();
+    }
+
+    fn advance_stop(&self) {
+        // A stalled callback must never prevent driver teardown.
+        if self.shared.faded_out.load(Ordering::Relaxed)
+            || self
+                .stopping_since
+                .is_some_and(|start| start.elapsed() >= Duration::from_millis(100))
+        {
+            self.stop.store(true, Ordering::Relaxed);
+        }
     }
 
     fn finish_stop(&mut self) {
@@ -1276,6 +1295,14 @@ impl Drop for AudioEngine {
         self.stop();
         // Process exit only.  A detached driver thread must not outlive it.
         let deadline = Instant::now() + DROP_STOP_WAIT;
+        while !self.stop.load(Ordering::Relaxed)
+            && !self.lingering.is_empty()
+            && Instant::now() < deadline
+        {
+            self.advance_stop();
+            thread::sleep(Duration::from_millis(1));
+        }
+        self.stop.store(true, Ordering::Relaxed);
         let mut alive = false;
         for handle in self.lingering.drain(..) {
             while !handle.is_finished() && Instant::now() < deadline {
