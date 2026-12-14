@@ -460,6 +460,7 @@ pub const INPUT_LANES: usize = 2;
 /// Played lanes, and click-free lanes with no tick and no calibration
 /// click.  Both share the level, the music ceiling, the mute and the
 /// duck.
+#[derive(Clone)]
 pub struct DeviceFrame {
     samples: [f32; SLOTS],
     /// The click-free frame, lane for lane.  Equal to `samples` while no
@@ -489,6 +490,14 @@ impl DeviceFrame {
             0.0
         } else {
             self.record[channel.min(EXTRA)]
+        }
+    }
+
+    pub(crate) fn apply_bridge_gain(&mut self, gain: f32) {
+        if gain != 1.0 {
+            for sample in &mut self.samples[..frame_lanes(self.channels)] {
+                *sample *= gain;
+            }
         }
     }
 

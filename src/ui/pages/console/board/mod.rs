@@ -939,6 +939,8 @@ impl RigWerkApp {
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     let name = t!("common.source");
+                    // Match SOURCE_PAD so the button stays inside its reserved width.
+                    ui.spacing_mut().button_padding.x = SOURCE_PAD / 2.0;
                     let button = OutlineButton::new(&snap.source)
                         .name(&name)
                         .full_width()

@@ -484,3 +484,28 @@ fn the_status_carries_the_run_rate_a_file_is_resampled_to() {
     assert_eq!(status.run_rate, 48_000);
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn stop_waits_for_the_fade_but_bounds_a_stalled_callback() {
+    for stalled in [false, true] {
+        let mut engine = AudioEngine::new(48_000);
+        let stop = engine.stop.clone();
+        engine.handle = Some(std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }));
+        engine.shared.running.store(true, Ordering::Relaxed);
+        engine.stop();
+        engine.stop();
+        assert!(engine.shared.fading_out.load(Ordering::Relaxed));
+        assert!(!engine.stop.load(Ordering::Relaxed));
+        if stalled {
+            engine.stopping_since = Some(Instant::now() - Duration::from_millis(101));
+        } else {
+            engine.shared.faded_out.store(true, Ordering::Relaxed);
+        }
+        engine.poll();
+        assert!(engine.stop.load(Ordering::Relaxed));
+    }
+}

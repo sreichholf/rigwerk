@@ -3527,3 +3527,27 @@ pub fn a_resampled_take_started_with_the_file_peaks_on_its_frames() {
         assert_eq!(peak, Some(frame), "pulse at {frame}");
     }
 }
+
+#[test]
+fn bridge_fades_across_blocks_and_acknowledges_after_silence() {
+    let (mut mixer, shared) = steady_mixer((0.4, -0.2));
+    shared.bridge_started.store(true, Ordering::Relaxed);
+    shared.direct.store(true, Ordering::Relaxed);
+    mixer.prepare(64);
+    let mut samples = [0.0; 320];
+    for (block, chunk) in samples.chunks_mut(64).enumerate() {
+        if block == 2 {
+            shared.fading_out.store(true, Ordering::Relaxed);
+        }
+        mixer.render_direct(&shared, &[0.4; 64], &[-0.2; 64], |index, frame| {
+            chunk[index] = frame.sample(0);
+        });
+        assert_eq!(shared.faded_out.load(Ordering::Relaxed), block == 4);
+    }
+    assert!(samples[127] > 0.1);
+    assert!(samples[0] < samples[127] * 0.01);
+    assert!(samples[..128].windows(2).all(|pair| pair[1] >= pair[0]));
+    assert!(samples[127..].windows(2).all(|pair| pair[1] <= pair[0]));
+    assert!(samples[240] > 0.0);
+    assert!(samples[247..].iter().all(|sample| *sample == 0.0));
+}

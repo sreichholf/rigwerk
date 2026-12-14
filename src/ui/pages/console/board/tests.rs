@@ -378,6 +378,12 @@ fn the_source_keeps_its_full_label() {
             .accesskit_update
             .clone()
             .expect("accesskit tree");
+        let mapping = node_named(&tree, "Source").bounds().expect("source button");
+        let latency = text_rect(&output, "0.0 ms").expect("path latency");
+        assert!(
+            mapping.x1 < f64::from(latency.left()),
+            "{mapping:?} {latency:?}"
+        );
         if labels(&tree).iter().any(|label| label == "Main meter") {
             assert!(
                 !source.contains('…'),

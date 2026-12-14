@@ -72,6 +72,7 @@ pub struct OutputMixer {
     source_rate: u32,
     resampler: FrameResampler,
     last: (f32, f32),
+    bridge_gain: f32,
     fade_gain: f32,
     held: (f32, f32),
     /// A full ring before the first frame starts at full level.
@@ -142,6 +143,7 @@ impl OutputMixer {
             source_rate: output_rate,
             resampler: FrameResampler::new(output_rate, output_rate),
             last: (0.0, 0.0),
+            bridge_gain: 0.0,
             fade_gain: 1.0,
             held: (0.0, 0.0),
             played: false,
@@ -534,6 +536,14 @@ impl OutputMixer {
         now: Instant,
         mut write: impl WriteFrame,
     ) {
+        let stopping = shared.fading_out.load(Ordering::Relaxed);
+        let direct = shared.direct.load(Ordering::Relaxed);
+        let step = 1.0 / (DROPOUT_FADE_SECONDS * self.output_rate as f32).max(1.0);
+        if !shared.bridge_started.load(Ordering::Relaxed) {
+            self.bridge_gain = 1.0;
+        }
+        // Allow the driver to consume the block containing the fade.
+        let silent_block = stopping && self.bridge_gain == 0.0;
         let live = self.live;
         // Every front runs before any plugin can touch the float mode.  The
         // returns run after the paths they hear.
@@ -662,7 +672,7 @@ impl OutputMixer {
                 mapper.set_input(input);
             }
             let mapped = self.device.mapped_channels();
-            let clock = self
+            let mut clock = self
                 .device
                 .map_paths(&self.lines, tick)
                 .ducked(duck, click, mapped);
@@ -670,7 +680,30 @@ impl OutputMixer {
                 self.take_start = None;
                 shared.recorder.release_hold();
             }
-            write(&clock, extra_outputs, index, &self.lines, out, tick);
+            if stopping {
+                self.bridge_gain = fade_down(self.bridge_gain, step);
+            } else if self.bridge_gain < 1.0
+                && (self.bridge_gain > 0.0
+                    || self.played
+                    || direct
+                    || clock.sample(0) != 0.0
+                    || clock.sample(1) != 0.0)
+            {
+                self.bridge_gain = fade_up(self.bridge_gain, step);
+            }
+            clock.apply_bridge_gain(self.bridge_gain);
+            write(
+                &clock,
+                extra_outputs,
+                index,
+                &self.lines,
+                out,
+                tick,
+                self.bridge_gain,
+            );
+        }
+        if silent_block && frames > 0 {
+            shared.faded_out.store(true, Ordering::Relaxed);
         }
 
         // Beat and rhythm move together, so a pending change cannot show
@@ -742,10 +775,12 @@ impl OutputMixer {
             shared,
             input_left,
             input_right,
-            |clock, extra_outputs, index, paths, _, tick| {
+            |clock, extra_outputs, index, paths, _, tick, gain| {
                 write(0, index, clock);
                 for (extra_output, mapper) in extra_outputs.iter_mut().enumerate() {
-                    write(extra_output + 1, index, mapper.map_paths(paths, tick));
+                    let mut frame = mapper.map_paths(paths, tick).clone();
+                    frame.apply_bridge_gain(gain);
+                    write(extra_output + 1, index, &frame);
                 }
             },
         );
@@ -780,7 +815,7 @@ impl OutputMixer {
             shared,
             input_left,
             input_right,
-            |clock, _, index, _, _, _| write(index, clock),
+            |clock, _, index, _, _, _, _| write(index, clock),
         );
     }
 
@@ -792,9 +827,12 @@ impl OutputMixer {
         input_right: &[f32],
         mut write: impl FnMut(usize, [f32; 4]),
     ) {
-        self.render_direct_with(shared, input_left, input_right, |_, _, index, _, out, _| {
-            write(index, out)
-        });
+        self.render_direct_with(
+            shared,
+            input_left,
+            input_right,
+            |_, _, index, _, out, _, _| write(index, out),
+        );
     }
 
     #[cfg(any(target_os = "linux", test, feature = "test-support"))]
@@ -836,7 +874,7 @@ impl OutputMixer {
         mut write: impl FnMut(usize, &DeviceFrame),
     ) {
         self.note_host_block(shared, frames);
-        self.render_with(shared, frames, |clock, _, index, _, _, _| {
+        self.render_with(shared, frames, |clock, _, index, _, _, _, _| {
             write(index, clock)
         });
     }
@@ -850,7 +888,7 @@ impl OutputMixer {
         frames: usize,
         mut write: impl FnMut(usize, &DeviceFrame),
     ) {
-        self.render_with(shared, frames, |clock, _, index, _, _, _| {
+        self.render_with(shared, frames, |clock, _, index, _, _, _, _| {
             write(index, clock)
         });
     }
@@ -876,7 +914,9 @@ impl OutputMixer {
         mut write: impl FnMut(usize, [f32; 4]),
     ) {
         self.note_host_block(shared, frames);
-        self.render_with(shared, frames, |_, _, index, _, out, _| write(index, out));
+        self.render_with(shared, frames, |_, _, index, _, out, _, _| {
+            write(index, out)
+        });
     }
 
     fn render_with(&mut self, shared: &Shared, frames: usize, mut write: impl WriteFrame) {
@@ -1019,8 +1059,8 @@ impl OutputMixer {
             shared,
             frames,
             now,
-            |clock, extra_outputs, index, paths, out, tick| {
-                write(clock, extra_outputs, index, paths, out, tick);
+            |clock, extra_outputs, index, paths, out, tick, gain| {
+                write(clock, extra_outputs, index, paths, out, tick, gain);
                 for (slot, mapper) in extra_outputs.iter_mut().enumerate() {
                     if let Some(generation) = feeding[slot] {
                         shared.push_extra_output_frame(
@@ -1076,12 +1116,15 @@ fn ring_index_passed(tail: u64, mark: u64) -> bool {
 }
 
 /// Clock frame (ducked, with any calibration click), live extra-output
-/// mappers, path lines, the unaligned tap sum, and the tick.  Each mapper
+/// mappers, path lines, the unaligned tap sum, the tick and the bridge gain. Each mapper
 /// adds the tick after the ceiling; a zero tick writes nothing.
-trait WriteFrame: FnMut(&DeviceFrame, &mut [DeviceMapper], usize, &PathLines, [f32; 4], f32) {}
+trait WriteFrame:
+    FnMut(&DeviceFrame, &mut [DeviceMapper], usize, &PathLines, [f32; 4], f32, f32)
+{
+}
 
 impl<F> WriteFrame for F where
-    F: FnMut(&DeviceFrame, &mut [DeviceMapper], usize, &PathLines, [f32; 4], f32)
+    F: FnMut(&DeviceFrame, &mut [DeviceMapper], usize, &PathLines, [f32; 4], f32, f32)
 {
 }
 
