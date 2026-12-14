@@ -103,6 +103,7 @@ reads.
 | **Demo device** | A built-in stand-in device used without hardware. | preview |
 | **Issue** | Something that needs attention: an *error* (something is broken) or a *warning*. | (kept) |
 | **Driver panel** | An ASIO driver's own settings window. | Panel |
+| **Scope zoom** | How far the input strip's scope magnifies a quiet input, *×2* to *×32* in its corner.  Display only: the meters and the scope sheet keep the true level. | auto gain |
 | **Sheet** | The editor over the bottom of the console. | inspector |
 | **Drawer** | The list over the right of the console: the effect browser and the issues. | panel |
 
@@ -295,9 +296,11 @@ on paths, then the pan), so the faders line up across the screen.
   mix of both.
 - Device name, driver and channel count.  A click opens Setup › Input.
 - *In 1* / *In 2*, lit buttons (§4.5).
-- Scope: the input before any path, so a gate never shows here.  A click
-  opens the scope sheet: input and output overlaid, the peaks, and the
-  sample count.
+- Scope: the input before any path, so a gate never shows here.  A quiet
+  input is zoomed up to ×32 (+30 dB): down at once on a louder peak, back
+  up after 1 s at 6 dB/s.  The top-right corner shows the zoom, rounded to
+  a power of two, from ×2.  A click opens the scope sheet at true scale:
+  input and output overlaid, the peaks, and the sample count.
 - *Driver panel* when the input is ASIO.  Disabled until the bridge runs on
   that driver, with that reason on hover.
 - Input gain fader, stereo meter.

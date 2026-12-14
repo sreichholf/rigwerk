@@ -27,6 +27,7 @@ const BANNED: &[&str] = &[
     "lookahead",
     "doubler",
     "reamp track",
+    "auto gain",
 ];
 
 /// §2.1 bans these for a buffer size.  They stay out of `BANNED` because

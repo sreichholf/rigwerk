@@ -395,18 +395,34 @@ impl RigWerkApp {
         // The input strip shows the input only.  The output follows each
         // path's gate and reads as the input here; the sheet overlays both.
         let samples = &self.meters.scope_in;
-        if matches!(self.engine_state(), EngineState::Running) && !samples.is_empty() {
+        let running = matches!(self.engine_state(), EngineState::Running);
+        let zoom = self.meters.scope_zoom();
+        if running && !samples.is_empty() {
             let count = samples.len().max(2);
             let points: Vec<egui::Pos2> = samples
                 .iter()
                 .enumerate()
                 .map(|(index, sample)| {
                     let x = rect.left() + rect.width() * index as f32 / (count - 1) as f32;
-                    let y = rect.center().y - sample.clamp(-1.0, 1.0) * rect.height() * 0.45;
+                    let y =
+                        rect.center().y - (sample * zoom).clamp(-1.0, 1.0) * rect.height() * 0.45;
                     egui::pos2(x, y)
                 })
                 .collect();
             painter.add(egui::Shape::line(points, Stroke::new(1.0, colours.meter)));
+        }
+        let label = running
+            .then(|| self.meters.scope_zoom_label())
+            .flatten()
+            .map(|step| format!("×{step}"));
+        if let Some(label) = &label {
+            painter.text(
+                rect.right_top() + Vec2::new(-4.0, 3.0),
+                egui::Align2::RIGHT_TOP,
+                label,
+                font(Face::Mono, TypeRole::Micro),
+                colours.text3,
+            );
         }
         row_info(
             &response,
@@ -414,7 +430,7 @@ impl RigWerkApp {
             true,
             t!("common.scope"),
             None,
-            None,
+            label,
         );
         response.on_hover_text(t!("console.input.scope_hover"))
     }
