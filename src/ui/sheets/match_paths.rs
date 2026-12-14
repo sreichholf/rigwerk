@@ -5,7 +5,9 @@ use std::borrow::Cow;
 use eframe::egui;
 use egui::{Align, Layout, RichText, Vec2};
 
-use crate::app::match_paths::{MatchPathReason, MATCH_PATHS_SECONDS};
+use crate::app::match_paths::{
+    MatchPathReason, MATCH_PATHS_SECONDS, MATCH_PATHS_TARGET_DEFAULT_LUFS,
+};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, tune_button_visuals, Palette, TypeRole};
@@ -119,7 +121,8 @@ impl RigWerkApp {
                             t!("sheets.match_paths.reference_loudness"),
                         )
                         .value(reading)
-                        .width(slider_w),
+                        .width(slider_w)
+                        .reset(MATCH_PATHS_TARGET_DEFAULT_LUFS),
                     )
                     .on_hover_text(t!("sheets.match_paths.target_hint"))
                     .changed();

@@ -92,7 +92,7 @@ pub(crate) fn stage_header(ui: &mut egui::Ui, summary: &str, reset_hint: &str) -
 }
 
 /// The sliders beside `side`, or above it when the sheet is narrow.
-pub(crate) fn stage_body<S>(
+pub(crate) fn stage_body<S: Default>(
     ui: &mut egui::Ui,
     settings: &mut S,
     controls: &[StageControl<S>],
@@ -120,8 +120,9 @@ pub(crate) fn stage_body<S>(
 }
 
 /// One row per control: name, track, value.
-fn slider_rows<S>(ui: &mut egui::Ui, settings: &mut S, controls: &[StageControl<S>]) {
+fn slider_rows<S: Default>(ui: &mut egui::Ui, settings: &mut S, controls: &[StageControl<S>]) {
     let colours = palette(ui.ctx());
+    let mut defaults = S::default();
     let width = ui.available_width();
     let slider_w = (width - LABEL_W - READOUT_W - 16.0).max(80.0);
     ui.spacing_mut().item_spacing.y = 4.0;
@@ -145,10 +146,12 @@ fn slider_rows<S>(ui: &mut egui::Ui, settings: &mut S, controls: &[StageControl<
                         .on_hover_text(&*control.hint);
                     },
                 );
+                let reset = *(control.field)(&mut defaults);
                 let value = (control.field)(settings);
                 let style = SliderStyle::named(colours.accent, control.name.as_ref())
                     .value(control.unit.format(*value))
-                    .width(slider_w);
+                    .width(slider_w)
+                    .reset(reset);
                 let style = if control.logarithmic {
                     style.logarithmic()
                 } else {

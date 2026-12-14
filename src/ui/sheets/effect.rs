@@ -225,7 +225,8 @@ impl RigWerkApp {
             1.0,
             SliderStyle::named(colours.accent, t!("common.wet"))
                 .value(wet_text)
-                .width(slider_w),
+                .width(slider_w)
+                .reset(WET_DEFAULT),
         )
         .on_hover_text(&*t!("sheets.effect.wet_hint"));
         mix = wet;
@@ -456,7 +457,8 @@ fn control_row(ui: &mut egui::Ui, parameter: &PluginParamView, colours: &Palette
                             step as f32,
                             SliderStyle::named(colours.accent, parameter.name.as_str())
                                 .value(control_value(parameter))
-                                .width(slider_w),
+                                .width(slider_w)
+                                .reset(parameter.default as f32),
                         )
                     })
                     .inner;

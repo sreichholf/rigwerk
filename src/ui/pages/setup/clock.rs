@@ -4,12 +4,12 @@ use eframe::egui;
 use egui::{Align, Layout, Rect, RichText};
 
 use crate::app::screen::SetupSection;
-use crate::app::settings::{BRIDGE_BUFFER_MS_MAX, BRIDGE_BUFFER_MS_MIN};
+use crate::app::settings::{BRIDGE_BUFFER_MS_MAX, BRIDGE_BUFFER_MS_MIN, DEFAULT_BRIDGE_BUFFER_MS};
 use crate::app::{LogTone, RigWerkApp};
 use crate::ui::pages::setup::{hint, panel};
 use crate::ui::theme::palette;
 use crate::ui::theme::{font, Face, TypeRole};
-use crate::ui::widgets::{segmented, styled_slider};
+use crate::ui::widgets::{segmented, styled_slider, SliderStyle};
 use rigwerk_audio::{BufferMode, EngineState};
 
 impl RigWerkApp {
@@ -221,7 +221,7 @@ fn fixed_bridge_buffer_size(ui: &mut egui::Ui, ms: &mut f32) -> egui::Response {
         BRIDGE_BUFFER_MS_MIN,
         BRIDGE_BUFFER_MS_MAX,
         0.5,
-        colours.accent,
+        SliderStyle::from(colours.accent).reset(DEFAULT_BRIDGE_BUFFER_MS),
     )
 }
 

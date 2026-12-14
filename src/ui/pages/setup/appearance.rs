@@ -1,7 +1,7 @@
 use eframe::egui;
 use egui::RichText;
 
-use crate::app::appearance::ThemeChoice;
+use crate::app::appearance::{ThemeChoice, UI_SIZE_DEFAULT};
 use crate::app::language;
 use crate::app::settings::EffectOpen;
 use crate::app::RigWerkApp;
@@ -86,7 +86,8 @@ impl RigWerkApp {
                         }
                     })
                     .unit(" %")
-                    .editable(),
+                    .editable()
+                    .reset(UI_SIZE_DEFAULT * 100.0),
             );
             if response.changed() {
                 self.set_ui_size(ui.ctx(), percent / 100.0);

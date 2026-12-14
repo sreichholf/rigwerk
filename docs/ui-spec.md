@@ -785,6 +785,10 @@ body, so both bars stay visible.  Esc or a click on the scrim closes it.
   focused unselected row only gains the ring.  egui's own buttons and text
   fields have no face for focus apart from `active`, so they show the
   hover face while focused.
+- A double-click on a slider's track restores its default: the stage's
+  or the effect's own, `0 dB` for a send, and zero on any other range
+  across zero.  On an editable
+  slider a double-click on the number still types one.
 - Segmented controls for exclusive choices; toggle chips for
   independent switches.
 - Dropdowns show the value and a chevron; from 8 items they have a filter.

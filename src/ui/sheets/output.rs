@@ -8,7 +8,9 @@ use egui::{Align, CornerRadius, Layout, RichText, Sense, Stroke, Vec2};
 use crate::app::output_devices::MapEdit;
 use crate::app::output_devices::{OutputBadge, OutputDeviceRow};
 use crate::app::screen::format_ms;
-use crate::app::settings::{bridge_buffer_from_pref, BRIDGE_BUFFER_MS_MAX, BRIDGE_BUFFER_MS_MIN};
+use crate::app::settings::{
+    bridge_buffer_from_pref, BRIDGE_BUFFER_MS_MAX, BRIDGE_BUFFER_MS_MIN, DEFAULT_BRIDGE_BUFFER_MS,
+};
 use crate::app::{LogTone, RigWerkApp};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{control_face, font, palette, Palette, TypeRole};
@@ -259,7 +261,8 @@ impl RigWerkApp {
                 0.5,
                 SliderStyle::named(colours.accent, t!("sheets.output.loudness_target"))
                     .value(target_text)
-                    .width(slider_w),
+                    .width(slider_w)
+                    .reset(rigwerk_audio::LOUDNESS_TARGET_DEFAULT_LUFS),
             )
             .on_hover_text(t!("sheets.output.loudness_target_hint"));
             if response.changed() {
@@ -761,7 +764,8 @@ impl RigWerkApp {
                 SliderStyle::named(colours.accent, t!("common.bridge_buffer"))
                     .format(|value| format!("{value:.1} ms"))
                     .unit(" ms")
-                    .editable(),
+                    .editable()
+                    .reset(DEFAULT_BRIDGE_BUFFER_MS),
             );
             if response.changed() {
                 chosen_ms = Some(ms);

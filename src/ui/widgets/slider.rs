@@ -21,6 +21,7 @@ pub(crate) struct SliderStyle {
     logarithmic: bool,
     bipolar: bool,
     fader: bool,
+    reset: Option<f32>,
 }
 
 impl SliderStyle {
@@ -36,6 +37,7 @@ impl SliderStyle {
             logarithmic: false,
             bipolar: false,
             fader: false,
+            reset: None,
         }
     }
 
@@ -85,6 +87,13 @@ impl SliderStyle {
 
     pub(crate) fn fader(mut self) -> Self {
         self.fader = true;
+        self
+    }
+
+    /// The value a double-click on the track restores.  Without one, a
+    /// range across zero resets to zero and any other does nothing.
+    pub(crate) fn reset(mut self, value: f32) -> Self {
+        self.reset = Some(value);
         self
     }
 }
@@ -187,7 +196,15 @@ pub(crate) fn styled_slider(
     );
     ui.painter()
         .rect_filled(track, CornerRadius::same(2), colours.well);
-    if response.dragged() || response.clicked() {
+    let reset = style
+        .reset
+        .or((min < 0.0 && max > 0.0).then_some(0.0))
+        .filter(|reset| reset.is_finite());
+    // The first click of the pair has already moved the value.
+    if let (true, Some(reset)) = (response.double_clicked(), reset) {
+        *value = reset.clamp(min, max);
+        response.mark_changed();
+    } else if response.dragged() || response.clicked() {
         if let Some(position) = response.interact_pointer_pos() {
             if (track.left() - 7.0..=track.right() + 7.0).contains(&position.x) {
                 let fraction =

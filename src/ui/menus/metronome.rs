@@ -5,7 +5,8 @@ use crate::app::RigWerkApp;
 use crate::ui::theme::{font, palette, tune_ghost_toggle, tune_ghost_visuals, Face, TypeRole};
 use crate::ui::widgets::{format_db, styled_slider, SliderStyle};
 use rigwerk_audio::{
-    CLICK_LEVEL_MAX_DB, CLICK_LEVEL_MIN_DB, CLICK_RHYTHMS, METRONOME_BPM_MAX, METRONOME_BPM_MIN,
+    CLICK_LEVEL_DEFAULT_DB, CLICK_LEVEL_MAX_DB, CLICK_LEVEL_MIN_DB, CLICK_RHYTHMS,
+    METRONOME_BPM_DEFAULT, METRONOME_BPM_MAX, METRONOME_BPM_MIN,
 };
 
 impl RigWerkApp {
@@ -110,7 +111,8 @@ impl RigWerkApp {
                 })
                 .unit(" BPM")
                 .width(200.0)
-                .editable(),
+                .editable()
+                .reset(METRONOME_BPM_DEFAULT),
         );
         if response.changed() {
             self.set_metronome_bpm(bpm);
@@ -150,7 +152,8 @@ impl RigWerkApp {
                 .format(|value| format_db(value, 1))
                 .unit(" dB")
                 .width(200.0)
-                .editable(),
+                .editable()
+                .reset(CLICK_LEVEL_DEFAULT_DB),
         );
         if response.changed() {
             self.set_metronome_level_db(level);
