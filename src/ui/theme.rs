@@ -328,6 +328,36 @@ pub(crate) fn tune_button_visuals(
     paint_visual(&mut widgets.open, fill, stroke, ink);
 }
 
+pub(crate) fn tune_bridge_button_visuals(ui: &mut egui::Ui, active: bool) -> Color32 {
+    let colours = palette(ui.ctx());
+    let (fill, ink) = if active {
+        let fill = match colours.theme {
+            Theme::Dark => colours.accent_bg.lerp_to_gamma(colours.accent, 0.21),
+            Theme::Light => colours.accent_bg,
+        };
+        (fill, colours.accent_text)
+    } else {
+        (colours.accent, colours.bar)
+    };
+    let widgets = &mut ui.visuals_mut().widgets;
+    paint_visual(&mut widgets.inactive, fill, colours.accent, ink);
+    paint_visual(
+        &mut widgets.noninteractive,
+        colours.accent_bg,
+        colours.line2,
+        colours.text3,
+    );
+    let hover_fill = fill.lerp_to_gamma(colours.text, 0.08);
+    for widget in [&mut widgets.hovered, &mut widgets.active, &mut widgets.open] {
+        paint_visual(widget, hover_fill, colours.accent_text, ink);
+    }
+    if ui.is_enabled() {
+        ink
+    } else {
+        colours.text3
+    }
+}
+
 /// A control with no border. Hover fills `slot`. Pair with
 /// `Button::frame_when_inactive(false)`, not `frame(false)`, so the
 /// highlight has the button's padding and the rest state stays clear.

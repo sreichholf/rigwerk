@@ -11,9 +11,12 @@ use crate::app::issues::StopReason;
 use crate::app::screen::{format_ms, Drawer, SetupSection, Sheet, SHEET_MIN};
 use crate::app::settings::rate_label;
 use crate::app::{Page, RigWerkApp};
-use crate::ui::theme::{font, palette, tune_ghost_toggle, tune_ghost_visuals, Face, TypeRole};
+use crate::ui::theme::{
+    font, palette, tune_bridge_button_visuals, tune_ghost_toggle, tune_ghost_visuals, Face,
+    TypeRole,
+};
 use crate::ui::widgets::{
-    engine_state_label, navigation_tabs, navigation_width, row_info, text_width,
+    engine_state_label, navigation_tabs, navigation_width, palette_focus, row_info, text_width,
 };
 use rigwerk_audio::EngineState;
 
@@ -158,7 +161,6 @@ impl RigWerkApp {
             (text_width(ui, label, font) + pad).max(BAR_BUTTON_MIN)
         };
         let arrow = |label: &str| (text_width(ui, label, &control_font) + pad).max(BAR_ARROW_MIN);
-        let label_width = |label: &str, font: &egui::FontId| text_width(ui, label, font);
 
         let beat = self.metronome_label(true);
         let plain = self.metronome_label(false);
@@ -167,17 +169,12 @@ impl RigWerkApp {
         } else {
             t!("common.mute").into_owned()
         };
-        let verb = if self.is_active() {
-            t!("shell.title.stop").into_owned()
-        } else {
-            t!("common.start").into_owned()
-        };
         let items = [
             text_width(ui, "RigWerk", &title_font) + pad,
             BAR_DIVIDER_W,
             STATE_DOT,
-            label_width(&engine_state_label(self.engine_state()), &control_font),
-            button(&verb, &control_font),
+            bridge_state_width(ui),
+            bridge_button_width(ui),
             button(&self.record_label(), &control_font),
             arrow("▾"),
             button(&plain, &control_font),
@@ -208,24 +205,22 @@ impl RigWerkApp {
         };
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(STATE_DOT), egui::Sense::hover());
         ui.painter().circle_filled(rect.center(), 4.0, colour);
-        ui.label(
-            RichText::new(label)
-                .font(font(Face::Sans, TypeRole::Control))
-                .color(if self.engine_state() == EngineState::Running {
-                    colours.accent_text
-                } else {
-                    colours.text
-                }),
+        ui.add_sized(
+            [bridge_state_width(ui), BAR_CONTROL_H],
+            egui::Label::new(
+                RichText::new(label)
+                    .font(font(Face::Sans, TypeRole::Control))
+                    .color(if self.engine_state() == EngineState::Running {
+                        colours.accent_text
+                    } else {
+                        colours.text
+                    }),
+            ),
         );
         let stopping = self.engine_state() == EngineState::Stopping;
         let active = self.is_active();
-        let verb = if active {
-            t!("shell.title.stop").into_owned()
-        } else {
-            t!("common.start").into_owned()
-        };
         if ui
-            .add_enabled_ui(!stopping, |ui| bar_button(ui, &verb, active))
+            .add_enabled_ui(!stopping, |ui| bridge_button(ui, active))
             .inner
             .clicked()
         {
@@ -844,6 +839,54 @@ fn title_bar_divider(ui: &mut egui::Ui) {
         rect.y_range(),
         Stroke::new(1.0, palette(ui.ctx()).line2),
     );
+}
+
+fn bridge_state_width(ui: &egui::Ui) -> f32 {
+    let style = font(Face::Sans, TypeRole::Control);
+    [
+        EngineState::Idle,
+        EngineState::Starting,
+        EngineState::Running,
+        EngineState::Preview,
+        EngineState::Stopping,
+        EngineState::Error,
+    ]
+    .into_iter()
+    .map(|state| text_width(ui, &engine_state_label(state), &style))
+    .fold(0.0, f32::max)
+    .ceil()
+}
+
+fn bridge_button_width(ui: &egui::Ui) -> f32 {
+    let style = font(Face::SansSemibold, TypeRole::Control);
+    let start = text_width(ui, &t!("shell.title.start_bridge"), &style);
+    let stop = text_width(ui, &t!("shell.title.stop_bridge"), &style);
+    (start.max(stop) + 24.0).ceil().max(100.0)
+}
+
+fn bridge_button(ui: &mut egui::Ui, active: bool) -> egui::Response {
+    let label = if active {
+        t!("shell.title.stop_bridge")
+    } else {
+        t!("shell.title.start_bridge")
+    };
+    let width = bridge_button_width(ui);
+    ui.scope(|ui| {
+        let ink = tune_bridge_button_visuals(ui, active);
+        let response = ui.add_sized(
+            [width, BAR_CONTROL_H],
+            egui::Button::new(
+                RichText::new(label)
+                    .font(font(Face::SansSemibold, TypeRole::Control))
+                    .color(ink),
+            )
+            .frame(true)
+            .corner_radius(CornerRadius::same(4)),
+        );
+        palette_focus(ui, &response, response.rect);
+        response
+    })
+    .inner
 }
 
 /// Sits on the bar, so the rest fill is clear and no edge is drawn. `on`

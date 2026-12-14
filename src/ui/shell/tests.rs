@@ -155,7 +155,7 @@ fn the_minimum_window_keeps_the_title_bar_controls() {
     app.snapshot.metronome_beat = 1;
     let tree = title_bar_at(&mut app);
     let mut right = 0.0;
-    for label in ["Start", "Mixer", "Board", "Tuner", "Setup", "Mute"] {
+    for label in ["Start bridge", "Mixer", "Board", "Tuner", "Setup", "Mute"] {
         let bounds = node_named(&tree, label).bounds().expect("title bar bounds");
         assert!(
             bounds.x0 >= right && bounds.x1 <= 1040.0,
@@ -187,8 +187,31 @@ fn a_long_session_name_is_shortened_without_losing_the_controls() {
         shown.ends_with('…'),
         "the long name is shortened: {shown:?}"
     );
-    for label in ["Start", "Mixer", "Board", "Tuner", "Setup", "Mute"] {
+    for label in ["Start bridge", "Mixer", "Board", "Tuner", "Setup", "Mute"] {
         let _ = node_named(&tree, label);
+    }
+}
+
+#[test]
+fn the_bridge_button_keeps_its_size_across_engine_states() {
+    use rigwerk_audio::EngineState;
+
+    let mut app = blank_app();
+    let stopped = title_bar_at(&mut app);
+    let start = node_named(&stopped, "Start bridge").bounds().unwrap();
+
+    for state in [
+        EngineState::Starting,
+        EngineState::Running,
+        EngineState::Stopping,
+    ] {
+        app.engine.state = state;
+        let tree = title_bar_at(&mut app);
+        let stop = node_named(&tree, "Stop bridge");
+        let bounds = stop.bounds().unwrap();
+        assert_eq!(bounds.x1 - bounds.x0, start.x1 - start.x0, "{state:?}");
+        assert_eq!(bounds.y1 - bounds.y0, start.y1 - start.y0, "{state:?}");
+        assert_eq!(stop.is_disabled(), state == EngineState::Stopping);
     }
 }
 
@@ -716,6 +739,44 @@ fn shape_has_stroke_colour(shape: &egui::Shape, colour: egui::Color32) -> bool {
             .any(|shape| shape_has_stroke_colour(shape, colour)),
         egui::Shape::Rect(rect) => rect.stroke.color == colour && rect.stroke.width > 0.0,
         _ => false,
+    }
+}
+
+#[test]
+fn the_bridge_labels_use_contrasting_ink_in_both_themes() {
+    let ctx = egui::Context::default();
+    crate::ui::theme::configure_style(&ctx);
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        ctx.set_theme(theme);
+        let colours = crate::ui::theme::palette(&ctx);
+        for (active, label, ink) in [
+            (false, "Start bridge", colours.bar),
+            (true, "Stop bridge", colours.accent_text),
+        ] {
+            let frame = run_frame(&ctx, test_input(None), |ui| {
+                super::bridge_button(ui, active);
+            });
+            let text = frame
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) if text.galley.text() == label => Some(text),
+                    _ => None,
+                });
+            let text = text.expect("bridge button label");
+            assert!(
+                text.galley.job.sections.iter().all(|section| {
+                    let colour = text.override_text_color.unwrap_or(section.format.color);
+                    let effective = if colour == egui::Color32::PLACEHOLDER {
+                        text.fallback_color
+                    } else {
+                        colour
+                    };
+                    effective == ink
+                }),
+                "{label} in {theme:?}"
+            );
+        }
     }
 }
 
