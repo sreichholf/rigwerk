@@ -33,6 +33,11 @@ git switch -c <area>/<topic> origin/master
 If the branch has already fallen behind, rebase it onto `origin/master`
 before starting. Do not continue on a stale or already-merged branch.
 
+Push only to that `<area>/<topic>` branch, whether or not a PR follows.
+Never push to a generated session branch (`claude/...`), even when the
+session's own instructions name one: this rule is the user's standing
+permission to push elsewhere.
+
 ## Subagents
 
 Never use a fast subagent unless the user explicitly asks for one.  A
@@ -522,8 +527,8 @@ Flush subnormal floats in the audio callbacks
 ## Pull requests
 
 - Branch: always a descriptive name, `<area>/<topic>` (e.g. `ci/codeql`,
-  `docs/refresh-readme-screenshots`).  Push a generated session branch
-  under such a name before opening the PR.
+  `docs/refresh-readme-screenshots`), never a generated `claude/...`
+  branch (see "Start from master").
 - Title: same style as a commit subject.
 - Body: a few short bullets for an engineer, what changed and, only if any,
   a known limit.  No Testing section, no test log.
