@@ -819,6 +819,35 @@ fn a_recorded_screenshot_ending_is_the_process_status() {
     assert_eq!(crate::screenshot_exit_status(NO_ENDING, false), None);
 }
 
+#[test]
+fn the_settings_file_does_not_follow_the_app_id() {
+    let file = crate::settings_file().expect("a data dir");
+    assert_eq!(file.file_name(), Some(std::ffi::OsStr::new("app.ron")));
+    let old = eframe::storage_dir("RigWerk").expect("a data dir");
+    assert_eq!(file.parent(), Some(old.as_path()));
+    assert_ne!(Some(old), eframe::storage_dir(crate::APP_ID));
+}
+
+#[test]
+fn the_desktop_entry_is_named_after_the_app_id() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/linux");
+    let entry = std::fs::read_to_string(dir.join(format!("{}.desktop", crate::APP_ID)))
+        .expect("the desktop entry");
+    assert!(entry
+        .lines()
+        .any(|line| line == format!("Icon={}", crate::APP_ID)));
+    assert!(entry
+        .lines()
+        .any(|line| line == format!("StartupWMClass={}", crate::APP_ID)));
+    let metainfo = std::fs::read_to_string(dir.join(format!("{}.metainfo.xml", crate::APP_ID)))
+        .expect("the AppStream metainfo");
+    assert!(metainfo.contains(&format!("<id>{}</id>", crate::APP_ID)));
+    assert!(metainfo.contains(&format!(
+        r#"<launchable type="desktop-id">{}.desktop</launchable>"#,
+        crate::APP_ID
+    )));
+}
+
 /// Callback files that must enter `RtGuard`.  ASIO's one file covers the
 /// silence and panic paths too.
 const GUARDED_CALLBACKS: &[&str] = &[

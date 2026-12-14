@@ -200,10 +200,13 @@ entries below still hold.
   bundled Plex subsets lack is drawn from the platform's fonts; a
   machine that has none draws a blank box.
 
-- **Packaging.**  CI uploads a versioned release archive for Linux and
-  Windows, and a `v*` tag attaches both to a GitHub Release.  There is no
-  installer, system package or signature yet, and the Windows binary is
-  unsigned.
+- **Packaging.**  CI uploads a Linux AppImage and archive and a Windows
+  exe, and a `v*` tag attaches them to a GitHub Release.  There is no
+  Flatpak, distribution package or Windows installer yet, nothing is
+  signed, and the AppImage carries no update information.  A Flatpak
+  needs the sandbox opened to the plugin folders and the PipeWire socket,
+  and plugins built against the host's libraries may not load in its
+  runtime.
 - **PipeWire force cleanup.**  A force orphaned by a build that wrote the
   old global markers is ignored, not restored, and several dead markers
   that disagree about the previous value are left in place.  Clear

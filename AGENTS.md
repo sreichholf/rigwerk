@@ -75,9 +75,14 @@ CI (`.github/workflows/ci.yml`) also compiles the ignored hardware tests
 `cargo build --locked --release`. That release build is CI's gate, not
 the local one.  A push to `master`, a `v*` tag or
 `gh workflow run CI --ref <branch>` also packages that binary as the
-workflow artifact `rigwerk-<version>-linux-x86_64` (a tar.gz inside) or
-`rigwerk-<version>-windows-x86_64` (the exe inside) and keeps it for 30
-days.  A `v*` tag attaches the tar.gz and the exe to a GitHub Release.
+workflow artifacts `rigwerk-<version>-linux-x86_64` (a tar.gz inside),
+`rigwerk-<version>-linux-x86_64-appimage` (the AppImage inside) or
+`rigwerk-<version>-windows-x86_64` (the exe inside) and keeps them for 30
+days.  A `v*` tag attaches the tar.gz, the AppImage and the exe to a
+GitHub Release.  `scripts/linux-package.sh` builds both Linux packages
+from the binary and `packaging/linux` (desktop entry, icon, AppStream
+metainfo, the archive's `install.sh`); the app ID there is `APP_ID` in
+`src/main.rs`.
 The Linux binary comes from the `Linux package` job, which builds in a
 `debian:12` container so it runs on glibc 2.36 and PipeWire 0.3.50; its
 package list is in that job, not in `linux-deps`.

@@ -117,7 +117,8 @@ jobs:
   # glibc 2.39 of the test runner.  PipeWire, ALSA and GL load their own
   # modules, so a static build is not an option; the system's libraries
   # are linked dynamically.  The tar keeps the executable bit that an
-  # artifact zip does not.
+  # artifact zip does not.  The AppImage is the same binary with the
+  # desktop entry and icon (scripts/linux-package.sh).
   linux-package:
     name: Linux package
     runs-on: ubuntu-24.04
@@ -139,7 +140,8 @@ jobs:
             libwayland-dev \
             libxkbcommon-dev \
             libx11-dev \
-            libfontconfig1-dev
+            libfontconfig1-dev \
+            squashfs-tools
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
@@ -158,17 +160,20 @@ jobs:
         run: |
           version=$(cargo pkgid -p rigwerk)
           version=${version##*#}
-          name="rigwerk-$version-linux-x86_64"
-          mkdir -p "dist/$name"
-          cp target/release/rigwerk "dist/$name/"
-          cp LICENSE README.md "dist/$name/"
-          tar -C dist -czf "dist/$name.tar.gz" "$name"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+          scripts/linux-package.sh target/release/rigwerk "$version" dist
+          echo "name=rigwerk-$version-linux-x86_64" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.package.outputs.name }}
           path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.name }}-appimage
+          path: dist/*.AppImage
           if-no-files-found: error
           retention-days: 30
 
@@ -296,8 +301,9 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           tarball=$(find dist -name 'rigwerk-*-linux-x86_64.tar.gz' -print -quit)
+          appimage=$(find dist -name 'rigwerk-*-linux-x86_64.AppImage' -print -quit)
           exe=$(find dist -name rigwerk.exe -print -quit)
-          test -n "$tarball" && test -n "$exe"
+          test -n "$tarball" && test -n "$appimage" && test -n "$exe"
           expected="rigwerk-$version-linux-x86_64.tar.gz"
           if [ "$(basename "$tarball")" != "$expected" ]; then
             echo "$tarball does not match tag $GITHUB_REF_NAME" >&2
@@ -306,10 +312,10 @@ jobs:
           asset="rigwerk-$version-windows-x86_64.exe"
           cp "$exe" "$asset"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$asset" "$tarball" --clobber
+            gh release upload "$GITHUB_REF_NAME" "$asset" "$tarball" "$appimage" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "$asset" "$tarball" \
+            gh release create "$GITHUB_REF_NAME" "$asset" "$tarball" "$appimage" \
               --title "RigWerk $version" \
-              --notes "Linux and Windows release binaries.  The Linux archive needs glibc 2.36 and PipeWire 0.3.50 or newer (Debian 12, Ubuntu 24.04, current Fedora and Arch) with the distribution's ALSA and X11 or Wayland libraries; the Windows exe is standalone.  Unsigned, and there is no installer yet.  See the [manual](https://github.com/$GITHUB_REPOSITORY/blob/master/docs/manual.md)."
+              --notes "Linux and Windows release binaries.  The Linux AppImage and archive need glibc 2.36 and PipeWire 0.3.50 or newer (Debian 12, Ubuntu 24.04, current Fedora and Arch) with the distribution's ALSA and X11 or Wayland libraries; the archive's install.sh adds the launcher entry and icon.  The Windows exe is standalone.  Unsigned, and there is no installer yet.  See the [manual](https://github.com/$GITHUB_REPOSITORY/blob/master/docs/manual.md)."
           fi
 
