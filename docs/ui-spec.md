@@ -21,11 +21,11 @@ Contents: [principles](#1-principles) · [words](#2-ubiquitous-language) ·
    open where the thing they change is drawn.
 2. **One name per thing** (§2).  The same word in the UI, the docs and the
    code.
-3. **Three intensities, one meaning each.**  The accent marks an engaged
-   state: running, selected, armed, muted, soloed.  Path colours identify
-   paths.  Copper is the accent; yellow is a warning; red is what needs you
-   now: an error, a clip or a recording.  Warnings and errors always come
-   with an icon or a word.
+3. **Three intensities, one meaning each.**  The accent marks the main bridge
+   action and engaged states such as running, selected, armed, muted and
+   soloed.  Path colours identify paths.  Copper is the accent.  Yellow marks
+   warnings.  Red marks an error, a clip or a recording.  Warnings and errors
+   always come with an icon or a word.
 4. **Measurements over decoration.**  Numbers that change use the mono face.
    An estimate and a measurement are never shown as one value.
 5. **No prose on the surface.**  No page taglines and no inline
@@ -129,7 +129,7 @@ Three screens and two overlays.  No sidebar.
 
 ```
 ┌ Title bar ──────────────────────────────────────────────────────────────┐
-│ RigWerk │ Session ▾  ·  ● Running [Stop]  ≈ 7.6 ms  ·  ● REC  ♩ 96 4/4  Mixer Board  Tuner │ Setup  Mute │
+│ RigWerk │ Session ▾  ·  ● Running [Stop bridge]  ≈ 7.6 ms  ·  ● REC  ♩ 96 4/4  Mixer Board  Tuner │ Setup  Mute │
 ├─────────────────────────────────────────────────────────────────────────┤
 │ (Error banner, only while an overload error is open)                      │
 ├─────────────────────────────────────────────────────────────────────────┤
@@ -171,8 +171,9 @@ Left to right:
     *Device*, and switching to *File* does not make it *edited*.
   - The session name also names takes (`app/record.rs`).
 - **Bridge state**: a dot and *Stopped*, *Starting…*, *Running*, *Demo*
-  (demo devices), *Stopping…* or *Error*, then
-  *Start* or *Stop*.  The accent is used only while running.
+  (demo devices), *Stopping…* or *Error*, then *Start bridge* in solid copper
+  or *Stop bridge* with a tinted fill and copper border.  Both labels share
+  the same button width.
 - **Latency**: `≈ 7.6 ms`, the estimate defined in §3.5.  Hover lists each
   path on the clock output, and the measured latency when there is one.
 - **REC**: start and stop a take, with the elapsed time and lost samples.
@@ -223,7 +224,7 @@ the views from *Mute*.
 
 The session label is capped: a name that does not fit ends in an ellipsis.  When
 the bar is too narrow for everything, the beat number goes first, then the
-latency readout.  *Start/Stop*, *Mixer*, *Board*, *Tuner*, *Setup* and *Mute*
+latency readout.  The bridge button, *Mixer*, *Board*, *Tuner*, *Setup* and *Mute*
 never drop.
 
 The bar carries the three a performer watches — bridge state, latency and
