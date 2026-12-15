@@ -687,3 +687,50 @@ fn output_badges_fit_the_narrow_output_strip() {
         }
     }
 }
+
+#[test]
+fn a_dismissed_path_menu_drops_its_rename_draft() {
+    use crate::ui::theme::configure_style;
+    let mut app = blank_app();
+    let ctx = eframe::egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    let tree = path_menu_tree(&mut app, &ctx, test_input(None));
+    let bounds = node_named(&tree, "Rename").bounds().expect("rename field");
+    let at = eframe::egui::pos2(
+        ((bounds.x0 + bounds.x1) / 2.0) as f32,
+        ((bounds.y0 + bounds.y1) / 2.0) as f32,
+    );
+    let mut input = test_input(None);
+    click(&mut input, at);
+    let _ = path_menu_tree(&mut app, &ctx, input);
+    let _ = path_menu_tree(&mut app, &ctx, {
+        let mut input = test_input(None);
+        input.events.push(eframe::egui::Event::Text("X".to_owned()));
+        input
+    });
+    let tree = path_menu_tree(&mut app, &ctx, test_input(None));
+    assert_eq!(
+        node_named(&tree, "Rename").value(),
+        Some("MainX"),
+        "the field took the typed text"
+    );
+
+    let _ = run_frame(&ctx, test_input(None), |_| {});
+    let tree = path_menu_tree(&mut app, &ctx, test_input(None));
+    assert_eq!(
+        node_named(&tree, "Rename").value(),
+        Some("Main"),
+        "a reopened menu showed the old draft"
+    );
+
+    let tree = run_frame(&ctx, test_input(None), |ui| app.path_menu(ui, 0, "Lead"))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    assert_eq!(
+        node_named(&tree, "Rename").value(),
+        Some("Lead"),
+        "an external rename left the old draft"
+    );
+}

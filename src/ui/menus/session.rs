@@ -386,8 +386,9 @@ impl RigWerkApp {
                 )
             })
             .inner;
+        let popup_id = egui::Popup::default_response_id(&button);
         if self.chrome.open_session_menu {
-            egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&button));
+            egui::Popup::open_id(ui.ctx(), popup_id);
         }
         let mut action = None;
         egui::Popup::menu(&button)
@@ -396,6 +397,9 @@ impl RigWerkApp {
                 ui.set_min_width(360.0);
                 action = self.session_menu(ui);
             });
+        if !egui::Popup::is_id_open(ui.ctx(), popup_id) {
+            self.chrome.session_draft = None;
+        }
         if let Some((index, choice)) = action {
             self.apply_session_action(index, choice);
         }
@@ -439,6 +443,7 @@ impl RigWerkApp {
                 .clicked()
             {
                 self.start_new_session();
+                self.chrome.session_draft = None;
             }
         });
         if let Some(draft) = self.chrome.session_draft.clone() {
@@ -595,6 +600,7 @@ impl RigWerkApp {
                 } else {
                     self.apply_session(index);
                     self.cancel_confirm();
+                    self.chrome.session_draft = None;
                 }
             }
             SessionAction::Delete => {

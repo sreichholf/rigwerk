@@ -209,3 +209,124 @@ fn narrow_path_sheet_columns_stack_instead_of_running_off_screen() {
         "wide columns did not sit side by side: {pan:?} {outputs:?}"
     );
 }
+
+fn path_sheet_tree(
+    ctx: &eframe::egui::Context,
+    app: &mut crate::app::RigWerkApp,
+    events: Vec<eframe::egui::Event>,
+) -> eframe::egui::accesskit::TreeUpdate {
+    use crate::ui::widgets::{run_frame, test_input};
+    let mut input = test_input(None);
+    input.screen_rect = Some(eframe::egui::Rect::from_min_size(
+        eframe::egui::Pos2::ZERO,
+        eframe::egui::vec2(800.0, 700.0),
+    ));
+    input.events = events;
+    run_frame(ctx, input, |ui| app.sheet_body(ui, 600.0))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree")
+}
+
+fn text_field_node<'a>(
+    tree: &'a eframe::egui::accesskit::TreeUpdate,
+    name: &str,
+) -> &'a eframe::egui::accesskit::Node {
+    tree.nodes
+        .iter()
+        .find(|(_, node)| {
+            node.role() == eframe::egui::Role::TextInput && node.label() == Some(name)
+        })
+        .map(|(_, node)| node)
+        .unwrap_or_else(|| panic!("no text field named {name}"))
+}
+
+fn click_field(ctx: &eframe::egui::Context, app: &mut crate::app::RigWerkApp, name: &str) {
+    use crate::ui::widgets::test_input;
+    let tree = path_sheet_tree(ctx, app, Vec::new());
+    let bounds = text_field_node(&tree, name).bounds().expect("field bounds");
+    let at = eframe::egui::pos2(
+        ((bounds.x0 + bounds.x1) / 2.0) as f32,
+        ((bounds.y0 + bounds.y1) / 2.0) as f32,
+    );
+    let mut input = test_input(None);
+    input.screen_rect = Some(eframe::egui::Rect::from_min_size(
+        eframe::egui::Pos2::ZERO,
+        eframe::egui::vec2(800.0, 700.0),
+    ));
+    input.events = vec![
+        eframe::egui::Event::PointerMoved(at),
+        eframe::egui::Event::PointerButton {
+            pos: at,
+            button: eframe::egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: eframe::egui::Modifiers::default(),
+        },
+        eframe::egui::Event::PointerButton {
+            pos: at,
+            button: eframe::egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: eframe::egui::Modifiers::default(),
+        },
+    ];
+    let _ = crate::ui::widgets::run_frame(ctx, input, |ui| app.sheet_body(ui, 600.0));
+}
+
+#[test]
+fn a_closed_path_sheet_drops_its_rename_draft() {
+    use crate::app::blank_app;
+    use crate::app::screen::Sheet;
+    use crate::ui::theme::configure_style;
+
+    let ctx = eframe::egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    let mut app = blank_app();
+    let original = app.paths[0].as_ref().unwrap().name.clone();
+    app.open_sheet(Sheet::Path { path: 0 });
+    click_field(&ctx, &mut app, "Name");
+    let _ = path_sheet_tree(
+        &ctx,
+        &mut app,
+        vec![eframe::egui::Event::Text("X".to_owned())],
+    );
+    let tree = path_sheet_tree(&ctx, &mut app, Vec::new());
+    let typed = text_field_node(&tree, "Name").value().map(str::to_owned);
+    assert_eq!(typed.as_deref(), Some(format!("{original}X").as_str()));
+
+    app.close_sheet();
+    let _ = crate::ui::widgets::run_frame(&ctx, crate::ui::widgets::test_input(None), |_| {});
+    app.open_sheet(Sheet::Path { path: 0 });
+    let tree = path_sheet_tree(&ctx, &mut app, Vec::new());
+    assert_eq!(
+        text_field_node(&tree, "Name").value(),
+        Some(original.as_str()),
+        "a reopened sheet showed the old draft"
+    );
+}
+
+#[test]
+fn an_external_path_rename_resets_the_sheet_draft() {
+    use crate::app::blank_app;
+    use crate::app::screen::Sheet;
+    use crate::ui::theme::configure_style;
+
+    let ctx = eframe::egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    let mut app = blank_app();
+    app.open_sheet(Sheet::Path { path: 0 });
+    click_field(&ctx, &mut app, "Name");
+    let _ = path_sheet_tree(
+        &ctx,
+        &mut app,
+        vec![eframe::egui::Event::Text("X".to_owned())],
+    );
+    app.paths[0].as_mut().unwrap().name = "Lead".to_owned();
+    let tree = path_sheet_tree(&ctx, &mut app, Vec::new());
+    assert_eq!(
+        text_field_node(&tree, "Name").value(),
+        Some("Lead"),
+        "the unedited draft hid the new path name"
+    );
+}

@@ -74,9 +74,11 @@ impl RigWerkApp {
         let mut double = false;
         let mut remove = false;
         let draft_id = egui::Id::unique(("path_sheet_name", slot));
+        let frame = ui.ctx().cumulative_frame_nr();
         let mut draft: String = ui
-            .data(|data| data.get_temp(draft_id))
-            .unwrap_or_else(|| path.name.clone());
+            .data(|data| data.get_temp::<(String, String, u64)>(draft_id))
+            .filter(|(base, _, last)| base == &path.name && frame <= last.saturating_add(1))
+            .map_or_else(|| path.name.clone(), |(_, text, _)| text);
 
         let width = ui.available_width();
         let two_columns = width >= 2.0 * 340.0 + COLUMN_GAP;
@@ -469,10 +471,10 @@ impl RigWerkApp {
             right(self, ui);
         }
 
-        ui.data_mut(|data| data.insert_temp(draft_id, draft.clone()));
+        ui.data_mut(|data| data.insert_temp(draft_id, (path.name.clone(), draft.clone(), frame)));
         if let Some(name) = rename.filter(|name| name.trim() != path.name) {
             if self.rename_path(slot, &name) {
-                ui.data_mut(|data| data.remove::<String>(draft_id));
+                ui.data_mut(|data| data.remove::<(String, String, u64)>(draft_id));
             } else {
                 self.push_log(
                     format!("Another path is already called {}.", name.trim()),
