@@ -163,3 +163,49 @@ fn the_path_sheet_pans_the_path() {
     let tree = accesskit_frame(|ui| app.sheet_body(ui, 600.0));
     assert_eq!(node_named(&tree, "Pan").value(), Some("R80"));
 }
+
+#[test]
+fn narrow_path_sheet_columns_stack_instead_of_running_off_screen() {
+    use crate::app::blank_app;
+    use crate::app::screen::Sheet;
+    use crate::ui::theme::configure_style;
+    use crate::ui::widgets::{node_named, run_frame, test_input};
+
+    let tree_at = |width: f32| {
+        let mut app = blank_app();
+        app.open_sheet(Sheet::Path { path: 0 });
+        let ctx = eframe::egui::Context::default();
+        configure_style(&ctx);
+        ctx.enable_accesskit();
+        let mut input = test_input(None);
+        input.screen_rect = Some(eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::vec2(width, 700.0),
+        ));
+        run_frame(&ctx, input, |ui| app.sheet_body(ui, 600.0))
+            .platform_output
+            .accesskit_update
+            .expect("accesskit tree")
+    };
+
+    let narrow = tree_at(660.0);
+    let outputs = node_named(&narrow, "Path output L")
+        .bounds()
+        .expect("left column");
+    let pan = node_named(&narrow, "Pan").bounds().expect("right column");
+    assert!(
+        pan.y0 >= outputs.y1,
+        "columns did not stack: {pan:?} {outputs:?}"
+    );
+    assert!(outputs.x1 <= 660.5 && pan.x1 <= 660.5);
+
+    let wide = tree_at(800.0);
+    let outputs = node_named(&wide, "Path output L")
+        .bounds()
+        .expect("left column");
+    let pan = node_named(&wide, "Pan").bounds().expect("right column");
+    assert!(
+        pan.x0 > outputs.x1,
+        "wide columns did not sit side by side: {pan:?} {outputs:?}"
+    );
+}
