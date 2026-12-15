@@ -511,13 +511,11 @@ impl RigWerkApp {
                     .map(|info| t!("sheets.output.waits_for", path = info.name).to_string()),
                 None => Some(t!("sheets.output.arrives_together").to_string()),
             },
-            (Some(alignment), false) if !reaching.is_empty() => Some(
-                t!(
-                    "sheets.output.align_off_summary",
-                    ms = format!("{:.1}", alignment.added_ms)
-                )
-                .to_string(),
-            ),
+            (Some(alignment), false) if reaching.len() >= 2 => {
+                alignment.spread_ms(&reaching).map(|ms| {
+                    t!("sheets.output.align_off_summary", ms = format!("{ms:.1}")).to_string()
+                })
+            }
             _ => None,
         };
         if let Some(summary) = summary {
