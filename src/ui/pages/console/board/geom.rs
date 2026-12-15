@@ -10,12 +10,69 @@ use crate::app::chain::ChainStage;
 use rigwerk_audio::StagePlacement;
 
 /// Pedal size. The jack sits on the vertical centre of this rect.
-const PEDAL_W: f32 = 96.0;
 const PEDAL_H: f32 = 148.0;
-/// Inlet to the first jack, and the last jack to the outlet.
-const LEAD: f32 = 14.0;
-/// The wire between two pedals on one tier, before a row grows a gap.
-const WIRE: f32 = 18.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct PedalMetrics {
+    pub(super) width: f32,
+    pub(super) height: f32,
+    pub(super) wire: f32,
+    pub(super) lead: f32,
+}
+
+pub(super) const REGULAR: PedalMetrics = PedalMetrics {
+    width: 96.0,
+    height: PEDAL_H,
+    wire: 18.0,
+    lead: 14.0,
+};
+
+pub(super) const NARROW: PedalMetrics = PedalMetrics {
+    width: 70.0,
+    height: PEDAL_H,
+    wire: 12.0,
+    lead: 8.0,
+};
+
+/// The widest upper band: Double, Pitch, Pre EQ, Comp, Gate.
+const MAX_UPPER_PEDALS: usize = 5;
+
+impl PedalMetrics {
+    /// A row's pedal set: regular while the widest upper band fits, narrow
+    /// while it fits with narrow pedals, and a proportional fallback below
+    /// that so no upper pedal can paint outside the row.
+    pub(super) fn for_width(width: f32) -> Self {
+        let width = if width.is_finite() {
+            width
+        } else {
+            f32::INFINITY
+        };
+        if REGULAR.upper_band(MAX_UPPER_PEDALS) <= width + 0.5 {
+            return REGULAR;
+        }
+        if NARROW.upper_band(MAX_UPPER_PEDALS) <= width + 0.5 {
+            return NARROW;
+        }
+        if width <= 0.0 {
+            return NARROW;
+        }
+        let scale = (width / NARROW.upper_band(MAX_UPPER_PEDALS)).clamp(0.0, 1.0);
+        Self {
+            width: (NARROW.width * scale).max(1.0),
+            height: PEDAL_H,
+            wire: NARROW.wire * scale,
+            lead: NARROW.lead * scale,
+        }
+    }
+
+    fn upper_band(self, count: usize) -> f32 {
+        if count == 0 {
+            0.0
+        } else {
+            self.lead * 2.0 + group_width(self, count)
+        }
+    }
+}
 /// Between path rows. A send crosses the centre of this gap.
 const ROW_GAP: f32 = 16.0;
 const HEADER: f32 = 40.0;
@@ -280,34 +337,39 @@ fn split_stages(stages: &[ChainStage], gate: StagePlacement, compressor: StagePl
     }
 }
 
-fn group_width(count: usize) -> f32 {
+fn group_width(metrics: PedalMetrics, count: usize) -> f32 {
     if count == 0 {
         0.0
     } else {
-        count as f32 * PEDAL_W + (count - 1) as f32 * WIRE
+        count as f32 * metrics.width + (count - 1) as f32 * metrics.wire
     }
 }
 
-fn one_tier_width(front: usize, middle: usize, back: usize) -> f32 {
-    let mut width = LEAD;
+fn one_tier_width(metrics: PedalMetrics, front: usize, middle: usize, back: usize) -> f32 {
+    let mut width = metrics.lead;
     let mut groups = 0usize;
     for count in [front, middle, back] {
         if count == 0 {
             continue;
         }
         if groups > 0 {
-            width += WIRE;
+            width += metrics.wire;
         }
-        width += group_width(count);
+        width += group_width(metrics, count);
         groups += 1;
     }
-    width + LEAD
+    width + metrics.lead
 }
 
 /// Both ends fit side by side on the upper tier, with a wire between.
-fn upper_fits(front: usize, back: usize, width: f32) -> bool {
-    let gap = if front > 0 && back > 0 { WIRE } else { 0.0 };
-    LEAD * 2.0 + group_width(front) + gap + group_width(back) <= width + 0.5
+fn upper_fits(metrics: PedalMetrics, front: usize, back: usize, width: f32) -> bool {
+    let gap = if front > 0 && back > 0 {
+        metrics.wire
+    } else {
+        0.0
+    };
+    metrics.lead * 2.0 + group_width(metrics, front) + gap + group_width(metrics, back)
+        <= width + 0.5
 }
 
 fn row_height(tier: Tier) -> f32 {
@@ -342,9 +404,9 @@ fn channel_y(rect: Rect) -> f32 {
     upper_top(rect, Tier::Two) + PEDAL_H + TIER_GAP * 0.5
 }
 
-fn pedal(x: f32, top: f32, kind: PedalKind, band: Band) -> Pedal {
+fn pedal(metrics: PedalMetrics, x: f32, top: f32, kind: PedalKind, band: Band) -> Pedal {
     Pedal {
-        rect: Rect::from_min_size(pos2(x, top), Vec2::new(PEDAL_W, PEDAL_H)),
+        rect: Rect::from_min_size(pos2(x, top), Vec2::new(metrics.width, metrics.height)),
         kind,
         band,
     }
@@ -354,17 +416,24 @@ fn stage_kinds(stages: &[ChainStage]) -> Vec<PedalKind> {
     stages.iter().copied().map(PedalKind::Stage).collect()
 }
 
-fn place_band(out: &mut Vec<Pedal>, x: &mut f32, top: f32, kinds: &[PedalKind], band: Band) {
+fn place_band(
+    metrics: PedalMetrics,
+    out: &mut Vec<Pedal>,
+    x: &mut f32,
+    top: f32,
+    kinds: &[PedalKind],
+    band: Band,
+) {
     for (index, kind) in kinds.iter().enumerate() {
         if index > 0 {
-            *x += WIRE;
+            *x += metrics.wire;
         }
-        out.push(pedal(*x, top, *kind, band));
-        *x += PEDAL_W;
+        out.push(pedal(metrics, *x, top, *kind, band));
+        *x += metrics.width;
     }
 }
 
-fn place_row(row: &PathRow, groups: &Groups) -> Vec<Pedal> {
+fn place_row(row: &PathRow, groups: &Groups, metrics: PedalMetrics) -> Vec<Pedal> {
     if row.tier == Tier::Collapsed {
         return Vec::new();
     }
@@ -376,36 +445,36 @@ fn place_row(row: &PathRow, groups: &Groups) -> Vec<Pedal> {
     middle.push(PedalKind::AddEffect);
     let back = stage_kinds(&groups.back);
     if row.tier == Tier::One {
-        let mut x = rect.left() + LEAD;
-        place_band(&mut pedals, &mut x, upper, &front, Band::Front);
+        let mut x = rect.left() + metrics.lead;
+        place_band(metrics, &mut pedals, &mut x, upper, &front, Band::Front);
         if !front.is_empty() {
-            x += WIRE;
+            x += metrics.wire;
         }
-        place_band(&mut pedals, &mut x, upper, &middle, Band::Middle);
+        place_band(metrics, &mut pedals, &mut x, upper, &middle, Band::Middle);
         if !back.is_empty() {
-            x = rect.right() - LEAD - group_width(back.len());
-            place_band(&mut pedals, &mut x, upper, &back, Band::Back);
+            x = rect.right() - metrics.lead - group_width(metrics, back.len());
+            place_band(metrics, &mut pedals, &mut x, upper, &back, Band::Back);
         }
         return pedals;
     }
-    let mut x = rect.left() + LEAD;
-    place_band(&mut pedals, &mut x, upper, &front, Band::Front);
+    let mut x = rect.left() + metrics.lead;
+    place_band(metrics, &mut pedals, &mut x, upper, &front, Band::Front);
     if !row.back_in_well && !back.is_empty() {
-        x = rect.right() - LEAD - group_width(back.len());
-        place_band(&mut pedals, &mut x, upper, &back, Band::Back);
+        x = rect.right() - metrics.lead - group_width(metrics, back.len());
+        place_band(metrics, &mut pedals, &mut x, upper, &back, Band::Back);
     }
     let lower = lower_top(rect);
-    let mut x = rect.left() + LEAD;
-    place_band(&mut pedals, &mut x, lower, &middle, Band::Middle);
+    let mut x = rect.left() + metrics.lead;
+    place_band(metrics, &mut pedals, &mut x, lower, &middle, Band::Middle);
     if row.back_in_well && !back.is_empty() {
-        x += WIRE;
-        place_band(&mut pedals, &mut x, lower, &back, Band::Back);
+        x += metrics.wire;
+        place_band(metrics, &mut pedals, &mut x, lower, &back, Band::Back);
     }
     pedals
 }
 
 /// The last well pedal's right edge is the unshifted stop.
-fn middle_overflow(rect: Rect, pedals: &[Pedal], back_in_well: bool) -> f32 {
+fn middle_overflow(rect: Rect, pedals: &[Pedal], back_in_well: bool, metrics: PedalMetrics) -> f32 {
     let Some(last) = pedals
         .iter()
         .filter(|pedal| pedal.band == Band::Middle || (back_in_well && pedal.band == Band::Back))
@@ -413,7 +482,7 @@ fn middle_overflow(rect: Rect, pedals: &[Pedal], back_in_well: bool) -> f32 {
     else {
         return 0.0;
     };
-    (last.rect.right() - (rect.right() - LEAD)).max(0.0)
+    (last.rect.right() - (rect.right() - metrics.lead)).max(0.0)
 }
 
 /// The upper tier and the well ports stay put.
@@ -1278,21 +1347,54 @@ fn fill_polys(
     }
 }
 
+fn row_fits_without_scroll(path: &PathInput, metrics: PedalMetrics) -> bool {
+    if path.collapsed {
+        return true;
+    }
+    let split = split_stages(&path.stages, path.gate, path.compressor);
+    let front = split.front.len();
+    let middle = split.middle.len() + 1;
+    let back = split.back.len();
+    let fits = |count: usize| metrics.upper_band(count) <= path.width + 0.5;
+    if !upper_fits(metrics, front, back, path.width) {
+        fits(front) && fits(middle + back)
+    } else {
+        fits(front) && fits(middle) && fits(back)
+    }
+}
+
+/// One row's pedals: regular when they fit without horizontal scroll,
+/// narrow before the well scrolls, and the fitted fallback below the narrow
+/// width.
+fn row_metrics(path: &PathInput) -> PedalMetrics {
+    if NARROW.upper_band(MAX_UPPER_PEDALS) > path.width + 0.5 {
+        return PedalMetrics::for_width(path.width);
+    }
+    if row_fits_without_scroll(path, REGULAR) {
+        REGULAR
+    } else {
+        NARROW
+    }
+}
+
 pub(crate) fn layout(input: &Input) -> Board {
     let mut y = input.origin.y;
     let mut rows = Vec::with_capacity(input.paths.len());
     for path in &input.paths {
+        let metrics = row_metrics(path);
         let split = split_stages(&path.stages, path.gate, path.compressor);
         let middle = split.middle.len() + usize::from(!path.collapsed);
         let tier = if path.collapsed {
             Tier::Collapsed
-        } else if one_tier_width(split.front.len(), middle, split.back.len()) <= path.width + 0.5 {
+        } else if one_tier_width(metrics, split.front.len(), middle, split.back.len())
+            <= path.width + 0.5
+        {
             Tier::One
         } else {
             Tier::Two
         };
-        let back_in_well =
-            tier == Tier::Two && !upper_fits(split.front.len(), split.back.len(), path.width);
+        let back_in_well = tier == Tier::Two
+            && !upper_fits(metrics, split.front.len(), split.back.len(), path.width);
         let rect = Rect::from_min_size(
             pos2(input.origin.x, y),
             Vec2::new(path.width, row_height(tier)),
@@ -1306,10 +1408,10 @@ pub(crate) fn layout(input: &Input) -> Board {
             shift: 0.0,
             back_in_well,
         };
-        let pedals = place_row(&row, &split);
+        let pedals = place_row(&row, &split, metrics);
         row.pedals = pedals;
         row.middle_scroll_max = if tier == Tier::Two {
-            middle_overflow(rect, &row.pedals, back_in_well)
+            middle_overflow(rect, &row.pedals, back_in_well, metrics)
         } else {
             0.0
         };

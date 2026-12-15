@@ -638,7 +638,9 @@ impl RigWerkApp {
         for (index, pedal) in row.pedals.iter().enumerate() {
             // The well's pedals end on its bottom edge; keep the pad below
             // in the clip so their drop shadows are not cut off with them.
-            let clip = if pedal.band == Band::Middle {
+            let in_well = well.is_some()
+                && (pedal.band == Band::Middle || (row.back_in_well() && pedal.band == Band::Back));
+            let clip = if in_well {
                 well.map_or(row.rect, |well| {
                     Rect::from_min_max(well.min, pos2(well.right(), row.rect.bottom()))
                 })

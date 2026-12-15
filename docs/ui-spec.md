@@ -437,8 +437,10 @@ is not saved.
   and the whole middle moves into a lower well that scrolls sideways as one,
   with a 3 pt thumb.  When the column is too narrow for both ends together,
   the back joins the middle in the well and the path's outlet leaves at that
-  tier's jack height.  The elbows into and out of the well turn with a 14 pt
-  radius after a 10 pt stub from the jack, so the drop clears the pedal
+  tier's jack height.  No upper pedal paints outside the row; when even the
+  widest upper band would not fit narrow pedals, the board scales its pedal
+  metrics down together.  The elbows into and out of the well turn with a
+  14 pt radius after a 10 pt stub from the jack, so the drop clears the pedal
   beside it; a cable inside the well stops at its edge.  The well's in and
   out sockets sit 4 pt inside their edges, each with a lead to the nearest
   pedal.
@@ -449,9 +451,13 @@ is not saved.
 
 **Pedals**
 
-- 96 × 148 pt, stage-coloured enamel with a dark edge, soft drop shadow
-  and 8 pt corners.  Off stages have a dashed border that follows their
-  rounded corners, inset 2 pt.
+- 96 × 148 pt with 18 pt wires and a 14 pt outer lead while the row fits
+  without horizontal scrolling; when that row would scroll, it uses
+  70 × 148 pt pedals with 12 pt wires and an 8 pt lead first.  Each row
+  chooses its own set.  Below 414 pt the set scales down to keep the widest
+  upper band inside the row.  Stage-coloured enamel with a dark edge, soft
+  drop shadow and 8 pt corners.  Off stages have a dashed border that
+  follows their rounded corners, inset 2 pt.
   Off, bypassed, paused and failed stages keep their face with a faint
   enamel tint over `bg`.  Their displays, grilles and footswitches dim.
   A jack sits at the vertical centre of each side, where the cables meet
@@ -459,9 +465,10 @@ is not saved.
 - A 4 pt tab in the path colour, inset 8 pt, with its bottom corners
   rounded, sits at the top edge: full while the stage is on, dimmed otherwise.
 - The top line: the LED on the left, a word on the right — *On*, *Bypass*,
-  *Off*, *Paused* or *!*.  The LED uses the dark palette over a dark socket:
-  copper when on, yellow ring when bypassed or paused, neutral ring when
-  off and red ring when failed.  Hovering a failed pedal gives the reason.
+  *Off*, *Paused* or *!* — shortened with an ellipsis if the pedal is
+  narrow.  The LED uses the dark palette over a dark socket: copper when
+  on, yellow ring when bypassed or paused, neutral ring when off and red
+  ring when failed.  Hovering a failed pedal gives the reason.
 - Both themes use the enamel colours in `theme::pedal_material`.  Model,
   effect and cab capture names wrap to two lines, then ellipsize.
   - EQ uses a silver enclosure and a recessed blue display with its name
@@ -481,8 +488,9 @@ is not saved.
   bypass, and the lamp above shows the state.
 - Selected: the path-colour outline over a dark edge.  The body and LED
   use a dark inset ring for keyboard focus.
-- *+ Add effect* is the dashed pedal at the end of the middle.  A click opens
-  the browser at the end of the chain; at 32 effects it is disabled with *32
+- *+ Add effect* is the dashed pedal at the end of the middle.  Its label
+  shortens with an ellipsis when the pedal is narrow.  A click opens the
+  browser at the end of the chain; at 32 effects it is disabled with *32
   effects is the most*.
 
 **Cables**

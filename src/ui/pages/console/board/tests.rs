@@ -803,13 +803,13 @@ fn board(stages: Vec<ChainStage>, width: f32, scroll: f32) -> super::geom::Board
 
 #[test]
 fn the_middle_scroll_clamps_to_the_two_tier_band() {
-    let zero = board(long_chain(), 703.0, 0.0);
+    let zero = board(long_chain(), 600.0, 0.0);
     assert_eq!(zero.rows[0].tier, Tier::Two);
     let max = zero.rows[0].middle_scroll_max();
     assert!(max > 0.0);
 
-    let at_max = board(long_chain(), 703.0, max);
-    let past = board(long_chain(), 703.0, max + 500.0);
+    let at_max = board(long_chain(), 600.0, max);
+    let past = board(long_chain(), 600.0, max + 500.0);
     for (left, right) in at_max.rows[0].pedals.iter().zip(&past.rows[0].pedals) {
         assert!((left.rect.left() - right.rect.left()).abs() < 0.01);
     }
@@ -1452,4 +1452,80 @@ fn an_effect_pedal_remove_needs_a_second_click() {
     release(&mut input, at, eframe::egui::PointerButton::Primary);
     let _ = run(&mut app, input);
     assert_eq!(effect_names(&app), ["B", "C"]);
+}
+
+#[test]
+fn narrow_pedal_text_stays_inside_the_pedal() {
+    fn collect_text(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+        match shape {
+            egui::Shape::Text(text) => out.push((
+                text.galley.text().to_owned(),
+                text.galley.rect.translate(text.pos.to_vec2()),
+            )),
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect_text(shape, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let ctx = board_ctx();
+    let rect = Rect::from_min_size(pos2(20.0, 20.0), Vec2::new(70.0, 148.0));
+    let snap = super::pedal::StageSnap {
+        stage: ChainStage::Effect(0),
+        colour: 0,
+        name: "ZamCompX2".to_owned(),
+        title: "ZamCompX2".to_owned(),
+        enamel: crate::ui::theme::pedal_material::SILVER,
+        readout: "123.4 ms".to_owned(),
+        eq_curve: None,
+        on: true,
+        off: false,
+        bypass: true,
+        failed: false,
+        reason: None,
+        selected: false,
+        paused: false,
+        empty: false,
+        remove_armed: false,
+    };
+    let id = egui::Id::unique("narrow_pedal");
+    let output = run_frame(&ctx, board_input(), |ui| {
+        super::pedal::paint_pedal(ui, palette(ui.ctx()), rect, &snap, 0, id, rect);
+    });
+    let mut texts = Vec::new();
+    for clipped in &output.shapes {
+        collect_text(&clipped.shape, &mut texts);
+    }
+    assert!(texts
+        .iter()
+        .any(|(text, _)| text == "ZamCompX2" || text.contains('…')));
+    for (text, bounds) in &texts {
+        assert!(
+            bounds.left() >= rect.left() - 0.5 && bounds.right() <= rect.right() + 0.5,
+            "{text:?} at {bounds:?} exceeds narrow pedal {rect:?}"
+        );
+        assert!(
+            bounds.top() >= rect.top() - 0.5 && bounds.bottom() <= rect.bottom() + 0.5,
+            "{text:?} at {bounds:?} exceeds narrow pedal vertically"
+        );
+    }
+
+    let add_rect = Rect::from_min_size(pos2(120.0, 20.0), Vec2::new(70.0, 148.0));
+    let output = run_frame(&ctx, board_input(), |ui| {
+        super::pedal::paint_add(ui, add_rect, true, add_rect, id.with("add"));
+    });
+    let mut texts = Vec::new();
+    for clipped in &output.shapes {
+        collect_text(&clipped.shape, &mut texts);
+    }
+    assert!(!texts.is_empty());
+    for (text, bounds) in &texts {
+        assert!(
+            bounds.left() >= add_rect.left() - 0.5 && bounds.right() <= add_rect.right() + 0.5,
+            "{text:?} at {bounds:?} exceeds the add pedal"
+        );
+    }
 }

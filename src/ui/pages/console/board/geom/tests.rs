@@ -568,12 +568,39 @@ fn overflowing_middle() -> Vec<crate::app::chain::ChainStage> {
         ChainStage::Gate,
         ChainStage::Nam(0),
     ];
-    for index in 0..6 {
+    for index in 0..8 {
         stages.push(ChainStage::Effect(index));
     }
     stages.push(ChainStage::Cab);
     stages.push(ChainStage::PostEq);
     stages
+}
+
+/// Seven upper pedals: four front and three back, so the back folds into the
+/// well even with narrow pedals.
+fn folding_row(width: f32, scroll: f32) -> (Input, Board) {
+    use crate::app::chain::ChainStage;
+    let mut only = path(
+        vec![
+            ChainStage::Double,
+            ChainStage::Pitch,
+            ChainStage::PreEq,
+            ChainStage::Comp,
+            ChainStage::Nam(0),
+            ChainStage::Effect(0),
+            ChainStage::Gate,
+            ChainStage::Cab,
+            ChainStage::PostEq,
+        ],
+        width,
+        false,
+        [true, false],
+        vec![],
+        false,
+    );
+    only.gate = StagePlacement::Output;
+    only.middle_scroll = scroll;
+    fixture(vec![only])
 }
 
 #[test]
@@ -1243,7 +1270,7 @@ fn the_lower_scroll_clamps_to_the_band() {
         .iter()
         .find(|pedal| pedal.kind == PedalKind::AddEffect)
         .expect("add control");
-    let edge = at_max.rows[0].rect.right() - super::LEAD;
+    let edge = at_max.rows[0].rect.right() - super::NARROW.lead;
     assert!((add.rect.right() - edge).abs() < 0.5);
 }
 
@@ -1275,7 +1302,7 @@ fn a_one_tier_row_ignores_the_middle_scroll() {
 
 #[test]
 fn a_narrow_row_folds_the_back_into_the_well() {
-    let (input, board) = one_row(424.0, false);
+    let (input, board) = folding_row(424.0, 0.0);
     let row = &board.rows[0];
     assert_eq!(row.tier, Tier::Two);
     assert!(row.back_in_well(), "424 pt cannot hold both ends on top");
@@ -1306,7 +1333,7 @@ fn a_narrow_row_folds_the_back_into_the_well() {
 
 #[test]
 fn the_last_pedals_lead_is_clipped_to_the_well() {
-    let (_, board) = one_row(424.0, false);
+    let (_, board) = folding_row(424.0, 0.0);
     let row = &board.rows[0];
     assert_eq!(row.tier, Tier::Two);
     let well = row.middle_well().expect("a lower well");
@@ -1361,7 +1388,6 @@ fn an_empty_front_lead_crosses_out_of_the_well() {
     let (_, board) = fixture(vec![row]);
     let row = &board.rows[0];
     assert_eq!(row.tier, Tier::Two);
-    assert!(row.back_in_well(), "the back folds into the well");
     let well = row.middle_well().expect("a lower well");
     let whole = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(2000.0, 2000.0));
     let inlet = board
@@ -1388,7 +1414,14 @@ fn an_empty_front_lead_crosses_out_of_the_well() {
 fn an_empty_front_and_back_reach_the_well_sockets() {
     use crate::app::chain::ChainStage;
     let (_, board) = fixture(vec![path(
-        vec![ChainStage::Nam(0), ChainStage::Effect(0)],
+        vec![
+            ChainStage::Nam(0),
+            ChainStage::Effect(0),
+            ChainStage::Effect(1),
+            ChainStage::Effect(2),
+            ChainStage::Effect(3),
+            ChainStage::Effect(4),
+        ],
         320.0,
         false,
         [true, false],
@@ -1450,6 +1483,7 @@ fn a_front_only_row_stays_connected_to_its_outlet() {
             ChainStage::Double,
             ChainStage::Pitch,
             ChainStage::PreEq,
+            ChainStage::Comp,
             ChainStage::Gate,
         ],
         424.0,
@@ -1461,10 +1495,6 @@ fn a_front_only_row_stays_connected_to_its_outlet() {
     let row = &board.rows[0];
     assert_eq!(row.tier, Tier::Two);
     assert!(sorted_band(row, Band::Back).is_empty());
-    assert!(
-        row.back_in_well(),
-        "the front alone does not fit, so it folds the middle into the well"
-    );
     let middle = sorted_band(row, Band::Middle);
     let last = *middle.last().expect("the well's last pedal");
     let jack = Port::Jack(0, last, Side::Right);
@@ -1478,16 +1508,16 @@ fn a_front_only_row_stays_connected_to_its_outlet() {
         .strokes
         .iter()
         .find(|stroke| stroke.start == Port::MiddleOut(0) && stroke.end == Port::Outlet(0))
-        .expect("the out socket reaches the folded outlet");
+        .expect("the out socket reaches the outlet");
     assert_clear(&board, row, outlet);
 }
 
 #[test]
 fn the_last_pedals_lead_clips_at_any_scroll() {
-    let (_, zero) = scrolled_row(overflowing_middle(), 424.0, 0.0);
+    let (_, zero) = folding_row(424.0, 0.0);
     let max = zero.rows[0].middle_scroll_max();
     assert!(max > 0.0);
-    let (_, board) = scrolled_row(overflowing_middle(), 424.0, max);
+    let (_, board) = folding_row(424.0, max);
     let row = &board.rows[0];
     let well = row.middle_well().expect("a lower well");
     let whole = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(2000.0, 2000.0));
@@ -1534,4 +1564,165 @@ fn a_one_tier_rows_leads_keep_the_default_clip() {
         super::super::middle_stroke_clip(&board, out_of, whole),
         whole
     );
+}
+
+#[test]
+fn board_metrics_are_regular_then_narrow_then_fitted() {
+    use super::{PedalMetrics, NARROW, REGULAR};
+    assert_eq!(PedalMetrics::for_width(640.0), REGULAR);
+    assert_eq!(PedalMetrics::for_width(580.0), REGULAR);
+    assert_eq!(PedalMetrics::for_width(579.0), NARROW);
+    assert_eq!(PedalMetrics::for_width(427.0), NARROW);
+    assert_eq!(PedalMetrics::for_width(414.0), NARROW);
+    let tight = PedalMetrics::for_width(320.0);
+    assert!(tight.width < NARROW.width);
+    assert!(tight.lead > 0.0 && tight.wire > 0.0);
+}
+
+#[test]
+fn narrow_and_tight_boards_keep_upper_pedals_inside_the_row() {
+    use crate::app::chain::ChainStage;
+
+    let five_front = vec![
+        ChainStage::Double,
+        ChainStage::Pitch,
+        ChainStage::PreEq,
+        ChainStage::Comp,
+        ChainStage::Gate,
+        ChainStage::Nam(0),
+        ChainStage::Effect(0),
+        ChainStage::Cab,
+        ChainStage::PostEq,
+    ];
+    for width in [640.0, 580.0, 427.0, 400.0, 320.0] {
+        let (_, board) = fixture(vec![path(
+            five_front.clone(),
+            width,
+            false,
+            [true, false],
+            vec![],
+            false,
+        )]);
+        let row = &board.rows[0];
+        let well = row.middle_well();
+        for pedal in &row.pedals {
+            let in_well = well.is_some()
+                && (pedal.band == Band::Middle || (row.back_in_well() && pedal.band == Band::Back));
+            if !in_well {
+                assert!(
+                    pedal.rect.left() >= row.rect.left() - 0.5
+                        && pedal.rect.right() <= row.rect.right() + 0.5,
+                    "width {width}: {:?} outside row: {:?} in {:?}",
+                    pedal.kind,
+                    pedal.rect,
+                    row.rect
+                );
+                assert!(
+                    pedal.rect.top() >= row.rect.top() - 0.5
+                        && pedal.rect.bottom() <= row.rect.bottom() + 0.5,
+                    "width {width}: {:?} outside row vertically",
+                    pedal.kind
+                );
+            }
+        }
+        let front = sorted_band(row, Band::Front);
+        assert_eq!(front.len(), 5, "width {width}: the five front pedals stay");
+        for index in front {
+            let rect = row.pedals[index].rect;
+            assert!(
+                rect.left() >= row.rect.left() - 0.5 && rect.right() <= row.rect.right() + 0.5,
+                "width {width}: front pedal at {rect:?} in {:?}",
+                row.rect
+            );
+        }
+    }
+}
+
+#[test]
+fn narrow_pedals_prevent_a_horizontal_scroll_at_the_minimum_width() {
+    use crate::app::chain::ChainStage;
+    let stages = vec![
+        ChainStage::Double,
+        ChainStage::Pitch,
+        ChainStage::Comp,
+        ChainStage::PreEq,
+        ChainStage::Nam(0),
+        ChainStage::Effect(0),
+        ChainStage::Gate,
+        ChainStage::Cab,
+        ChainStage::PostEq,
+    ];
+    let mut only = path(stages, 640.0, false, [true, false], vec![], false);
+    only.gate = StagePlacement::Output;
+    let (_, board) = fixture(vec![only]);
+    let row = &board.rows[0];
+    assert_eq!(row.tier, Tier::Two);
+    assert!(!row.back_in_well(), "narrow pedals keep the back on top");
+    assert_eq!(row.middle_scroll_max(), 0.0);
+    assert!(row
+        .pedals
+        .iter()
+        .all(|pedal| (pedal.rect.width() - super::NARROW.width).abs() < 0.5));
+}
+
+#[test]
+fn a_short_row_keeps_regular_pedals_in_a_medium_column() {
+    use crate::app::chain::ChainStage;
+    let simple = path(
+        vec![ChainStage::PreEq, ChainStage::Nam(0), ChainStage::Cab],
+        500.0,
+        false,
+        [true, false],
+        vec![],
+        false,
+    );
+    let (_, board) = fixture(vec![simple]);
+    let row = &board.rows[0];
+    assert!(row
+        .pedals
+        .iter()
+        .all(|pedal| (pedal.rect.width() - super::REGULAR.width).abs() < 0.5));
+}
+
+#[test]
+fn each_path_row_chooses_its_own_pedal_metrics() {
+    use crate::app::chain::ChainStage;
+    let simple = path(
+        vec![
+            ChainStage::Double,
+            ChainStage::Pitch,
+            ChainStage::Nam(0),
+            ChainStage::Cab,
+        ],
+        640.0,
+        false,
+        [true, false],
+        vec![],
+        false,
+    );
+    let complex_stages = vec![
+        ChainStage::Double,
+        ChainStage::Pitch,
+        ChainStage::Comp,
+        ChainStage::PreEq,
+        ChainStage::Nam(0),
+        ChainStage::Effect(0),
+        ChainStage::Gate,
+        ChainStage::Cab,
+        ChainStage::PostEq,
+    ];
+    let mut complex = path(complex_stages, 640.0, false, [true, false], vec![], false);
+    complex.gate = StagePlacement::Output;
+    let (_, board) = fixture(vec![simple, complex]);
+    let simple_row = &board.rows[0];
+    let complex_row = &board.rows[1];
+    assert!(simple_row
+        .pedals
+        .iter()
+        .all(|pedal| (pedal.rect.width() - super::REGULAR.width).abs() < 0.5));
+    assert!(complex_row
+        .pedals
+        .iter()
+        .all(|pedal| (pedal.rect.width() - super::NARROW.width).abs() < 0.5));
+    assert_eq!(complex_row.middle_scroll_max(), 0.0);
 }

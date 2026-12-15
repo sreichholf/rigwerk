@@ -239,11 +239,14 @@ pub(super) fn paint_pedal(
         let ring = led_colour(&DARK, false, led_hovered);
         painter.circle_stroke(led_centre, LED_R - 1.0, Stroke::new(1.0, ring));
     }
+    let state_font = font(Face::Sans, TypeRole::GridHeader);
+    let state = snap.state_word();
+    let state_room = (rect.width() - 30.0).max(0.0);
     painter.text(
-        pos2(rect.right() - 9.0, rect.top() + 16.0),
+        pos2(rect.right() - 8.0, rect.top() + 16.0),
         egui::Align2::RIGHT_CENTER,
-        snap.state_word(),
-        font(Face::Sans, TypeRole::GridHeader),
+        fit_text(ui, &state, &state_font, state_room),
+        state_font,
         ink,
     );
 
@@ -695,11 +698,18 @@ pub(super) fn paint_add(
         font(Face::Sans, TypeRole::Title),
         ink,
     );
+    let label_font = font(Face::Sans, TypeRole::Secondary);
+    let shown = fit_text(
+        ui,
+        label.as_ref(),
+        &label_font,
+        (rect.width() - 10.0).max(8.0),
+    );
     painter.text(
         pos2(rect.center().x, rect.center().y + 12.0),
         egui::Align2::CENTER_CENTER,
-        label.as_ref(),
-        font(Face::Sans, TypeRole::Secondary),
+        shown,
+        label_font,
         ink,
     );
     row_info(&response, egui::Role::Button, enabled, label, None, None);
