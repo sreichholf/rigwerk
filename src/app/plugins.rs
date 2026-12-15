@@ -819,6 +819,7 @@ impl RigWerkApp {
         self.set_page(crate::app::Page::Console);
         let _ = self.select_path(path);
         let count = self.engine.plugin_views(self.selected_path).len();
+        self.close_overlays();
         self.chrome.drawer = Some(Drawer::Browser);
         self.plugin_browser.path = self.selected_path;
         self.plugin_browser.position = position.min(count);
