@@ -55,12 +55,12 @@ shot() {
 | `browser.png` | `RIGWERK_DRAWER=browser shot browser.png` | the effect browser |
 | `tuner.png` | `RIGWERK_PAGE=tuner shot tuner.png` | the tuner screen |
 | `setup.png` | `RIGWERK_PAGE=setup shot setup.png` | Setup |
-| `console-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_PAGE=console shot console-1040x700.png` | the console at the minimum window size; the chain scrolls inside each strip with its count, and the latency line stays above the fader |
-| `tuner-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_PAGE=tuner shot tuner-1040x700.png` | the tuner at the minimum size: the pinned bar in two rows and the body scrolling above it |
-| `board-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_PAGE=board shot board-1040x700.png` | the board at the minimum size: both path names survive; the headers drop the meter and value, DSP, *Bypass all* and *Source* |
-| `output-sheet-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_SHEET=output shot output-sheet-1040x700.png` | the output sheet above the status bar, its body scrolling with the fade and count |
-| `browser-1040x700.png` | `RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_DRAWER=browser shot browser-1040x700.png` | the browser between the title and status bars, the scrim over the body |
-| `issues-1040x700.png` | `RIGWERK_ROUTING_SETUP=live3 RIGWERK_SCREENSHOT_SIZE=1040x700 RIGWERK_DRAWER=issues shot issues-1040x700.png` | the unrouted Stream path's warning, with two lines of detail, the drawer between the bars |
+| `console-1280x720.png` | `RIGWERK_SCREENSHOT_SIZE=1280x720 RIGWERK_PAGE=console shot console-1280x720.png` | the console at the minimum window size; the chain scrolls inside each strip with its count, and the latency line stays above the fader |
+| `tuner-1280x720.png` | `RIGWERK_SCREENSHOT_SIZE=1280x720 RIGWERK_PAGE=tuner shot tuner-1280x720.png` | the tuner at the minimum size: the pinned bar on one row and the body scrolling above it |
+| `board-1280x720.png` | `RIGWERK_SCREENSHOT_SIZE=1280x720 RIGWERK_PAGE=board shot board-1280x720.png` | the board at the minimum size: both path names survive; the headers drop the meter and value, DSP, *Bypass all* and *Source* |
+| `output-sheet-1280x720.png` | `RIGWERK_SCREENSHOT_SIZE=1280x720 RIGWERK_SHEET=output shot output-sheet-1280x720.png` | the output sheet above the status bar, its body scrolling with the fade and count |
+| `browser-1280x720.png` | `RIGWERK_SCREENSHOT_SIZE=1280x720 RIGWERK_DRAWER=browser shot browser-1280x720.png` | the browser between the title and status bars, the scrim over the body |
+| `issues-1280x720.png` | `RIGWERK_ROUTING_SETUP=live3 RIGWERK_SCREENSHOT_SIZE=1280x720 RIGWERK_DRAWER=issues shot issues-1280x720.png` | the unrouted Stream path's warning, with two lines of detail, the drawer between the bars |
 
 The `live3` setup gives the issues drawer something to show: its unmuted
 Stream path plays into no output.  A showcase shot has no issues on a
