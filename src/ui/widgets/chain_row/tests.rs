@@ -1,6 +1,6 @@
 use super::{
-    add_effect_row, bypass_all, chain_event, chain_row, curve_db, effects_header, ChainEvent,
-    ChainMark, ChainRow, RowMenu,
+    add_effect_row, bypass_all, chain_event, chain_row, curve_db, effects_header,
+    effects_header_fit, ChainEvent, ChainMark, ChainRow, RowMenu,
 };
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
 use eframe::egui::{self, accesskit::Toggled};
@@ -446,6 +446,111 @@ fn a_switched_row_reads_on_and_off_not_bypassed() {
         Some(Toggled::False),
         "its LED switches it, it does not bypass it"
     );
+}
+
+#[test]
+fn the_effects_header_drops_latency_before_it_covers_bypass_all() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut on = true;
+    let output = run_frame(&ctx, test_input(None), |ui| {
+        ui.allocate_ui(egui::vec2(156.0, 32.0), |ui| {
+            effects_header(ui, 2, "10 ms", &mut on);
+        });
+    });
+    let texts: Vec<(String, egui::Rect)> = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => Some((
+                text.galley.text().to_owned(),
+                text.galley.rect.translate(text.pos.to_vec2()),
+            )),
+            _ => None,
+        })
+        .collect();
+    let (_, heading) = texts
+        .iter()
+        .find(|(text, _)| text.starts_with("Eff") && text != "Bypass all")
+        .unwrap_or_else(|| panic!("no heading in {texts:?}"));
+    let (_, bypass) = texts
+        .iter()
+        .find(|(text, _)| text == "Bypass all")
+        .unwrap_or_else(|| panic!("no bypass in {texts:?}"));
+    assert!(
+        !texts.iter().any(|(text, _)| text == "10 ms"),
+        "the latency stayed in the narrow header: {texts:?}"
+    );
+    for (_, rect) in &texts {
+        assert!(rect.left() >= 0.0 && rect.right() <= 156.5, "{rect:?}");
+    }
+    assert!(heading.right() <= bypass.left(), "{heading:?} {bypass:?}");
+    let tree = output.platform_output.accesskit_update.expect("tree");
+    assert_eq!(
+        node_named(&tree, "Effects 2").value(),
+        Some("10 ms"),
+        "the hidden latency stays in the heading's value"
+    );
+}
+
+#[test]
+fn a_narrow_effects_header_keeps_the_full_heading_for_readers() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut on = true;
+    let output = run_frame(&ctx, test_input(None), |ui| {
+        ui.allocate_ui(egui::vec2(90.0, 32.0), |ui| {
+            effects_header(ui, 2, "10 ms", &mut on);
+        });
+    });
+    let shown: Vec<String> = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect();
+    assert!(shown.iter().any(|text| text.ends_with('…')), "{shown:?}");
+    let tree = output.platform_output.accesskit_update.expect("tree");
+    assert_eq!(node_named(&tree, "Effects 2").role(), egui::Role::Heading);
+    assert_eq!(node_named(&tree, "Effects 2").value(), Some("10 ms"));
+}
+
+#[test]
+fn the_effects_header_budget_drops_latency_in_every_language_at_156() {
+    let ctx = egui::Context::default();
+    let _ = run_frame(&ctx, test_input(None), |ui| {
+        for locale in ["en", "de", "es"] {
+            let heading = t!("widgets.chain.effects", count = 2, locale = locale).into_owned();
+            let latency = "10 ms";
+            let bypass = t!("widgets.chain.bypass_all", locale = locale).into_owned();
+            let heading_font = crate::ui::theme::font(
+                crate::ui::fonts::Face::Sans,
+                crate::ui::theme::TypeRole::Body,
+            );
+            let latency_font = crate::ui::theme::font(
+                crate::ui::fonts::Face::Mono,
+                crate::ui::theme::TypeRole::Secondary,
+            );
+            let bypass_font = crate::ui::theme::font(
+                crate::ui::fonts::Face::Sans,
+                crate::ui::theme::TypeRole::Control,
+            );
+            let fit = effects_header_fit(
+                156.0,
+                crate::ui::widgets::text_width(ui, &heading, &heading_font),
+                crate::ui::widgets::text_width(ui, latency, &latency_font),
+                crate::ui::widgets::text_width(ui, &bypass, &bypass_font) + 20.0,
+                6.0,
+            );
+            assert!(!fit.show_latency, "{locale} kept the latency");
+            assert!(
+                fit.heading_room > 0.0,
+                "{locale} left no room for the heading"
+            );
+        }
+    });
 }
 
 #[test]

@@ -10,7 +10,9 @@ use crate::ui::fonts::Face;
 use crate::ui::theme::{
     dash_colour, font, led_colour, palette, row_fill, tune_ghost_visuals, with_alpha, TypeRole,
 };
-use crate::ui::widgets::{clickable_surface, disabled_reason, palette_focus, row_info};
+use crate::ui::widgets::{
+    clickable_surface, disabled_reason, fit_text, palette_focus, row_info, text_width,
+};
 use rigwerk_audio::EqSettings;
 
 /// Row height, fixed so a chain can scroll by rows.
@@ -582,6 +584,27 @@ pub(crate) fn bypass_all(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     super::chip::chip(ui, on, &t!("widgets.chain.bypass_all"))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct EffectsHeaderFit {
+    show_latency: bool,
+    heading_room: f32,
+}
+
+fn effects_header_fit(
+    available: f32,
+    heading_w: f32,
+    latency_w: f32,
+    bypass_w: f32,
+    gap: f32,
+) -> EffectsHeaderFit {
+    let show_latency =
+        latency_w > 0.0 && heading_w + gap + latency_w + gap + bypass_w <= available + 0.5;
+    EffectsHeaderFit {
+        show_latency,
+        heading_room: (available - bypass_w - gap).max(0.0),
+    }
+}
+
 /// The effects heading: *Effects n*, the group's latency, and [`bypass_all`].
 pub(crate) fn effects_header(
     ui: &mut egui::Ui,
@@ -591,10 +614,28 @@ pub(crate) fn effects_header(
 ) -> egui::Response {
     let colours = palette(ui.ctx());
     let heading_text = t!("widgets.chain.effects", count = count).into_owned();
+    let heading_font = font(Face::Sans, TypeRole::Body);
+    let latency_font = font(Face::Mono, TypeRole::Secondary);
+    let bypass_text = t!("widgets.chain.bypass_all").into_owned();
+    let gap = 6.0;
+    let latency_w = if latency.is_empty() {
+        0.0
+    } else {
+        text_width(ui, latency, &latency_font)
+    };
+    let fit = effects_header_fit(
+        ui.available_width(),
+        text_width(ui, &heading_text, &heading_font),
+        latency_w,
+        super::chip_width(ui, &bypass_text),
+        gap,
+    );
+    let shown_heading = fit_text(ui, &heading_text, &heading_font, fit.heading_room);
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
         let heading = ui.label(
-            egui::RichText::new(heading_text.clone())
-                .font(font(Face::Sans, TypeRole::Body))
+            egui::RichText::new(shown_heading)
+                .font(heading_font)
                 .color(colours.text),
         );
         row_info(
@@ -605,13 +646,18 @@ pub(crate) fn effects_header(
             None,
             Some(latency.to_owned()),
         );
-        ui.label(
-            egui::RichText::new(latency)
-                .font(font(Face::Mono, TypeRole::Secondary))
-                .color(colours.text2),
-        );
+        if !fit.show_latency && !latency.is_empty() {
+            let _ = heading.on_hover_text(latency);
+        }
+        if fit.show_latency {
+            ui.label(
+                egui::RichText::new(latency)
+                    .font(latency_font)
+                    .color(colours.text2),
+            );
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            bypass_all(ui, bypassed)
+            super::chip::chip(ui, bypassed, &bypass_text)
         })
         .inner
     })

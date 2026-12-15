@@ -23,7 +23,7 @@ pub(crate) use chain_row::{
     effects_header, row_menu, ChainEvent, ChainMark, ChainRow, EffectDrag, NamDrag, RowMenu,
     CHAIN_ROW_H,
 };
-pub(crate) use chip::chip;
+pub(crate) use chip::{chip, chip_width};
 pub(crate) use db::format_db;
 pub(crate) use dot::path_dot;
 pub(crate) use fader::{

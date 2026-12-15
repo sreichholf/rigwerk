@@ -723,7 +723,9 @@ Right: time and preferences.
   Alt+↑/↓ moves the focused row.  Moving an effect closes its open editor,
   as moving an effect does; the hover on the drag handle says so.
 - The effects header: *Effects n*, the group's latency, and *Bypass all*
-  (lit with the accent while on).
+  (lit with the accent while on).  On a narrow strip the latency drops
+  first, then the heading shortens with an ellipsis while screen readers
+  keep the full heading and latency.
 - *+ Add effect* (dashed) is the last row.  It opens the browser for that
   position.  At 32 effects it is disabled with *32 effects is the most*.
 - With *Hide disabled* on, the chain lists only stages that pass signal.
