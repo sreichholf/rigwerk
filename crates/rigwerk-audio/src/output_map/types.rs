@@ -217,18 +217,6 @@ impl MapPreset {
             _ => &[Stereo12, Stereo34, BothPairs, MonoToAll, Swap, Clear],
         }
     }
-
-    /// The button text.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Stereo12 => "Out 1/2",
-            Self::Stereo34 => "Out 3/4",
-            Self::BothPairs => "Out 1/2 + 3/4",
-            Self::MonoToAll => "Mono to all",
-            Self::Swap => "Swap L/R",
-            Self::Clear => "Clear",
-        }
-    }
 }
 
 /// What a device channel that no mix side reaches gets.

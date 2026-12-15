@@ -32,6 +32,17 @@ const MIN_TWO_COLUMNS_W: f32 = 760.0;
 /// Gain reduction the bar spans.
 const LIMITER_RANGE_DB: f32 = 12.0;
 
+fn map_preset_label(preset: MapPreset) -> std::borrow::Cow<'static, str> {
+    match preset {
+        MapPreset::Stereo12 => t!("sheets.output.preset_stereo12"),
+        MapPreset::Stereo34 => t!("sheets.output.preset_stereo34"),
+        MapPreset::BothPairs => t!("sheets.output.preset_both_pairs"),
+        MapPreset::MonoToAll => t!("sheets.output.preset_mono_to_all"),
+        MapPreset::Swap => t!("sheets.output.preset_swap"),
+        MapPreset::Clear => t!("common.clear"),
+    }
+}
+
 impl RigWerkApp {
     /// `0` is the clock output.
     pub(crate) fn output_sheet(&mut self, ui: &mut egui::Ui, device: usize) {
@@ -641,7 +652,7 @@ impl RigWerkApp {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             for option in MapPreset::available(channels) {
-                if chip(ui, &mut false, option.label()).clicked() {
+                if chip(ui, &mut false, &map_preset_label(*option)).clicked() {
                     preset = Some(*option);
                 }
             }

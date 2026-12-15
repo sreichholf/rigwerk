@@ -3137,3 +3137,10 @@ fn the_hide_disabled_choice_round_trips() {
     assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
     assert!(loaded.preferences.expect("readable").hide_disabled);
 }
+
+#[test]
+fn a_fresh_install_names_its_session_from_the_catalogue() {
+    let preferences = Preferences::default();
+    assert_eq!(preferences.session_name, t!("app.session.default_name"));
+    assert_eq!(preferences.session_name, "My guitar rig");
+}

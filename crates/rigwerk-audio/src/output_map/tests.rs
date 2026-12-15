@@ -653,9 +653,6 @@ pub fn presets_fit_the_channel_count() {
             &[Stereo12, Stereo34, BothPairs, MonoToAll, Swap, Clear]
         );
     }
-    assert_eq!(Stereo12.label(), "Out 1/2");
-    assert_eq!(Stereo34.label(), "Out 3/4");
-    assert_eq!(BothPairs.label(), "Out 1/2 + 3/4");
 }
 
 #[cfg_attr(not(all(feature = "test-support", not(test))), test)]

@@ -1005,3 +1005,11 @@ fn close_setup_clears_the_device_list_filters() {
     assert!(app.chrome.input_device_filter.is_empty());
     assert!(app.chrome.output_device_filter.is_empty());
 }
+
+#[test]
+fn a_fresh_session_is_named_in_the_resolved_language() {
+    let mut app = blank_app();
+    app.language = "de";
+    app.name_fresh_session();
+    assert_eq!(app.session_name, "Mein Gitarren-Setup");
+}

@@ -198,13 +198,18 @@ fn default_ui_size() -> f32 {
     UI_SIZE_DEFAULT
 }
 
+/// The name a fresh install starts with, in the interface language.
+pub(crate) fn default_session_name() -> String {
+    t!("app.session.default_name").into_owned()
+}
+
 impl Default for Preferences {
     fn default() -> Self {
         Self {
             schema_version: PREFERENCES_SCHEMA,
             auto_start_bridge: false,
             sessions: Vec::new(),
-            session_name: "My guitar rig".to_owned(),
+            session_name: default_session_name(),
             page: "console".to_owned(),
             console_board: false,
             hide_disabled: false,
