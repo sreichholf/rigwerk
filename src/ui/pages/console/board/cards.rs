@@ -357,11 +357,16 @@ fn level_row(
         );
         if let Some(on) = mute {
             let response = super::super::toggle_visual(ui, on, "M");
-            row_info(&response, egui::Role::Button, true, "M", Some(on), None);
-            if response
-                .on_hover_text(t!("common.mute_name", name = name))
-                .clicked()
-            {
+            let mute_name = t!("common.mute_name", name = name).to_string();
+            row_info(
+                &response,
+                egui::Role::Button,
+                true,
+                mute_name.clone(),
+                Some(on),
+                None,
+            );
+            if response.on_hover_text(mute_name).clicked() {
                 event.mute = true;
             }
         }

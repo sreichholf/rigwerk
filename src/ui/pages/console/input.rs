@@ -7,7 +7,7 @@ use crate::app::screen::{SetupSection, Sheet};
 use crate::app::settings::{rate_label, INPUT_GAIN_MAX_DB, INPUT_GAIN_MIN_DB};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{control_face, font, palette, TypeRole};
+use crate::ui::theme::{control_face, focus_ring, font, palette, TypeRole, FOCUS_RING_RADIUS};
 use crate::ui::widgets::{
     asio_panel_chip, chip, disabled_reason, fit_text, horizontal_meter, key_steps, lit_button,
     lit_button_width, palette_focus, popover, row_info, slider_access, text_width, FaderRange,
@@ -448,6 +448,14 @@ impl RigWerkApp {
             None,
             label,
         );
+        if response.has_focus() {
+            ui.painter().with_clip_rect(rect.expand(1.0)).rect_stroke(
+                rect,
+                CornerRadius::same(FOCUS_RING_RADIUS),
+                focus_ring(palette(ui.ctx())),
+                egui::StrokeKind::Inside,
+            );
+        }
         response.on_hover_text(t!("console.input.scope_hover"))
     }
 

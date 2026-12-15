@@ -17,8 +17,8 @@ use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{
-    fader, fader_height, fader_rail, fit_text, format_pan, lit_button, paint_legend, pan_knob,
-    path_dot, popover, row_info, vertical_meter, FaderRange, MeterChannel, LEGEND_REACH,
+    fader, fader_height, fader_rail, fit_text, format_pan, lit_button, paint_legend, palette_focus,
+    pan_knob, path_dot, popover, row_info, vertical_meter, FaderRange, MeterChannel, LEGEND_REACH,
     PAN_KNOB_W, UNITY_TICK_HALF_W,
 };
 use rigwerk_audio::MAX_PATHS;
@@ -583,6 +583,7 @@ fn add_column(
         None,
         None,
     );
+    palette_focus(ui, &response, rect);
     response
 }
 

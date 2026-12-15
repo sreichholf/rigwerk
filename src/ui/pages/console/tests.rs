@@ -734,3 +734,12 @@ fn a_dismissed_path_menu_drops_its_rename_draft() {
         "an external rename left the old draft"
     );
 }
+
+#[test]
+fn the_board_names_the_master_mute_with_its_hover_text() {
+    let mut app = blank_app();
+    app.chrome.board = true;
+    let tree = accesskit_frame(|ui| app.console_page(ui));
+    let mute = node_named(&tree, "Mute Master");
+    assert_eq!(mute.role(), eframe::egui::Role::Button);
+}
