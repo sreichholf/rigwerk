@@ -504,9 +504,9 @@ impl RigWerkApp {
     /// Esc closes the innermost overlay, then leaves the tuner.  The drawer
     /// is a `Foreground` area over the `Middle` windows, so it closes first;
     /// then the one `Middle` window that can be up, About or the sheet, since
-    /// opening either closes the other.  The calibration window is not here:
-    /// it consumes its own Escape in the window itself (`ui/calibration.rs`),
-    /// before this runs.
+    /// opening either closes the other.  The modal calibration window is not
+    /// here: it consumes its own Escape (`ui/calibration.rs`), before this
+    /// runs.
     pub(crate) fn close_innermost(&mut self) -> bool {
         if self.chrome.drawer.is_some() {
             self.close_drawer();

@@ -472,6 +472,23 @@ fn ctrl_f_on_setup_opens_the_browser_on_the_console() {
 }
 
 #[test]
+fn the_calibration_panel_keeps_shell_shortcuts() {
+    let mut app = blank_app();
+    app.calibration.open = true;
+    press(&mut app, Key::F, Modifiers::COMMAND);
+    assert_eq!(app.chrome.drawer, None, "Ctrl+F opened the browser");
+    press(&mut app, Key::T, Modifiers::COMMAND);
+    assert_eq!(app.page, Page::Console, "Ctrl+T left the console");
+    press(&mut app, Key::Comma, Modifiers::COMMAND);
+    assert_eq!(app.page, Page::Console, "Ctrl+, opened Setup");
+    press(&mut app, Key::S, Modifiers::COMMAND.plus(Modifiers::SHIFT));
+    assert!(
+        !app.chrome.open_session_menu,
+        "Ctrl+Shift+S opened the menu"
+    );
+}
+
+#[test]
 fn leaving_setup_for_the_tuner_clears_its_section_and_filters() {
     let mut app = blank_app();
     app.open_setup(SetupSection::Clock);

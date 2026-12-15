@@ -203,7 +203,6 @@ impl eframe::App for RigWerkApp {
                 });
         }
 
-        self.calibration_window(&ctx);
         self.dsp_restart_window(&ctx);
         self.bridge_alert_window(&ctx);
 
@@ -238,6 +237,7 @@ impl eframe::App for RigWerkApp {
 
         self.sheet_host(&ctx, body);
         self.drawer_host(&ctx, body);
+        self.calibration_window(&ctx);
         self.handle_shell_keys(&ctx);
         self.cancel_confirm_after_press(&ctx);
     }
@@ -310,9 +310,9 @@ impl RigWerkApp {
         }
     }
 
-    /// A text field keeps the keys.
+    /// A text field or the modal calibration panel keeps the keys.
     pub(crate) fn handle_shell_keys(&mut self, ctx: &egui::Context) {
-        if ctx.text_edit_focused() {
+        if self.calibration.open || ctx.text_edit_focused() {
             return;
         }
         let (escape, save_as, save, tuner, setup, find) = ctx.input_mut(|input| {

@@ -9,7 +9,8 @@ use crate::app::blank_app;
 use crate::app::calibration::CalibrationPhase;
 use crate::app::latency::LoopbackKind;
 use crate::app::screen::{ConfirmAction, Drawer, Sheet};
-use crate::ui::widgets::{run_frame, test_input};
+use crate::app::Page;
+use crate::ui::widgets::{node_named, run_frame, test_input};
 
 #[test]
 fn an_armed_confirm_survives_the_frame_that_armed_it() {
@@ -180,4 +181,92 @@ fn escape_closes_a_popup_before_the_sheet() {
 
     frame(&mut app, true, false);
     assert_eq!(app.chrome.sheet, None, "a second Escape closes the sheet");
+}
+
+/// The calibration panel is modal, so the title bar behind its backdrop
+/// cannot be clicked.
+#[test]
+fn the_calibration_panel_blocks_the_title_bar() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut app = blank_app();
+    app.calibration.open = true;
+    let mut frame = eframe::Frame::_new_kittest();
+    let output = run_frame(&ctx, test_input(None), |ui| {
+        app.ui(ui, &mut frame);
+    });
+    let tree = output
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let bounds = node_named(&tree, "Tuner").bounds().expect("Tuner bounds");
+    let at = egui::pos2(
+        ((bounds.x0 + bounds.x1) / 2.0) as f32,
+        ((bounds.y0 + bounds.y1) / 2.0) as f32,
+    );
+    let _ = run_frame(&ctx, test_input(None), |ui| {
+        app.ui(ui, &mut frame);
+    });
+    let mut input = test_input(None);
+    input.events.push(egui::Event::PointerMoved(at));
+    input.events.push(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::default(),
+    });
+    input.events.push(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::default(),
+    });
+    let _ = run_frame(&ctx, input, |ui| {
+        app.ui(ui, &mut frame);
+    });
+    assert_eq!(app.page, Page::Console, "the modal backdrop blocked Tuner");
+}
+
+#[test]
+fn a_popup_keeps_escape_over_the_calibration_panel() {
+    let ctx = egui::Context::default();
+    crate::ui::theme::configure_style(&ctx);
+    let mut app = blank_app();
+    app.calibration.open = true;
+
+    let frame = |app: &mut crate::app::RigWerkApp, escape: bool, open: bool| {
+        let mut input = test_input(escape.then_some(Key::Escape));
+        if escape {
+            input.events.push(egui::Event::Key {
+                key: Key::Escape,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+        let mut id = None;
+        let _ = run_frame(&ctx, input, |ui| {
+            let button = ui.button("Menu");
+            let popup = egui::Popup::default_response_id(&button);
+            id = Some(popup);
+            if open {
+                egui::Popup::open_id(ui.ctx(), popup);
+            }
+            let _ = egui::Popup::menu(&button).show(|ui| {
+                ui.label("Item");
+            });
+            app.calibration_window(ui.ctx());
+        });
+        id.expect("popup id")
+    };
+
+    let id = frame(&mut app, false, true);
+    assert!(egui::Popup::is_id_open(&ctx, id), "the popup opened");
+    frame(&mut app, true, false);
+    assert!(
+        !egui::Popup::is_id_open(&ctx, id),
+        "Escape closed the popup"
+    );
+    assert!(app.calibration.open, "the popup took Escape, not the panel");
 }
