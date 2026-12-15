@@ -38,3 +38,18 @@ fn alignment_follows_the_switch_and_the_trims() {
     assert!(!app.device_alignment(1).unwrap().align);
     assert!(app.device_alignment(2).is_none());
 }
+
+#[test]
+fn the_spread_is_the_real_arrival_range_not_the_added_delay() {
+    use super::DeviceAlignment;
+
+    let alignment = DeviceAlignment {
+        arrival_ms: [Some(2.0), Some(5.0), Some(3.5), None],
+        ..DeviceAlignment::default()
+    };
+    assert_eq!(alignment.spread_ms(&[0, 1]), Some(3.0));
+    assert_eq!(alignment.spread_ms(&[0, 1, 2]), Some(3.0));
+    assert_eq!(alignment.spread_ms(&[0]), Some(0.0));
+    assert_eq!(alignment.spread_ms(&[3]), None);
+    assert_eq!(alignment.spread_ms(&[]), None);
+}

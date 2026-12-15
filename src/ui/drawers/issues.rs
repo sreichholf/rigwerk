@@ -126,6 +126,12 @@ impl RigWerkApp {
     pub(crate) fn issues_strip(&mut self, ui: &mut egui::Ui, _width: f32) {
         let view = self.issue_view();
         if view.is_empty() {
+            let colours = palette(ui.ctx());
+            ui.label(
+                RichText::new(t!("issues.empty.all"))
+                    .font(font(Face::Sans, TypeRole::Body))
+                    .color(colours.text2),
+            );
             return;
         }
         let colours = palette(ui.ctx());

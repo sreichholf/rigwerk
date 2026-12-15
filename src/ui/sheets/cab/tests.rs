@@ -1,4 +1,5 @@
 use eframe::egui;
+use eframe::App as _;
 use egui::{pos2, Event, Modifiers, Pos2};
 
 use crate::app::{blank_app, RigWerkApp};
@@ -30,6 +31,20 @@ fn tree(ctx: &egui::Context, app: &mut RigWerkApp) -> egui::accesskit::TreeUpdat
     let mut input = test_input(None);
     input.events.clear();
     run_frame(ctx, input, |ui| app.cab_sheet(ui, 0))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree")
+}
+
+fn app_frame(
+    ctx: &egui::Context,
+    app: &mut RigWerkApp,
+    events: Vec<Event>,
+) -> egui::accesskit::TreeUpdate {
+    let mut input = test_input(None);
+    input.events = events;
+    let mut frame = eframe::Frame::_new_kittest();
+    run_frame(ctx, input, |ui| app.ui(ui, &mut frame))
         .platform_output
         .accesskit_update
         .expect("accesskit tree")
@@ -149,9 +164,62 @@ fn a_space_in_the_impulse_folder_survives_the_keystroke() {
     app.open_sheet(crate::app::screen::Sheet::Cab { path: 0 });
     click(&ctx, &mut app, "Impulses folder");
     type_chars(&ctx, &mut app, "A B");
-    assert_eq!(app.cab_folder, "A B");
+    assert_eq!(app.cab_folder, "", "typed characters are a draft");
+    assert!(any_text(&tree(&ctx, &mut app), "A B"));
     click(&ctx, &mut app, "None");
     assert_eq!(app.cab_folder, "A B");
+}
+
+#[test]
+fn escape_drops_the_impulse_folder_draft_without_closing_the_sheet() {
+    let ctx = styled();
+    let mut app = blank_app();
+    let sheet = crate::app::screen::Sheet::Cab { path: 0 };
+    app.open_sheet(sheet);
+    let _ = app_frame(&ctx, &mut app, Vec::new());
+    let tree = app_frame(&ctx, &mut app, Vec::new());
+    let at = centre(&tree, "Impulses folder");
+    app_frame(
+        &ctx,
+        &mut app,
+        vec![
+            Event::PointerMoved(at),
+            Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
+        ],
+    );
+    app_frame(
+        &ctx,
+        &mut app,
+        vec![Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::default(),
+        }],
+    );
+    for ch in "A B".chars() {
+        app_frame(&ctx, &mut app, vec![Event::Text(ch.to_string())]);
+    }
+    app_frame(
+        &ctx,
+        &mut app,
+        vec![Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        }],
+    );
+    let tree = app_frame(&ctx, &mut app, Vec::new());
+    assert_eq!(app.chrome.sheet, Some(sheet), "Escape closed the sheet");
+    assert_eq!(app.cab_folder, "", "Escape committed the draft");
+    assert!(!any_text(&tree, "A B"), "Escape kept the draft on screen");
 }
 
 #[test]

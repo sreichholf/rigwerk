@@ -7,16 +7,16 @@ use crate::ui::fonts::Face;
 use crate::ui::theme::{control_face, font, palette, TypeRole};
 use crate::ui::widgets::{palette_focus, row_info};
 
+pub(crate) fn chip_width(ui: &egui::Ui, label: &str) -> f32 {
+    let text_font = font(Face::Sans, TypeRole::Control);
+    super::text_width(ui, label, &text_font) + 20.0
+}
+
 pub(crate) fn chip(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
     let colours = palette(ui.ctx());
     let text_font = font(Face::Sans, TypeRole::Control);
-    let text_w = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), text_font.clone(), colours.text)
-        .size()
-        .x;
     let (rect, mut response) =
-        ui.allocate_exact_size(Vec2::new(text_w + 20.0, 32.0), Sense::click());
+        ui.allocate_exact_size(Vec2::new(chip_width(ui, label), 32.0), Sense::click());
     let (fill, stroke, ink) = control_face(
         colours,
         *on,

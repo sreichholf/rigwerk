@@ -168,3 +168,14 @@ fn the_strip_scope_at_true_scale_has_no_label() {
     });
     assert_eq!(node_named(&tree, "Scope").value(), None);
 }
+
+#[test]
+fn the_strip_scope_reads_demo_on_the_demo_device() {
+    let mut app = blank_app();
+    app.engine.state = EngineState::Preview;
+    app.meters.scope_zoom_db = 18.0;
+    let tree = accesskit_frame(|ui| {
+        app.mini_scope(ui);
+    });
+    assert_eq!(node_named(&tree, "Scope").value(), Some("Demo"));
+}

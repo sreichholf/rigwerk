@@ -36,7 +36,12 @@ struct LevelEvent {
 }
 
 pub(super) fn input(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
-    let mut body = card_body(ui, rect);
+    let colours = palette(ui.ctx());
+    // Reserve the card background before its controls, then fit it to the
+    // content the body used instead of the whole board height.
+    let background = ui.painter().add(egui::Shape::Noop);
+    let inner = rect.shrink2(Vec2::new(10.0, 8.0));
+    let mut body = card_inner(ui, inner);
     if app.file_input.is_file() {
         app.input_file_name(&mut body);
     } else {
@@ -44,7 +49,6 @@ pub(super) fn input(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
     }
     // Each button sits on its jack's row, and a trace runs from it to the
     // jack, so the cables say which channel they carry.
-    let colours = palette(ui.ctx());
     let rows = channel_rects(&rect);
     for (index, row) in rows.iter().enumerate() {
         let mut row_ui = body.new_child(
@@ -95,6 +99,12 @@ pub(super) fn input(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
     if let Some(gain) = event.level {
         app.set_input_gain(gain);
     }
+    let bottom = (body.min_rect().bottom() + 8.0).clamp(rect.top() + 40.0, rect.bottom());
+    let card = Rect::from_min_max(rect.min, egui::pos2(rect.right(), bottom));
+    ui.painter().set(
+        background,
+        paint::card_shape(card, colours.strip, colours.line, 10),
+    );
 }
 
 pub(super) fn master(app: &mut RigWerkApp, ui: &mut egui::Ui, rect: Rect) {
@@ -357,11 +367,16 @@ fn level_row(
         );
         if let Some(on) = mute {
             let response = super::super::toggle_visual(ui, on, "M");
-            row_info(&response, egui::Role::Button, true, "M", Some(on), None);
-            if response
-                .on_hover_text(t!("common.mute_name", name = name))
-                .clicked()
-            {
+            let mute_name = t!("common.mute_name", name = name).to_string();
+            row_info(
+                &response,
+                egui::Role::Button,
+                true,
+                mute_name.clone(),
+                Some(on),
+                None,
+            );
+            if response.on_hover_text(mute_name).clicked() {
                 event.mute = true;
             }
         }
@@ -374,6 +389,10 @@ fn card_body(ui: &mut egui::Ui, rect: Rect) -> egui::Ui {
     ui.allocate_rect(rect, Sense::hover());
     paint::card(ui, rect, colours.strip, colours.line, 10);
     let inner = rect.shrink2(Vec2::new(10.0, 8.0));
+    card_inner(ui, inner)
+}
+
+fn card_inner(ui: &mut egui::Ui, inner: Rect) -> egui::Ui {
     let mut body = ui.new_child(
         UiBuilder::new()
             .max_rect(inner)

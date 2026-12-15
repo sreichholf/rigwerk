@@ -11,12 +11,12 @@ use egui::{Stroke, Vec2};
 
 use super::DensityStep;
 use crate::app::chain::ChainStage;
-use crate::app::screen::{format_ms, Sheet};
+use crate::app::screen::{format_ms, ConfirmAction, Sheet};
 use crate::app::RigWerkApp;
 use crate::ui::theme::palette;
 use crate::ui::widgets::{
-    add_effect_row, chain_event, chain_row, effects_header, format_db, scroll_fade, ChainEvent,
-    ChainMark, ChainRow, EffectDrag, NamDrag, CHAIN_ROW_H,
+    add_effect_row, chain_event, chain_held, chain_row, effects_header, format_db, scroll_fade,
+    ChainEvent, ChainMark, ChainRow, EffectDrag, NamDrag, CHAIN_ROW_H,
 };
 use rigwerk_audio::{NamPosition, StagePlacement, MAX_EFFECTS};
 
@@ -573,6 +573,8 @@ impl RigWerkApp {
                     show_curve,
                     sample_rate: rate,
                     menu: crate::ui::widgets::RowMenu::Nam,
+                    remove_armed: self
+                        .confirm_armed(ConfirmAction::RemoveNamBlock(slot, row.index)),
                     warn: heaviest == Some(row.index),
                 },
             );
@@ -594,6 +596,9 @@ impl RigWerkApp {
                 if drag.0 != row.index {
                     moved = Some((drag.0, row.index));
                 }
+            }
+            if chain_held(&response) {
+                self.hold_confirm();
             }
             self.chain_row_event(slot, stage, chain_event(&response), on);
         }
@@ -645,9 +650,13 @@ impl RigWerkApp {
                     ChainStage::Nam(_) => crate::ui::widgets::RowMenu::None,
                     _ => crate::ui::widgets::RowMenu::Builtin,
                 },
+                remove_armed: false,
                 warn: false,
             },
         );
+        if chain_held(&response) {
+            self.hold_confirm();
+        }
         self.chain_row_event(slot, stage, chain_event(&response), on);
     }
 
@@ -704,6 +713,8 @@ impl RigWerkApp {
                             show_curve,
                             sample_rate: rate,
                             menu: crate::ui::widgets::RowMenu::Effect,
+                            remove_armed: self
+                                .confirm_armed(ConfirmAction::RemoveEffect(slot, index)),
                             warn: false,
                         },
                     );
@@ -725,6 +736,9 @@ impl RigWerkApp {
                         if drag.0 != index {
                             moved = Some((drag.0, index));
                         }
+                    }
+                    if chain_held(&response) {
+                        self.hold_confirm();
                     }
                     if let Some(event) = chain_event(&response) {
                         events.push((index, event, !view.bypass));
@@ -840,7 +854,9 @@ impl RigWerkApp {
             }
             (ChainEvent::MoveUp, ChainStage::Effect(index)) => self.move_effect(slot, index, -1),
             (ChainEvent::MoveDown, ChainStage::Effect(index)) => self.move_effect(slot, index, 1),
-            (ChainEvent::Remove, ChainStage::Effect(index)) => self.remove_effect(slot, index),
+            (ChainEvent::Remove, ChainStage::Effect(index)) => {
+                let _ = self.request_remove_effect(slot, index);
+            }
             (ChainEvent::MoveUp, ChainStage::Nam(index)) => {
                 self.move_nam_block(slot, index, -1);
             }
@@ -848,7 +864,7 @@ impl RigWerkApp {
                 self.move_nam_block(slot, index, 1);
             }
             (ChainEvent::Remove, ChainStage::Nam(index)) => {
-                self.remove_nam_block(slot, index);
+                let _ = self.request_remove_nam_block(slot, index);
             }
             (ChainEvent::Remove, stage) => self.set_path_presence(slot, stage, false),
             _ => {}

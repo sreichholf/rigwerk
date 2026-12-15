@@ -49,6 +49,8 @@ pub(super) struct StageSnap {
     /// The empty NAM stack's way into its sheet: nothing to bypass, move or
     /// remove.
     pub(super) empty: bool,
+    /// This pedal's remove menu item is armed for a second click.
+    pub(super) remove_armed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,10 +137,10 @@ pub(super) fn paint_pedal(
     slot: usize,
     id: egui::Id,
     clip: Rect,
-) -> Option<PedalEvent> {
+) -> (Option<PedalEvent>, bool) {
     let visible = rect.intersect(clip);
     if !visible.is_positive() {
-        return None;
+        return (None, false);
     }
     let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
     let radius = CornerRadius::same(8);
@@ -237,11 +239,14 @@ pub(super) fn paint_pedal(
         let ring = led_colour(&DARK, false, led_hovered);
         painter.circle_stroke(led_centre, LED_R - 1.0, Stroke::new(1.0, ring));
     }
+    let state_font = font(Face::Sans, TypeRole::GridHeader);
+    let state = snap.state_word();
+    let state_room = (rect.width() - 30.0).max(0.0);
     painter.text(
-        pos2(rect.right() - 9.0, rect.top() + 16.0),
+        pos2(rect.right() - 8.0, rect.top() + 16.0),
         egui::Align2::RIGHT_CENTER,
-        snap.state_word(),
-        font(Face::Sans, TypeRole::GridHeader),
+        fit_text(ui, &state, &state_font, state_room),
+        state_font,
         ink,
     );
 
@@ -329,7 +334,9 @@ pub(super) fn paint_pedal(
     }
 
     let mut chain = None;
-    row_menu(&body, snap.menu(), menu_on, &mut chain);
+    let menu = snap.menu();
+    let remove_armed = matches!(menu, RowMenu::Effect | RowMenu::Nam).then_some(snap.remove_armed);
+    let held = row_menu(&body, menu, menu_on, remove_armed, &mut chain);
     if let Some(chain) = chain {
         event = Some(PedalEvent::Chain(chain));
     }
@@ -337,7 +344,7 @@ pub(super) fn paint_pedal(
     if let Some(foot) = footswitch(ui, colours, rect, snap, id, clip) {
         event = event.or(Some(foot));
     }
-    event
+    (event, held)
 }
 
 fn paint_focus(painter: &egui::Painter, response: &egui::Response, rect: Rect, ink: Color32) {
@@ -691,11 +698,18 @@ pub(super) fn paint_add(
         font(Face::Sans, TypeRole::Title),
         ink,
     );
+    let label_font = font(Face::Sans, TypeRole::Secondary);
+    let shown = fit_text(
+        ui,
+        label.as_ref(),
+        &label_font,
+        (rect.width() - 10.0).max(8.0),
+    );
     painter.text(
         pos2(rect.center().x, rect.center().y + 12.0),
         egui::Align2::CENTER_CENTER,
-        label.as_ref(),
-        font(Face::Sans, TypeRole::Secondary),
+        shown,
+        label_font,
         ink,
     );
     row_info(&response, egui::Role::Button, enabled, label, None, None);

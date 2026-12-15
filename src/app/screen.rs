@@ -163,6 +163,9 @@ pub(crate) enum ConfirmAction {
     LoadSession(usize),
     DeleteSession(usize),
     AddNamBlock(usize),
+    RemoveExtraOutput(usize),
+    RemoveNamBlock(usize, usize),
+    RemoveEffect(usize, usize),
 }
 
 /// Chrome that is not a saved page.
@@ -287,9 +290,16 @@ impl RigWerkApp {
 
     pub(crate) fn open_issues(&mut self) {
         self.set_page(crate::app::Page::Console);
-        self.close_drawer();
+        self.close_overlays();
         self.chrome.drawer = Some(Drawer::Issues);
+    }
+
+    /// Closes every overlay that can sit over the console.  Each opener
+    /// starts from this so the three never stack.
+    pub(crate) fn close_overlays(&mut self) {
         self.chrome.sheet = None;
+        self.close_drawer();
+        self.show_about = false;
     }
 
     /// Switches screens.  Switching within the console keeps the sheet, the
@@ -339,10 +349,9 @@ impl RigWerkApp {
         self.chrome.sheet = None;
     }
 
-    /// Opens About in place of the sheet that may be open: both are `Middle`
-    /// windows, so only one of them can be up.
+    /// Opens About in place of the sheet or drawer that may be open.
     pub(crate) fn open_about(&mut self) {
-        self.close_sheet();
+        self.close_overlays();
         self.show_about = true;
     }
 
@@ -369,9 +378,8 @@ impl RigWerkApp {
             self.chrome.reveal_path = Some(path);
         }
         self.chrome.follow_stage = true;
+        self.close_overlays();
         self.chrome.sheet = Some(sheet);
-        self.close_drawer();
-        self.show_about = false;
     }
 
     /// The stage sheet ‹ (`forward` false) or › opens: the stage before or
@@ -499,9 +507,9 @@ impl RigWerkApp {
     /// Esc closes the innermost overlay, then leaves the tuner.  The drawer
     /// is a `Foreground` area over the `Middle` windows, so it closes first;
     /// then the one `Middle` window that can be up, About or the sheet, since
-    /// opening either closes the other.  The calibration window is not here:
-    /// it consumes its own Escape in the window itself (`ui/calibration.rs`),
-    /// before this runs.
+    /// opening either closes the other.  The modal calibration window is not
+    /// here: it consumes its own Escape (`ui/calibration.rs`), before this
+    /// runs.
     pub(crate) fn close_innermost(&mut self) -> bool {
         if self.chrome.drawer.is_some() {
             self.close_drawer();

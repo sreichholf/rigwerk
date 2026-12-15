@@ -243,9 +243,11 @@ impl RigWerkApp {
         let colours = palette(ui.ctx());
         ui.set_min_width(200.0);
         let draft_id = egui::Id::unique(("console_rename", slot));
+        let frame = ui.ctx().cumulative_frame_nr();
         let mut draft: String = ui
-            .data(|data| data.get_temp(draft_id))
-            .unwrap_or_else(|| name.to_owned());
+            .data(|data| data.get_temp::<(String, String, u64)>(draft_id))
+            .filter(|(base, _, last)| base == name && frame <= last.saturating_add(1))
+            .map_or_else(|| name.to_owned(), |(_, text, _)| text);
         let rename = t!("common.rename");
         let name_hint = t!("console.path.name_hint");
         let field = TextField::new(&mut draft, &rename)
@@ -258,7 +260,7 @@ impl RigWerkApp {
         if field.lost_focus() {
             let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
             if self.rename_path(slot, &draft) {
-                ui.data_mut(|data| data.remove::<String>(draft_id));
+                ui.data_mut(|data| data.remove::<(String, String, u64)>(draft_id));
                 keep_draft = false;
                 if enter {
                     ui.close();
@@ -272,7 +274,9 @@ impl RigWerkApp {
             }
         }
         if keep_draft {
-            ui.data_mut(|data| data.insert_temp(draft_id, draft));
+            ui.data_mut(|data| {
+                data.insert_temp(draft_id, (name.to_owned(), draft, frame));
+            });
         }
         if menu_entry(ui, &t!("console.path.open_sheet")) {
             self.open_sheet(Sheet::Path { path: slot });

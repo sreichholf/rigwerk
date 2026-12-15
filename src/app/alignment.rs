@@ -41,6 +41,18 @@ impl DeviceAlignment {
         self.per_path.iter().flatten().count()
     }
 
+    /// The arrival difference from earliest to latest among `slots`, ms.
+    pub(crate) fn spread_ms(&self, slots: &[usize]) -> Option<f32> {
+        let mut arrivals = slots
+            .iter()
+            .filter_map(|&slot| self.arrival_ms.get(slot).copied().flatten());
+        let first = arrivals.next()?;
+        let (low, high) = arrivals.fold((first, first), |(low, high), arrival| {
+            (low.min(arrival), high.max(arrival))
+        });
+        Some(high - low)
+    }
+
     fn from_report(report: &AlignmentReport, live: bool) -> Self {
         Self {
             align: report.align,

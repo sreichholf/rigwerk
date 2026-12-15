@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use crate::app::chain::ChainSelection;
 use crate::app::devices::extra_output_index;
 use crate::app::latency::output_mode_phrase;
-use crate::app::screen::{format_ms, Sheet};
+use crate::app::screen::{format_ms, ConfirmAction, Sheet};
 use crate::app::settings::{bridge_buffer_to_pref, sanitize_bridge_buffer_ms, ExtraOutputPref};
 use crate::app::LogTone;
 use crate::app::RigWerkApp;
@@ -1108,6 +1108,19 @@ impl RigWerkApp {
     /// WASAPI-only).
     pub(crate) fn clock_is_asio(&self) -> bool {
         self.selected_output().asio_clsid.is_some()
+    }
+
+    /// Removes an extra output live after a two-click confirm.  The first
+    /// call arms it and returns `false`.
+    pub(crate) fn request_remove_extra_output(&mut self, index: usize) -> bool {
+        let action = ConfirmAction::RemoveExtraOutput(index);
+        if self.take_confirm(action) {
+            self.remove_extra_output(index);
+            true
+        } else {
+            self.arm_confirm(action);
+            false
+        }
     }
 
     /// Removes an extra output live; the bridge keeps running.

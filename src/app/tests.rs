@@ -895,7 +895,7 @@ fn ctrl_plus_minus_and_zero_change_the_saved_size() {
     for _ in 0..10 {
         press_size_key(&mut app, &ctx, ctrl_key(egui::Key::Plus, true));
     }
-    assert_eq!(app.ui_size, 1.5, "stops at 150 %");
+    assert_eq!(app.ui_size, 1.2, "stops at 120 %");
     press_size_key(&mut app, &ctx, ctrl_key(egui::Key::Num0, false));
     assert_eq!(app.ui_size, 1.0);
     let _ = run_frame(&ctx, test_input(None), |_| {});
@@ -1004,4 +1004,12 @@ fn close_setup_clears_the_device_list_filters() {
     app.close_setup();
     assert!(app.chrome.input_device_filter.is_empty());
     assert!(app.chrome.output_device_filter.is_empty());
+}
+
+#[test]
+fn a_fresh_session_is_named_in_the_resolved_language() {
+    let mut app = blank_app();
+    app.language = "de";
+    app.name_fresh_session();
+    assert_eq!(app.session_name, "Mein Gitarren-Setup");
 }

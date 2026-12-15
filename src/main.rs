@@ -243,7 +243,7 @@ fn main() -> eframe::Result<()> {
     let size = if screenshot_mode {
         app::screenshot::screenshot_inner_size()
     } else {
-        eframe::egui::vec2(1240.0, 820.0)
+        eframe::egui::vec2(1440.0, 900.0)
     };
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_inner_size([size.x, size.y])
@@ -255,7 +255,7 @@ fn main() -> eframe::Result<()> {
             .with_min_inner_size([size.x, size.y])
             .with_max_inner_size([size.x, size.y]);
     } else {
-        viewport = viewport.with_min_inner_size([1040.0, 700.0]);
+        viewport = viewport.with_min_inner_size([1280.0, 720.0]);
     }
     let options = eframe::NativeOptions {
         viewport,

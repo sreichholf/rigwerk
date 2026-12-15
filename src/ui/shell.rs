@@ -48,7 +48,8 @@ pub(crate) struct TitleBarWidths {
     pub(crate) latency: f32,
     /// The width the beat number adds to the metronome label.
     pub(crate) beat: f32,
-    /// The ellipsis alone: the narrowest the session label may be.
+    /// The narrowest the session button may draw: its ellipsis plus padding,
+    /// or the bar's minimum button width.
     pub(crate) session_floor: f32,
 }
 
@@ -73,7 +74,12 @@ pub(crate) fn title_bar_fit(widths: TitleBarWidths) -> TitleBarFit {
     };
     let show_beat = room(true, true) >= widths.session_floor;
     let show_latency = room(false, true) >= widths.session_floor;
-    let session = widths.session.min(room(show_beat, show_latency).max(0.0));
+    let room = room(show_beat, show_latency);
+    let session = if room >= widths.session_floor {
+        widths.session.min(room)
+    } else {
+        0.0
+    };
     TitleBarFit {
         session,
         show_beat,
@@ -107,7 +113,12 @@ impl RigWerkApp {
             {
                 self.open_about();
             }
-            self.session_button(ui, fit.session);
+            if fit.session > 0.0 {
+                self.session_button(ui, fit.session);
+            } else {
+                self.chrome.open_session_menu = false;
+                self.chrome.session_draft = None;
+            }
             title_bar_divider(ui);
             self.bridge_control(ui);
             if fit.show_latency {
@@ -190,7 +201,7 @@ impl RigWerkApp {
             session: button(&self.session_label(), &control_font),
             latency: text_width(ui, &Self::latency_label(heard), &secondary_font) + gap,
             beat: (button(&beat, &control_font) - button(&plain, &control_font)).max(0.0),
-            session_floor: text_width(ui, "…", &control_font),
+            session_floor: (text_width(ui, "…", &control_font) + pad).max(BAR_BUTTON_MIN),
         }
     }
 
@@ -533,9 +544,8 @@ impl RigWerkApp {
                 if let Some(load) = self.engine_total_dsp_time() {
                     let load_text =
                         status_text(ui.ctx(), &format!("{:.0} %", load.avg_share() * 100.0));
-                    ui.label(load_text).on_hover_text(
-                        "The mixer's share of the buffer time: staging, paths, mix and output map",
-                    );
+                    ui.label(load_text)
+                        .on_hover_text(&*t!("shell.status.dsp_hover"));
                 }
                 if let Some(line) = self.recent_log_line(now) {
                     ui.add(

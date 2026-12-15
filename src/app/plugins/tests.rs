@@ -826,3 +826,12 @@ fn a_clap_log_line_reaches_the_activity_log_once() {
     assert_eq!(error.tone, LogTone::Red);
     assert!(error.text.contains("render failed"), "{}", error.text);
 }
+
+#[test]
+fn removing_an_effect_asks_for_a_second_click() {
+    let mut app = three_effects();
+    assert!(!app.request_remove_effect(0, 0));
+    assert_eq!(names(&app), ["A", "B", "C"], "the first click only armed");
+    assert!(app.request_remove_effect(0, 0));
+    assert_eq!(names(&app), ["B", "C"]);
+}

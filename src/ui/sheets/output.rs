@@ -7,7 +7,7 @@ use egui::{Align, CornerRadius, Layout, RichText, Sense, Stroke, Vec2};
 
 use crate::app::output_devices::MapEdit;
 use crate::app::output_devices::{OutputBadge, OutputDeviceRow};
-use crate::app::screen::format_ms;
+use crate::app::screen::{format_ms, ConfirmAction};
 use crate::app::settings::{
     bridge_buffer_from_pref, BRIDGE_BUFFER_MS_MAX, BRIDGE_BUFFER_MS_MIN, DEFAULT_BRIDGE_BUFFER_MS,
 };
@@ -31,6 +31,17 @@ const CHANNEL_W: f32 = 34.0;
 const MIN_TWO_COLUMNS_W: f32 = 760.0;
 /// Gain reduction the bar spans.
 const LIMITER_RANGE_DB: f32 = 12.0;
+
+fn map_preset_label(preset: MapPreset) -> std::borrow::Cow<'static, str> {
+    match preset {
+        MapPreset::Stereo12 => t!("sheets.output.preset_stereo12"),
+        MapPreset::Stereo34 => t!("sheets.output.preset_stereo34"),
+        MapPreset::BothPairs => t!("sheets.output.preset_both_pairs"),
+        MapPreset::MonoToAll => t!("sheets.output.preset_mono_to_all"),
+        MapPreset::Swap => t!("sheets.output.preset_swap"),
+        MapPreset::Clear => t!("common.clear"),
+    }
+}
 
 impl RigWerkApp {
     /// `0` is the clock output.
@@ -65,6 +76,8 @@ impl RigWerkApp {
         let mut remove = false;
         let mut edits: Vec<MapEdit> = Vec::new();
         let mut enable_virtual = None;
+        let remove_action = row.extra_output_index.map(ConfirmAction::RemoveExtraOutput);
+        let remove_armed = remove_action.is_some_and(|action| self.confirm_armed(action));
 
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -79,9 +92,9 @@ impl RigWerkApp {
                 .color(colours.text3),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if row.extra_output_index.is_some()
-                    && OutlineButton::new(&t!("common.remove"))
-                        .show(ui)
+                if remove_action.is_some()
+                    && self
+                        .remove_button(ui, remove_armed, None)
                         .on_hover_text(t!("sheets.output.remove_hint"))
                         .clicked()
                 {
@@ -209,9 +222,10 @@ impl RigWerkApp {
         }
         if remove {
             if let Some(index) = row.extra_output_index {
-                self.remove_extra_output(index);
-                self.push_log(format!("{} removed.", row.name), LogTone::Amber);
-                self.close_sheet();
+                if self.request_remove_extra_output(index) {
+                    self.push_log(format!("{} removed.", row.name), LogTone::Amber);
+                    self.close_sheet();
+                }
             }
         }
     }
@@ -511,13 +525,11 @@ impl RigWerkApp {
                     .map(|info| t!("sheets.output.waits_for", path = info.name).to_string()),
                 None => Some(t!("sheets.output.arrives_together").to_string()),
             },
-            (Some(alignment), false) if !reaching.is_empty() => Some(
-                t!(
-                    "sheets.output.align_off_summary",
-                    ms = format!("{:.1}", alignment.added_ms)
-                )
-                .to_string(),
-            ),
+            (Some(alignment), false) if reaching.len() >= 2 => {
+                alignment.spread_ms(&reaching).map(|ms| {
+                    t!("sheets.output.align_off_summary", ms = format!("{ms:.1}")).to_string()
+                })
+            }
             _ => None,
         };
         if let Some(summary) = summary {
@@ -643,7 +655,7 @@ impl RigWerkApp {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             for option in MapPreset::available(channels) {
-                if chip(ui, &mut false, option.label()).clicked() {
+                if chip(ui, &mut false, &map_preset_label(*option)).clicked() {
                     preset = Some(*option);
                 }
             }

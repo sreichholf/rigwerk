@@ -1,7 +1,7 @@
 use eframe::egui;
 use egui::RichText;
 
-use crate::app::appearance::{ThemeChoice, UI_SIZE_DEFAULT};
+use crate::app::appearance::{ThemeChoice, UI_SIZE_DEFAULT, UI_SIZE_MAX, UI_SIZE_MIN};
 use crate::app::language;
 use crate::app::settings::EffectOpen;
 use crate::app::RigWerkApp;
@@ -74,8 +74,8 @@ impl RigWerkApp {
             let response = styled_slider(
                 ui,
                 &mut percent,
-                80.0,
-                150.0,
+                (UI_SIZE_MIN * 100.0).round(),
+                (UI_SIZE_MAX * 100.0).round(),
                 0.0,
                 SliderStyle::named(colours.accent, &*t!("common.size"))
                     .format(|value| {

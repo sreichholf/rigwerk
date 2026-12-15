@@ -165,3 +165,98 @@ fn the_list_filters_from_eight_and_scrolls_past_twelve() {
     assert_eq!(session_list_scroll_height(12), None);
     assert_eq!(session_list_scroll_height(13), Some(SESSION_ROW_H * 12.0));
 }
+
+fn session_tree(
+    ctx: &egui::Context,
+    app: &mut crate::app::RigWerkApp,
+    events: Vec<egui::Event>,
+) -> egui::accesskit::TreeUpdate {
+    let mut input = test_input(None);
+    input.screen_rect = Some(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(800.0, 600.0),
+    ));
+    input.events = events;
+    run_frame(ctx, input, |ui| app.session_button(ui, 240.0))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree")
+}
+
+fn click_at(at: egui::Pos2) -> Vec<egui::Event> {
+    vec![
+        egui::Event::PointerMoved(at),
+        egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::default(),
+        },
+        egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::default(),
+        },
+    ]
+}
+
+fn center_of(tree: &egui::accesskit::TreeUpdate, name: &str) -> egui::Pos2 {
+    let bounds = node_named(tree, name).bounds().expect("bounds");
+    egui::pos2(
+        ((bounds.x0 + bounds.x1) / 2.0) as f32,
+        ((bounds.y0 + bounds.y1) / 2.0) as f32,
+    )
+}
+
+#[test]
+fn closing_the_session_menu_drops_its_rename_draft() {
+    use crate::app::blank_app;
+    use crate::app::screen::SessionDraft;
+
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::ui::theme::configure_style(&ctx);
+    let mut app = blank_app();
+    let session = app.session_label();
+    let tree = session_tree(&ctx, &mut app, Vec::new());
+    let at = center_of(&tree, &session);
+    let _ = session_tree(&ctx, &mut app, click_at(at));
+    let _ = session_tree(&ctx, &mut app, Vec::new());
+    let tree = session_tree(&ctx, &mut app, Vec::new());
+    let at = center_of(&tree, "Rename");
+    let _ = session_tree(&ctx, &mut app, click_at(at));
+    let _ = session_tree(&ctx, &mut app, Vec::new());
+    assert_eq!(
+        app.chrome.session_draft,
+        Some(SessionDraft::Rename(app.session_name.clone()))
+    );
+
+    let mut escape = test_input(Some(egui::Key::Escape));
+    escape.events.push(egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: egui::Modifiers::default(),
+    });
+    escape.events.push(egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::default(),
+    });
+    escape.events.push(egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: egui::Modifiers::default(),
+    });
+    let _ = session_tree(&ctx, &mut app, escape.events);
+    assert_eq!(
+        app.chrome.session_draft, None,
+        "closing the menu kept the old draft"
+    );
+}

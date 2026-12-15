@@ -178,3 +178,17 @@ fn clicks_dismiss_a_row_filter_it_and_show_its_anchor() {
     list_frame(&ctx, &mut app, at, restore);
     assert_eq!(app.issue_view().visible.len(), 1);
 }
+
+#[test]
+fn an_empty_issues_drawer_says_there_is_nothing_to_show() {
+    let mut app = blank_app();
+    let tree = accesskit_frame(|ui| app.issues_strip(ui, 460.0));
+    let note = t!("issues.empty.all");
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some(note.as_ref())
+                || node.value() == Some(note.as_ref())),
+        "the empty drawer was blank"
+    );
+}

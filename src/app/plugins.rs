@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Instant;
 
 use crate::app::paths::EffectKey;
-use crate::app::screen::Drawer;
+use crate::app::screen::{ConfirmAction, Drawer};
 use crate::app::RigWerkApp;
 use rigwerk_audio::clap::{self, ClapCandidate};
 use rigwerk_audio::lv2::{self, Lv2Candidate};
@@ -819,6 +819,7 @@ impl RigWerkApp {
         self.set_page(crate::app::Page::Console);
         let _ = self.select_path(path);
         let count = self.engine.plugin_views(self.selected_path).len();
+        self.close_overlays();
         self.chrome.drawer = Some(Drawer::Browser);
         self.plugin_browser.path = self.selected_path;
         self.plugin_browser.position = position.min(count);
@@ -1256,6 +1257,19 @@ impl RigWerkApp {
                     index: follow(at),
                 });
             }
+        }
+    }
+
+    /// Removes effect `index` of path `slot` after a two-click confirm.
+    /// The first call arms it and returns `false`.
+    pub(crate) fn request_remove_effect(&mut self, slot: usize, index: usize) -> bool {
+        let action = ConfirmAction::RemoveEffect(slot, index);
+        if self.take_confirm(action) {
+            self.remove_effect(slot, index);
+            true
+        } else {
+            self.arm_confirm(action);
+            false
         }
     }
 

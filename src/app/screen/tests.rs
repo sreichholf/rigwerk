@@ -9,6 +9,9 @@ fn every_confirm_action_arms_and_takes() {
         ConfirmAction::LoadSession(2),
         ConfirmAction::DeleteSession(3),
         ConfirmAction::AddNamBlock(4),
+        ConfirmAction::RemoveExtraOutput(5),
+        ConfirmAction::RemoveNamBlock(6, 7),
+        ConfirmAction::RemoveEffect(8, 9),
     ] {
         assert!(!app.confirm_armed(action));
         app.arm_confirm(action);
@@ -306,19 +309,18 @@ fn the_log_action_leaves_one_middle_window_that_escape_closes() {
     assert!(!app.close_innermost());
 }
 
-/// A drawer is a `Foreground` area, so it closes before the `Middle` window
-/// beneath it.
 #[test]
-fn escape_closes_the_drawer_over_about_first() {
+fn opening_the_issues_drawer_closes_the_sheet_and_about() {
     let mut app = crate::app::blank_app();
     app.show_about = true;
+    app.chrome.sheet = Some(Sheet::Scope);
     app.open_issues();
     assert!(app.chrome.drawer.is_some());
+    assert_eq!(app.chrome.sheet, None, "only one overlay is up");
+    assert!(!app.show_about, "only one overlay is up");
     assert!(app.close_innermost());
-    assert!(app.chrome.drawer.is_none(), "the drawer is over About");
-    assert!(app.show_about, "About is still up");
-    assert!(app.close_innermost());
-    assert!(!app.show_about);
+    assert!(app.chrome.drawer.is_none());
+    assert!(!app.close_innermost());
 }
 
 #[test]
@@ -341,4 +343,21 @@ fn opening_a_sheet_and_opening_about_close_each_other() {
     app.open_about();
     assert_eq!(app.chrome.sheet, None, "About closes the sheet");
     assert!(app.show_about);
+
+    app.open_issues();
+    assert_eq!(app.chrome.drawer, Some(crate::app::screen::Drawer::Issues));
+    app.open_about();
+    assert_eq!(app.chrome.drawer, None, "About closes the drawer");
+    assert!(app.show_about);
+}
+
+#[test]
+fn the_effect_browser_closes_the_sheet_and_about() {
+    let mut app = crate::app::blank_app();
+    app.show_about = true;
+    app.chrome.sheet = Some(Sheet::Scope);
+    app.open_effect_browser(0, 0);
+    assert_eq!(app.chrome.drawer, Some(crate::app::screen::Drawer::Browser));
+    assert_eq!(app.chrome.sheet, None);
+    assert!(!app.show_about);
 }

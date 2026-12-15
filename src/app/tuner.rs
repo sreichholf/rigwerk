@@ -262,10 +262,10 @@ impl TunerState {
         }
     }
 
-    /// Pins `index`, or clears the pin when `index` is already pinned or is
-    /// the string the face is following.  Not persisted.
+    /// Pins `index`, or clears the pin when `index` is already pinned.  Not
+    /// persisted.
     pub(crate) fn toggle_pin(&mut self, index: usize) {
-        if self.pinned == Some(index) || self.following == Some(index) {
+        if self.pinned == Some(index) {
             self.pinned = None;
         } else {
             self.pinned = Some(index);

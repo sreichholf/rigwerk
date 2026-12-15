@@ -19,5 +19,5 @@ fn the_size_slider_pins_the_ui_scale_range() {
     let tree = accesskit_frame(|ui| app.setup_appearance(ui));
     let size = slider_named(&tree, "Size");
     assert_eq!(size.min_numeric_value(), Some(80.0));
-    assert_eq!(size.max_numeric_value(), Some(150.0));
+    assert_eq!(size.max_numeric_value(), Some(120.0));
 }

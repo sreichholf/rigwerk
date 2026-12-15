@@ -24,8 +24,8 @@ impl RigWerkApp {
         let mut start = false;
         let mut cancel = false;
         let measuring = self.calibration.is_measuring();
-        let escape =
-            ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let escape = !ctx.any_popup_open()
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         if escape {
             close = true;
         }
@@ -47,14 +47,8 @@ impl RigWerkApp {
         };
         let output_step = self.output_step();
 
-        egui::Window::new(t!("widgets.calibration.title"))
-            .id(egui::Id::unique("rigwerk_calibration"))
-            .title_bar(false)
-            .collapsible(false)
-            .resizable(false)
-            .movable(false)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .default_width(520.0)
+        // A backdrop click is ignored; only Close or Escape dismisses it.
+        egui::Modal::new(egui::Id::unique("rigwerk_calibration"))
             .frame(
                 egui::Frame::new()
                     .fill(colours.strip)

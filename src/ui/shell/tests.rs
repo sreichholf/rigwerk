@@ -19,6 +19,8 @@ fn the_title_bar_names_mute_setup_and_the_tuner_but_no_classic_menu() {
     let _ = node_named(&tree, "Setup");
     let _ = node_named(&tree, "Tuner");
     let _ = node_named(&tree, "RigWerk");
+    let _ = node_named(&tree, "What the take records");
+    let _ = node_named(&tree, "Tempo, rhythm and level");
     assert!(
         tree.nodes
             .iter()
@@ -112,8 +114,9 @@ fn the_title_bar_keeps_the_name_then_drops_the_beat_then_the_latency() {
     );
 }
 
-/// The title bar as the frame draws it at the minimum window: the panel's
-/// own 12 pt side margins are inside the 1040.
+/// The title bar as the frame draws it at 1040 pt, narrower than the
+/// 1280 × 720 minimum at the 120 % *Size* cap (about 1067 pt).  The panel's
+/// own 12 pt side margins are inside it.
 fn title_bar_at(app: &mut crate::app::RigWerkApp) -> egui::accesskit::TreeUpdate {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
@@ -146,6 +149,62 @@ fn session_shown(tree: &egui::accesskit::TreeUpdate, full: &str) -> Option<Strin
                 && (*label == full || label.ends_with('…'))
         })
         .map(str::to_owned)
+}
+
+#[test]
+fn a_title_bar_without_room_for_a_full_button_hides_the_session() {
+    let mut widths = bar_widths(620.0, 300.0);
+    widths.session_floor = 32.0;
+    let fit = title_bar_fit(widths);
+    assert_eq!(fit.session, 0.0);
+    assert!(!fit.show_beat && !fit.show_latency);
+
+    let mut widths = bar_widths(692.0, 300.0);
+    widths.session_floor = 32.0;
+    let fit = title_bar_fit(widths);
+    assert_eq!(fit.session, 32.0);
+    assert!(!fit.show_beat && fit.show_latency);
+}
+
+#[test]
+fn the_session_floor_is_a_whole_bar_button() {
+    let app = blank_app();
+    let ctx = egui::Context::default();
+    crate::ui::theme::configure_style(&ctx);
+    let heard = app.heard_estimate();
+    let mut floor = 0.0;
+    let _ = run_frame(&ctx, test_input(None), |ui| {
+        floor = app
+            .title_bar_widths(ui, &heard, &["Mixer", "Board", "Tuner", "Setup"])
+            .session_floor;
+    });
+    assert!(floor >= super::BAR_BUTTON_MIN, "{floor}");
+}
+
+#[test]
+fn a_hidden_session_button_drops_a_save_as_draft() {
+    let mut app = blank_app();
+    app.chrome.session_draft = Some(crate::app::screen::SessionDraft::SaveAs("Take".to_owned()));
+    app.chrome.open_session_menu = true;
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::ui::theme::configure_style(&ctx);
+    let heard = app.heard_estimate();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(600.0, 700.0),
+        )),
+        ..Default::default()
+    };
+    let tree = run_frame(&ctx, input, |ui| app.title_bar(ui, &heard))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let full = app.session_label();
+    assert_eq!(session_shown(&tree, &full), None, "the session button drew");
+    assert!(!app.chrome.open_session_menu);
+    assert_eq!(app.chrome.session_draft, None);
 }
 
 #[test]
@@ -413,6 +472,23 @@ fn ctrl_f_on_setup_opens_the_browser_on_the_console() {
     press(&mut app, Key::F, Modifiers::COMMAND);
     assert_eq!(app.page, Page::Console);
     assert_eq!(app.chrome.drawer, Some(Drawer::Browser));
+}
+
+#[test]
+fn the_calibration_panel_keeps_shell_shortcuts() {
+    let mut app = blank_app();
+    app.calibration.open = true;
+    press(&mut app, Key::F, Modifiers::COMMAND);
+    assert_eq!(app.chrome.drawer, None, "Ctrl+F opened the browser");
+    press(&mut app, Key::T, Modifiers::COMMAND);
+    assert_eq!(app.page, Page::Console, "Ctrl+T left the console");
+    press(&mut app, Key::Comma, Modifiers::COMMAND);
+    assert_eq!(app.page, Page::Console, "Ctrl+, opened Setup");
+    press(&mut app, Key::S, Modifiers::COMMAND.plus(Modifiers::SHIFT));
+    assert!(
+        !app.chrome.open_session_menu,
+        "Ctrl+Shift+S opened the menu"
+    );
 }
 
 #[test]

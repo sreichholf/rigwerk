@@ -14,7 +14,7 @@ use egui::{
 
 use crate::app::chain::{chain_stages, ChainStage};
 use crate::app::paths::PathInfo;
-use crate::app::screen::{format_ms, Sheet};
+use crate::app::screen::{format_ms, ConfirmAction, Sheet};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{
@@ -247,6 +247,7 @@ impl RigWerkApp {
             .map(|&stage| match stage {
                 ChainStage::Double => StageSnap {
                     stage,
+                    remove_armed: false,
                     colour: path.colour,
                     enamel: material::BONE,
                     name: "Double".to_owned(),
@@ -264,6 +265,7 @@ impl RigWerkApp {
                 },
                 ChainStage::Pitch => StageSnap {
                     stage,
+                    remove_armed: false,
                     colour: path.colour,
                     enamel: material::PITCH_RED,
                     name: "Pitch".to_owned(),
@@ -281,6 +283,7 @@ impl RigWerkApp {
                 },
                 ChainStage::Comp => StageSnap {
                     stage,
+                    remove_armed: false,
                     colour: path.colour,
                     enamel: material::COMP_BLUE,
                     name: "Comp".to_owned(),
@@ -298,6 +301,7 @@ impl RigWerkApp {
                 },
                 ChainStage::PreEq => StageSnap {
                     stage,
+                    remove_armed: false,
                     colour: path.colour,
                     enamel: material::SILVER,
                     name: "Pre EQ".to_owned(),
@@ -319,6 +323,7 @@ impl RigWerkApp {
                 },
                 ChainStage::Gate => StageSnap {
                     stage,
+                    remove_armed: false,
                     colour: path.colour,
                     enamel: material::BONE,
                     name: "Gate".to_owned(),
@@ -354,6 +359,8 @@ impl RigWerkApp {
                     };
                     StageSnap {
                         stage,
+                        remove_armed: self
+                            .confirm_armed(ConfirmAction::RemoveNamBlock(slot, index)),
                         colour: path.colour,
                         enamel: material::CREAM,
                         name: "NAM".to_owned(),
@@ -377,6 +384,7 @@ impl RigWerkApp {
                     });
                     StageSnap {
                         stage,
+                        remove_armed: self.confirm_armed(ConfirmAction::RemoveEffect(slot, index)),
                         colour: path.colour,
                         enamel: material::effect_enamel(
                             view.map_or("", |view| view.category.as_str()),
@@ -405,6 +413,7 @@ impl RigWerkApp {
                     let none = path.cab_file.trim().is_empty();
                     StageSnap {
                         stage,
+                        remove_armed: false,
                         colour: path.colour,
                         enamel: material::CAB_FRAME,
                         name: "Cab".to_owned(),
@@ -429,6 +438,7 @@ impl RigWerkApp {
                 }
                 ChainStage::PostEq => StageSnap {
                     stage,
+                    remove_armed: false,
                     colour: path.colour,
                     enamel: material::SILVER,
                     name: "Post EQ".to_owned(),
@@ -628,7 +638,9 @@ impl RigWerkApp {
         for (index, pedal) in row.pedals.iter().enumerate() {
             // The well's pedals end on its bottom edge; keep the pad below
             // in the clip so their drop shadows are not cut off with them.
-            let clip = if pedal.band == Band::Middle {
+            let in_well = well.is_some()
+                && (pedal.band == Band::Middle || (row.back_in_well() && pedal.band == Band::Back));
+            let clip = if in_well {
                 well.map_or(row.rect, |well| {
                     Rect::from_min_max(well.min, pos2(well.right(), row.rect.bottom()))
                 })
@@ -642,9 +654,12 @@ impl RigWerkApp {
                     else {
                         continue;
                     };
-                    let event = pedal::paint_pedal(
+                    let (event, held) = pedal::paint_pedal(
                         ui, colours, pedal.rect, stage_snap, snap.slot, id, clip,
                     );
+                    if held {
+                        self.hold_confirm();
+                    }
                     if event.is_some() {
                         self.select_path(snap.slot);
                     }

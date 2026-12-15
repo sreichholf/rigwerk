@@ -104,11 +104,11 @@ A *match* line under a path's fader shows its trim; a click opens the path
 sheet, where the same trim can be dragged. With one path, both the header
 button and the path sheet link are hidden.
 
-At the 1040 × 700 minimum the strips get denser, and the paths group
+At the 1280 × 720 minimum the strips get denser, and the paths group
 scrolls sideways when not all four fit. Everything a narrow step hides
 stays in that item's sheet.
 
-![The console at the minimum size](screenshots/console-1040x700.png)
+![The console at the minimum size](screenshots/console-1280x720.png)
 
 **Status bar.** Drivers and rates, buffer sizes, the estimated and the
 measured latency, drift, dropouts, total DSP load, and the newest log line
@@ -375,7 +375,7 @@ On the right:
 - **Clock**: drift, *Drift correction*, the bridge buffer and dropouts.
 - **Start**: *Start the bridge when RigWerk opens*.
 - **Appearance**: theme *System*, *Dark* or *Light*, language *English*,
-  *Deutsch* or *Español*, and size 80–150 %.
+  *Deutsch* or *Español*, and size 80–120 %.
   *System* follows the desktop's setting, with dark as the fallback.  The
   language applies at once and is named in itself.
   **Ctrl++**, **Ctrl+−** and **Ctrl+0** change the size from any screen.

@@ -26,6 +26,30 @@ use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{row_info, scroll_fade, segmented, OutlineButton, CONTROL_H, ROW_H};
 
 impl RigWerkApp {
+    /// A press on the armed button keeps the confirm alive until its
+    /// release, which egui reports a frame later.
+    pub(super) fn remove_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        armed: bool,
+        name: Option<&str>,
+    ) -> egui::Response {
+        let label = if armed {
+            t!("common.remove_click_again")
+        } else {
+            t!("common.remove")
+        };
+        let mut button = OutlineButton::new(&label);
+        if let Some(name) = name {
+            button = button.name(name);
+        }
+        let response = button.show(ui);
+        if armed && response.contains_pointer() && ui.input(|input| input.pointer.any_pressed()) {
+            self.hold_confirm();
+        }
+        response
+    }
+
     pub(crate) fn sheet_title(&self, sheet: Sheet) -> String {
         match sheet {
             Sheet::Diagnostics => t!("sheets.title.diagnostics").into_owned(),

@@ -33,9 +33,9 @@ pub(crate) fn drawn_theme(saved: ThemeChoice, run_override: Option<ThemeChoice>)
     run_override.unwrap_or(saved)
 }
 
-/// The interface size, as egui's zoom factor: 80–150 %.
+/// The interface size, as egui's zoom factor: 80–120 %.
 pub(crate) const UI_SIZE_MIN: f32 = 0.8;
-pub(crate) const UI_SIZE_MAX: f32 = 1.5;
+pub(crate) const UI_SIZE_MAX: f32 = 1.2;
 pub(crate) const UI_SIZE_DEFAULT: f32 = 1.0;
 /// One Ctrl++ or Ctrl+− press.
 pub(crate) const UI_SIZE_STEP: f32 = 0.1;

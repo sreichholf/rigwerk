@@ -7,7 +7,7 @@ use crate::app::screen::{SetupSection, Sheet};
 use crate::app::settings::{rate_label, INPUT_GAIN_MAX_DB, INPUT_GAIN_MIN_DB};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
-use crate::ui::theme::{control_face, font, palette, TypeRole};
+use crate::ui::theme::{control_face, focus_ring, font, palette, TypeRole, FOCUS_RING_RADIUS};
 use crate::ui::widgets::{
     asio_panel_chip, chip, disabled_reason, fit_text, horizontal_meter, key_steps, lit_button,
     lit_button_width, palette_focus, popover, row_info, slider_access, text_width, FaderRange,
@@ -18,6 +18,19 @@ const SCOPE_H: f32 = 56.0;
 const PLAY_SIZE: f32 = 32.0;
 const POSITION_H: f32 = 16.0;
 const POSITION_STEP: f64 = 0.01;
+
+pub(super) fn source_switch_widths(
+    available: f32,
+    natural: [f32; 2],
+    fill: bool,
+    gap: f32,
+) -> [f32; 2] {
+    if !fill && natural[0] + natural[1] + gap <= available + 0.5 {
+        return natural;
+    }
+    let half = ((available - gap) / 2.0).max(0.0);
+    [half, half]
+}
 
 impl RigWerkApp {
     /// *File* in the accent while a file plays into the paths.
@@ -155,16 +168,16 @@ impl RigWerkApp {
         let file_hint = t!("console.input.file_hint");
         let options = [(device, device_hint), (file, file_hint)];
         let height = crate::ui::widgets::CONTROL_H;
-        let half = ((ui.available_width() - 4.0) / 2.0).max(0.0);
+        let gap = 4.0;
+        let natural = [
+            lit_button_width(ui, &options[0].0),
+            lit_button_width(ui, &options[1].0),
+        ];
+        let widths = source_switch_widths(ui.available_width(), natural, fill, gap);
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().item_spacing.x = gap;
             for (index, (label, hint)) in options.iter().enumerate() {
-                let width = if fill {
-                    half
-                } else {
-                    lit_button_width(ui, label)
-                };
-                let size = Vec2::new(width, height);
+                let size = Vec2::new(widths[index], height);
                 let response = lit_button(ui, choice == index, label, size);
                 row_info(
                     &response,
@@ -411,10 +424,13 @@ impl RigWerkApp {
                 .collect();
             painter.add(egui::Shape::line(points, Stroke::new(1.0, colours.meter)));
         }
-        let label = running
+        let mut label = running
             .then(|| self.meters.scope_zoom_label())
             .flatten()
             .map(|step| format!("×{step}"));
+        if matches!(self.engine_state(), EngineState::Preview) {
+            label = Some(t!("widgets.engine.demo").into_owned());
+        }
         if let Some(label) = &label {
             painter.text(
                 rect.right_top() + Vec2::new(-4.0, 3.0),
@@ -432,6 +448,14 @@ impl RigWerkApp {
             None,
             label,
         );
+        if response.has_focus() {
+            ui.painter().with_clip_rect(rect.expand(1.0)).rect_stroke(
+                rect,
+                CornerRadius::same(FOCUS_RING_RADIUS),
+                focus_ring(palette(ui.ctx())),
+                egui::StrokeKind::Inside,
+            );
+        }
         response.on_hover_text(t!("console.input.scope_hover"))
     }
 

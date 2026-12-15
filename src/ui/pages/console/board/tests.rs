@@ -33,7 +33,7 @@ fn board_frame_at(
         ..Default::default()
     };
     // The real frame, margins and bars included, so the width is the one the
-    // user gets at 1040.
+    // user gets in a window that wide.
     let mut frame = eframe::Frame::_new_kittest();
     run_frame(&ctx, input, |ui| app.ui(ui, &mut frame))
         .platform_output
@@ -225,6 +225,33 @@ fn click(
             modifiers: eframe::egui::Modifiers::default(),
         });
     }
+}
+
+fn press(
+    input: &mut eframe::egui::RawInput,
+    at: eframe::egui::Pos2,
+    button: eframe::egui::PointerButton,
+) {
+    input.events.push(eframe::egui::Event::PointerMoved(at));
+    input.events.push(eframe::egui::Event::PointerButton {
+        pos: at,
+        button,
+        pressed: true,
+        modifiers: eframe::egui::Modifiers::default(),
+    });
+}
+
+fn release(
+    input: &mut eframe::egui::RawInput,
+    at: eframe::egui::Pos2,
+    button: eframe::egui::PointerButton,
+) {
+    input.events.push(eframe::egui::Event::PointerButton {
+        pos: at,
+        button,
+        pressed: false,
+        modifiers: eframe::egui::Modifiers::default(),
+    });
 }
 
 fn labels(tree: &eframe::egui::accesskit::TreeUpdate) -> Vec<String> {
@@ -776,13 +803,13 @@ fn board(stages: Vec<ChainStage>, width: f32, scroll: f32) -> super::geom::Board
 
 #[test]
 fn the_middle_scroll_clamps_to_the_two_tier_band() {
-    let zero = board(long_chain(), 703.0, 0.0);
+    let zero = board(long_chain(), 600.0, 0.0);
     assert_eq!(zero.rows[0].tier, Tier::Two);
     let max = zero.rows[0].middle_scroll_max();
     assert!(max > 0.0);
 
-    let at_max = board(long_chain(), 703.0, max);
-    let past = board(long_chain(), 703.0, max + 500.0);
+    let at_max = board(long_chain(), 600.0, max);
+    let past = board(long_chain(), 600.0, max + 500.0);
     for (left, right) in at_max.rows[0].pedals.iter().zip(&past.rows[0].pedals) {
         assert!((left.rect.left() - right.rect.left()).abs() < 0.01);
     }
@@ -1197,6 +1224,7 @@ fn effect_snap() -> super::pedal::StageSnap {
         selected: false,
         paused: false,
         empty: false,
+        remove_armed: false,
     }
 }
 
@@ -1208,7 +1236,7 @@ fn a_double_click_on_an_effect_asks_for_the_editor_not_the_sheet() {
     let id = eframe::egui::Id::unique("board_double_click_pedal");
     let show = |ui: &mut eframe::egui::Ui, events: &mut Vec<PedalEvent>| {
         if let Some(event) =
-            super::pedal::paint_pedal(ui, palette(ui.ctx()), rect, &snap, 0, id, rect)
+            super::pedal::paint_pedal(ui, palette(ui.ctx()), rect, &snap, 0, id, rect).0
         {
             events.push(event);
         }
@@ -1375,4 +1403,171 @@ fn empty_path_header_space_opens_the_path_sheet() {
     click(&mut input, at, eframe::egui::PointerButton::Primary);
     let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
     assert_eq!(app.chrome.sheet, Some(Sheet::Path { path: 0 }));
+}
+
+#[test]
+fn an_effect_pedal_remove_needs_a_second_click() {
+    use crate::app::screen::ConfirmAction;
+
+    let mut app = three_effects();
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let run = |app: &mut RigWerkApp, input: eframe::egui::RawInput| {
+        let mut frame = eframe::Frame::_new_kittest();
+        run_frame(&ctx, input, |ui| app.ui(ui, &mut frame))
+    };
+    let tree = run(&mut app, board_input())
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "A");
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Secondary);
+    let _ = run(&mut app, input);
+    let _ = run(&mut app, board_input());
+    let tree = run(&mut app, board_input())
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "Remove");
+    let mut input = board_input();
+    press(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run(&mut app, input);
+    let mut input = board_input();
+    release(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run(&mut app, input);
+    assert_eq!(effect_names(&app), ["A", "B", "C"], "one click removed it");
+    assert!(app.confirm_armed(ConfirmAction::RemoveEffect(0, 0)));
+
+    let _ = run(&mut app, board_input());
+    let tree = run(&mut app, board_input())
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "Remove: click again");
+    let mut input = board_input();
+    press(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run(&mut app, input);
+    let mut input = board_input();
+    release(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run(&mut app, input);
+    assert_eq!(effect_names(&app), ["B", "C"]);
+}
+
+#[test]
+fn narrow_pedal_text_stays_inside_the_pedal() {
+    fn collect_text(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+        match shape {
+            egui::Shape::Text(text) => out.push((
+                text.galley.text().to_owned(),
+                text.galley.rect.translate(text.pos.to_vec2()),
+            )),
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect_text(shape, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let ctx = board_ctx();
+    let rect = Rect::from_min_size(pos2(20.0, 20.0), Vec2::new(70.0, 148.0));
+    let snap = super::pedal::StageSnap {
+        stage: ChainStage::Effect(0),
+        colour: 0,
+        name: "ZamCompX2".to_owned(),
+        title: "ZamCompX2".to_owned(),
+        enamel: crate::ui::theme::pedal_material::SILVER,
+        readout: "123.4 ms".to_owned(),
+        eq_curve: None,
+        on: true,
+        off: false,
+        bypass: true,
+        failed: false,
+        reason: None,
+        selected: false,
+        paused: false,
+        empty: false,
+        remove_armed: false,
+    };
+    let id = egui::Id::unique("narrow_pedal");
+    let output = run_frame(&ctx, board_input(), |ui| {
+        super::pedal::paint_pedal(ui, palette(ui.ctx()), rect, &snap, 0, id, rect);
+    });
+    let mut texts = Vec::new();
+    for clipped in &output.shapes {
+        collect_text(&clipped.shape, &mut texts);
+    }
+    assert!(texts
+        .iter()
+        .any(|(text, _)| text == "ZamCompX2" || text.contains('…')));
+    for (text, bounds) in &texts {
+        assert!(
+            bounds.left() >= rect.left() - 0.5 && bounds.right() <= rect.right() + 0.5,
+            "{text:?} at {bounds:?} exceeds narrow pedal {rect:?}"
+        );
+        assert!(
+            bounds.top() >= rect.top() - 0.5 && bounds.bottom() <= rect.bottom() + 0.5,
+            "{text:?} at {bounds:?} exceeds narrow pedal vertically"
+        );
+    }
+
+    let add_rect = Rect::from_min_size(pos2(120.0, 20.0), Vec2::new(70.0, 148.0));
+    let output = run_frame(&ctx, board_input(), |ui| {
+        super::pedal::paint_add(ui, add_rect, true, add_rect, id.with("add"));
+    });
+    let mut texts = Vec::new();
+    for clipped in &output.shapes {
+        collect_text(&clipped.shape, &mut texts);
+    }
+    assert!(!texts.is_empty());
+    for (text, bounds) in &texts {
+        assert!(
+            bounds.left() >= add_rect.left() - 0.5 && bounds.right() <= add_rect.right() + 0.5,
+            "{text:?} at {bounds:?} exceeds the add pedal"
+        );
+    }
+}
+
+#[test]
+fn the_board_input_card_fits_its_content() {
+    let mut app = blank_app();
+    let card = Rect::from_min_size(pos2(12.0, 96.0), Vec2::new(184.0, 700.0));
+    let ctx = board_ctx();
+    let output = run_frame(&ctx, board_input(), |ui| {
+        super::cards::input(&mut app, ui, card);
+    });
+    let strip = palette(&ctx).strip;
+    let painted = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect)
+                if rect.fill == strip
+                    && (rect.rect.left() - card.left()).abs() < 0.5
+                    && (rect.rect.width() - card.width()).abs() < 0.5 =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .expect("the input card background");
+    assert!(
+        painted.height() < card.height(),
+        "the input card still filled its static slot: {painted:?}"
+    );
+    assert!(painted.height() > 200.0, "{painted:?}");
+    let tree = output
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let gain = node_named(&tree, "Input gain level")
+        .bounds()
+        .expect("gain bounds");
+    assert!(
+        gain.y1 <= f64::from(painted.bottom()) + 0.5
+            && gain.y1 >= f64::from(painted.bottom()) - 16.0,
+        "the card does not end under the last control: {painted:?}, {gain:?}"
+    );
 }

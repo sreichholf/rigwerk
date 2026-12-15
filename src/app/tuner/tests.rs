@@ -257,14 +257,27 @@ fn a_pin_overrides_the_follow_target_until_it_is_tapped_again() {
 }
 
 #[test]
-fn tapping_the_followed_string_clears_the_pin() {
+fn tapping_the_followed_string_pins_it_when_it_is_not_pinned() {
+    let mut tuner = TunerState::new(&Preferences::default(), true);
+    tuner.follow_face();
+    tuner.toggle_pin(0);
+    assert_eq!(tuner.pinned, Some(0));
+    let face = tuner.follow_face();
+    assert_eq!(face.string, Some(0));
+    assert!(face.pinned);
+    tuner.toggle_pin(0);
+    assert!(tuner.pinned.is_none());
+    assert!(!tuner.follow_face().pinned);
+}
+
+#[test]
+fn tapping_the_followed_string_moves_a_pin_from_another_string() {
     let mut tuner = TunerState::new(&Preferences::default(), true);
     tuner.follow_face();
     tuner.toggle_pin(4);
     tuner.toggle_pin(0);
-    assert!(tuner.pinned.is_none());
+    assert_eq!(tuner.pinned, Some(0));
     assert_eq!(tuner.follow_face().string, Some(0));
-    assert!(!tuner.follow_face().pinned);
 }
 
 #[test]

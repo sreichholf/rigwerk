@@ -525,7 +525,7 @@ impl RigWerkApp {
             snapshot: Snapshot::default(),
             #[cfg(target_os = "linux")]
             quantum: None,
-            session_name: "My guitar rig".to_owned(),
+            session_name: settings::default_session_name(),
             session_revision: Cell::new(0),
             session_edited_cache: Cell::new(None),
             #[cfg(test)]
@@ -788,6 +788,7 @@ impl RigWerkApp {
                 .and_then(|storage| storage.get_string(PREFERENCES_KEY))
         };
         let loaded = load_preferences(raw_preferences.as_deref(), PREFERENCES_BACKUP_KEY);
+        let fresh = loaded.preferences.is_none();
         let preferences = loaded.preferences.clone().unwrap_or_default();
         // Keep real drivers closed even if auto-start was left on.
         let screenshot_mode = screenshot.is_some();
@@ -799,6 +800,9 @@ impl RigWerkApp {
         app.devices.inventory_fingerprint = inventory_fingerprint(&app.devices.inventory);
         app.screenshot = screenshot.map(|path| ScreenshotJob::new(path, screenshot_exit));
         app.apply_preferences(&preferences, loaded.stored_schema_version);
+        if fresh {
+            app.name_fresh_session();
+        }
         app.preferences_backup = loaded.backup;
         app.startup = Some(StartupGate {
             preferences: preferences.clone(),
@@ -945,6 +949,14 @@ pub(crate) fn blank_app() -> RigWerkApp {
     app.nam_rescan = false;
     app.cab_rescan = false;
     app
+}
+
+impl RigWerkApp {
+    /// A fresh install's session takes its name in the language just
+    /// resolved, not the one the defaults were built in.
+    fn name_fresh_session(&mut self) {
+        self.session_name = t!("app.session.default_name", locale = self.language).into_owned();
+    }
 }
 
 #[cfg(test)]

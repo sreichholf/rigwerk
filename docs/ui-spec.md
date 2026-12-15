@@ -31,12 +31,12 @@ Contents: [principles](#1-principles) · [words](#2-ubiquitous-language) ·
 5. **No prose on the surface.**  No page taglines and no inline
    explanations.  Hover text explains; the setup guide teaches.
 6. **Nothing modal while the bridge plays** except the measure-latency
-   window.  Destructive actions (remove a path, delete a session, load a
-   session over unsaved edits) use a two-click inline confirm; any other
-   press or Esc cancels the armed click, and no destructive action is on
-   a key (§8).
+   window.  Destructive actions (remove a path, effect, NAM block or extra
+   output, delete a session, load a session over unsaved edits) use a
+   two-click inline confirm; any other press or Esc cancels the armed
+   click, and no destructive action is on a key (§8).
 7. **Desk first.**  Mouse and keyboard.  Designed at 1440 × 900 points; it
-   must work down to the minimum window, 1040 × 700 points.
+   must work down to the minimum window, 1280 × 720 points.
 8. **Stillness except for data.**  A screen, sheet or drawer appears and
    disappears at once; meters, the scope and the strobe are what move.
    Input never waits for an animation.
@@ -300,8 +300,10 @@ on paths, then the pan), so the faders line up across the screen.
 - Scope: the input before any path, so a gate never shows here.  A quiet
   input is zoomed up to ×32 (+30 dB): down at once on a louder peak, back
   up after 1 s at 6 dB/s.  The top-right corner shows the zoom, rounded to
-  a power of two, from ×2.  A click opens the scope sheet at true scale:
-  input and output overlaid, the peaks, and the sample count.
+  a power of two, from ×2, or *Demo* on the demo device.  A click opens the
+  scope sheet at true scale: input and output overlaid, the peaks, and the
+  sample count.  On the demo device the sheet's state reads *Demo*, the
+  peaks and the count show em dashes, and a note names the demo device.
 - *Driver panel* when the input is ASIO.  Disabled until the bridge runs on
   that driver, with that reason on hover.
 - Input gain fader, stereo meter.
@@ -390,7 +392,8 @@ fills a lock-free ring; the callback only pops.
 
 The chain drawn as pedals on a floor: one row per path, the input card on the
 left, the master and the outputs on the right, and the cables in the two
-gutters.  It is another view of the same setup: every pedal but *+ Add
+gutters.  The input card fits its controls instead of filling the board
+height.  It is another view of the same setup: every pedal but *+ Add
 effect* is a stage of §4.2, and a pedal opens the same sheet.  The body
 scrolls vertically when the rows do not fit.
 
@@ -435,8 +438,10 @@ is not saved.
   and the whole middle moves into a lower well that scrolls sideways as one,
   with a 3 pt thumb.  When the column is too narrow for both ends together,
   the back joins the middle in the well and the path's outlet leaves at that
-  tier's jack height.  The elbows into and out of the well turn with a 14 pt
-  radius after a 10 pt stub from the jack, so the drop clears the pedal
+  tier's jack height.  No upper pedal paints outside the row; when even the
+  widest upper band would not fit narrow pedals, the board scales its pedal
+  metrics down together.  The elbows into and out of the well turn with a
+  14 pt radius after a 10 pt stub from the jack, so the drop clears the pedal
   beside it; a cable inside the well stops at its edge.  The well's in and
   out sockets sit 4 pt inside their edges, each with a lead to the nearest
   pedal.
@@ -447,9 +452,13 @@ is not saved.
 
 **Pedals**
 
-- 96 × 148 pt, stage-coloured enamel with a dark edge, soft drop shadow
-  and 8 pt corners.  Off stages have a dashed border that follows their
-  rounded corners, inset 2 pt.
+- 96 × 148 pt with 18 pt wires and a 14 pt outer lead while the row fits
+  without horizontal scrolling; when that row would scroll, it uses
+  70 × 148 pt pedals with 12 pt wires and an 8 pt lead first.  Each row
+  chooses its own set.  Below 414 pt the set scales down to keep the widest
+  upper band inside the row.  Stage-coloured enamel with a dark edge, soft
+  drop shadow and 8 pt corners.  Off stages have a dashed border that
+  follows their rounded corners, inset 2 pt.
   Off, bypassed, paused and failed stages keep their face with a faint
   enamel tint over `bg`.  Their displays, grilles and footswitches dim.
   A jack sits at the vertical centre of each side, where the cables meet
@@ -457,9 +466,10 @@ is not saved.
 - A 4 pt tab in the path colour, inset 8 pt, with its bottom corners
   rounded, sits at the top edge: full while the stage is on, dimmed otherwise.
 - The top line: the LED on the left, a word on the right — *On*, *Bypass*,
-  *Off*, *Paused* or *!*.  The LED uses the dark palette over a dark socket:
-  copper when on, yellow ring when bypassed or paused, neutral ring when
-  off and red ring when failed.  Hovering a failed pedal gives the reason.
+  *Off*, *Paused* or *!* — shortened with an ellipsis if the pedal is
+  narrow.  The LED uses the dark palette over a dark socket: copper when
+  on, yellow ring when bypassed or paused, neutral ring when off and red
+  ring when failed.  Hovering a failed pedal gives the reason.
 - Both themes use the enamel colours in `theme::pedal_material`.  Model,
   effect and cab capture names wrap to two lines, then ellipsize.
   - EQ uses a silver enclosure and a recessed blue display with its name
@@ -479,8 +489,9 @@ is not saved.
   bypass, and the lamp above shows the state.
 - Selected: the path-colour outline over a dark edge.  The body and LED
   use a dark inset ring for keyboard focus.
-- *+ Add effect* is the dashed pedal at the end of the middle.  A click opens
-  the browser at the end of the chain; at 32 effects it is disabled with *32
+- *+ Add effect* is the dashed pedal at the end of the middle.  Its label
+  shortens with an ellipsis when the pedal is narrow.  A click opens the
+  browser at the end of the chain; at 32 effects it is disabled with *32
   effects is the most*.
 
 **Cables**
@@ -561,7 +572,8 @@ Rows inside a card sit 8 pt apart.
   *Bypass*, *Move up*, *Move down*, *Remove*; a NAM stage's is *Bypass*,
   *Move up*, *Move down*, *Remove*; *Comp*, *Pre EQ*, *Gate*, *Cab* and
   *Post EQ* offer *Bypass* and *Remove*; *Double* and *Pitch* read *Turn on* /
-  *Turn off* and *Remove*.
+  *Turn off* and *Remove*.  An effect's or NAM stage's *Remove* stays open
+  as *Remove: click again* for the second click.
 - The LED switches the stage: it bypasses an effect and switches the other
   stages on or off.
 - The chevron collapses one row; *Expand all* and *Collapse all* do every
@@ -602,10 +614,12 @@ tuner screen (`app/tuner.rs`, `app/bridge.rs`).
   Extended, Bass), *A4* (−/+), *In tune within* (±3, ±5, ±10), *Input*
   (L, R, Sum), *Listen* (Single note, All strings), *Mute while tuning*
   (switch), *Needle* / *Strobe*.
-- The bar is pinned to the bottom.  At the 1040 × 700 minimum it splits into
-  two rows, *Tuning*, *A4*, *In tune within* and *Input* above *Listen*,
-  *Mute while tuning* and *Needle* / *Strobe*.  The note, gauge, level and
-  string cells scroll above it, so every control stays reachable.
+- The bar is pinned to the bottom.  At the 1280 × 720 minimum and 100 %
+  *Size* it fits on one row.  In a window narrower than about 1228 pt (the
+  minimum at a larger *Size*) it splits into two rows, *Tuning*, *A4*,
+  *In tune within* and *Input* above *Listen*, *Mute while tuning* and
+  *Needle* / *Strobe*.  The note, gauge, level and string cells scroll
+  above it, so every control stays reachable.
 - When the bridge is stopped: *Start the bridge to tune* with *Start*.
 
 ### 3.5 Setup
@@ -653,7 +667,7 @@ Right: time and preferences.
 - **Start**: *Start the bridge when RigWerk opens*.
 - **Appearance**: *Theme* (System, Dark, Light), *Language* (English,
   Deutsch, Español; each named in itself, applied at once) and *Size*
-  (80–150 %, default 100 %).
+  (80–120 %, default 100 %).
 - **Effects**: *Double-click an effect opens* (*Editor* / *Controls*), the
   plugin folders that are scanned, *Rescan plugins*.
 - **Recordings**: the folder, as a text field.
@@ -723,7 +737,9 @@ Right: time and preferences.
   Alt+↑/↓ moves the focused row.  Moving an effect closes its open editor,
   as moving an effect does; the hover on the drag handle says so.
 - The effects header: *Effects n*, the group's latency, and *Bypass all*
-  (lit with the accent while on).
+  (lit with the accent while on).  On a narrow strip the latency drops
+  first, then the heading shortens with an ellipsis while screen readers
+  keep the full heading and latency.
 - *+ Add effect* (dashed) is the last row.  It opens the browser for that
   position.  At 32 effects it is disabled with *32 effects is the most*.
 - With *Hide disabled* on, the chain lists only stages that pass signal.
@@ -874,7 +890,7 @@ table.
   is not held open for a row when that row is taller than the space left.
   At 1440 × 900 a chain with two NAM blocks still fits one effect row, so
   the tail stays pinned and the latency line keeps its slot.
-- When they do not fit (the 1040 × 700 minimum), the effect rows are laid
+- When they do not fit (at the 1280 × 720 minimum), the effect rows are laid
   out in the column and the whole column scrolls inside that height.  The
   latency line stays outside the scroll.  One scroll at a time: the
   effects group is not a scroll inside the column.
@@ -897,15 +913,15 @@ table.
 
 ### 5.5 Screens at the minimum window
 
-At 1040 × 700 the window has 618 pt between the 52 pt title bar and the
-30 pt status bar, less while a banner shows.  Each screen takes that height
-as follows.
+At 1280 × 720 and 100 % *Size* the window has 638 pt between the 52 pt
+title bar and the 30 pt status bar, less while a banner shows or at a
+larger *Size*.  Each screen takes that height as follows.
 
 | Screen | What holds | What scrolls or drops |
 |---|---|---|
 | Console | Title bar, strips, the live readings | Paths follow the density steps (§5.2); each chain scrolls inside its strip (§5.3) |
 | Setup | Two columns; *Latency* at the top right; *Done* | The page scrolls; each device list scrolls after five rows plus its pinned *In use* row |
-| Tuner | Title and status bars; the pinned bar in two rows | The note, gauge, level and string cells scroll above the bar |
+| Tuner | Title and status bars; the pinned bar in one row (two above 100 % *Size*) | The note, gauge, level and string cells scroll above the bar |
 | Board | Column header; the master and outputs; every path name, ellipsized | The body scrolls; a path header drops the meter and value, then DSP, *Bypass all* and *Source*; the well scrolls sideways |
 | Sheets | Header; the status bar below | The body scrolls inside the 300 pt minimum with a bottom fade and an approximate `n more · scroll` count |
 | NAM and cab sheets | Header; the two columns side by side | Their lists scroll; at the 300 pt sheet about four 28 pt rows show at once |
@@ -1031,7 +1047,8 @@ gone.
 Board 7.
 
 - Header: name, badge, channel count, driver; *Driver panel* (ASIO);
-  *Remove* (extra outputs; the clock output is changed in Setup).
+  *Remove* (extra outputs, two-click confirm; the clock output is changed
+  in Setup).
 - Per-channel meters, level and M for this output.
 - Loudness: short-term, momentary and integrated LUFS, the target slider,
   then *Output trim*: a drag value in dB (±12, 0.1 dB steps, double-click
@@ -1222,7 +1239,7 @@ are off-white with graphite text.  Copper marks engaged controls.
 - New preferences, each `#[serde(default)]` and checked in
   `sanitize_preferences`:
   - `theme`: *System* (default), *Dark* or *Light*;
-  - `ui_size`: 0.8–1.5, default 1.0.
+  - `ui_size`: 0.8–1.2, default 1.0.
 - RigWerk's preference wins over egui's own saved memory: at start the app
   sets `ctx.set_theme` and `ctx.set_zoom_factor` from it.
 - *System* uses `ThemePreference::System`, with dark as the fallback when
