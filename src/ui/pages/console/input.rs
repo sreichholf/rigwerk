@@ -424,10 +424,13 @@ impl RigWerkApp {
                 .collect();
             painter.add(egui::Shape::line(points, Stroke::new(1.0, colours.meter)));
         }
-        let label = running
+        let mut label = running
             .then(|| self.meters.scope_zoom_label())
             .flatten()
             .map(|step| format!("×{step}"));
+        if matches!(self.engine_state(), EngineState::Preview) {
+            label = Some(t!("widgets.engine.demo").into_owned());
+        }
         if let Some(label) = &label {
             painter.text(
                 rect.right_top() + Vec2::new(-4.0, 3.0),

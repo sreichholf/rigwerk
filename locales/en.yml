@@ -940,6 +940,7 @@ sheets.pitch.use_sustain: "The steadiest held notes and chords, for pads and oct
 sheets.pitch.use_ultrafast: "The quickest feel and the cleanest stops, for fast riffs and palm-mutes. Low held notes waver a little."
 sheets.pitch.wet_hint: "How much of the shifted signal plays with the dry signal. 100 % (default) is the shifted signal only; less doubles the note, e.g. an octave down."
 sheets.scope.caption: "Input and output share one time base. The peaks hold the highest sample since the last reset."
+sheets.scope.demo: "A demo device has no live scope data"
 sheets.scope.estimated: "Estimated"
 sheets.scope.peak_in: "Peak in"
 sheets.scope.peak_out: "Peak out"

@@ -940,6 +940,7 @@ sheets.pitch.use_sustain: "Las notas y acordes mantenidos más estables, para pa
 sheets.pitch.use_ultrafast: "La respuesta más rápida y los cortes más limpios, para riffs rápidos y palm mutes. Las notas graves mantenidas ondulan un poco."
 sheets.pitch.wet_hint: "Cuánto del sonido desplazado suena con la señal seca. 100 % (por defecto) es solo la señal desplazada; menos duplica la nota, p. ej. una octava abajo."
 sheets.scope.caption: "La entrada y la salida comparten una base de tiempo. Los picos retienen la muestra más alta desde el último restablecimiento."
+sheets.scope.demo: "Un dispositivo de demo no tiene datos en vivo del osciloscopio"
 sheets.scope.estimated: "Estimada"
 sheets.scope.peak_in: "Pico entrada"
 sheets.scope.peak_out: "Pico salida"

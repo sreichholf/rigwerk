@@ -940,6 +940,7 @@ sheets.pitch.use_sustain: "Die stabilsten gehaltenen Noten und Akkorde, für Pad
 sheets.pitch.use_ultrafast: "Die schnellste Ansprache und die saubersten Stopps, für schnelle Riffs und Palm-Mutes. Tiefe gehaltene Noten schwanken etwas."
 sheets.pitch.wet_hint: "Wie viel vom verschobenen Signal mit dem trockenen spielt. 100 % (Standard) ist nur das verschobene Signal; weniger verdoppelt die Note, z. B. eine Oktave tiefer."
 sheets.scope.caption: "Eingang und Ausgang teilen eine Zeitbasis. Die Peaks halten das höchste Sample seit dem letzten Zurücksetzen."
+sheets.scope.demo: "Ein Demo-Gerät hat keine Live-Daten fürs Oszilloskop"
 sheets.scope.estimated: "Geschätzt"
 sheets.scope.peak_in: "Peak ein"
 sheets.scope.peak_out: "Peak aus"

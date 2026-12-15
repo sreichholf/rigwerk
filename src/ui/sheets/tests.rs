@@ -173,3 +173,36 @@ fn gate_and_compressor_name_a_placement_alike_and_never_repeat_a_label() {
         }
     }
 }
+
+#[test]
+fn the_scope_sheet_shows_demo_without_fake_scan_counts() {
+    use rigwerk_audio::EngineState;
+
+    let mut app = blank_app();
+    app.engine.state = EngineState::Preview;
+    let ctx = egui::Context::default();
+    crate::ui::theme::configure_style(&ctx);
+    let mut input = test_input(None);
+    input.time = Some(2.0);
+    let output = run_frame(&ctx, input, |ui| app.scope_sheet(ui));
+    let texts: Vec<String> = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect();
+    assert!(texts.iter().any(|text| text == "Demo"), "{texts:?}");
+    assert!(
+        texts.iter().any(|text| text.contains("demo device")),
+        "{texts:?}"
+    );
+    assert!(!texts.iter().any(|text| text == "Stopped"), "{texts:?}");
+    assert!(!texts.iter().any(|text| text.contains("96")), "{texts:?}");
+    assert_eq!(
+        texts.iter().filter(|text| text.as_str() == "—").count(),
+        3,
+        "peaks and sample count read em dash in Demo: {texts:?}"
+    );
+}

@@ -300,8 +300,10 @@ on paths, then the pan), so the faders line up across the screen.
 - Scope: the input before any path, so a gate never shows here.  A quiet
   input is zoomed up to ×32 (+30 dB): down at once on a louder peak, back
   up after 1 s at 6 dB/s.  The top-right corner shows the zoom, rounded to
-  a power of two, from ×2.  A click opens the scope sheet at true scale:
-  input and output overlaid, the peaks, and the sample count.
+  a power of two, from ×2, or *Demo* on the demo device.  A click opens the
+  scope sheet at true scale: input and output overlaid, the peaks, and the
+  sample count.  On the demo device the sheet's state reads *Demo*, the
+  peaks and the count show em dashes, and a note names the demo device.
 - *Driver panel* when the input is ASIO.  Disabled until the bridge runs on
   that driver, with that reason on hover.
 - Input gain fader, stereo meter.

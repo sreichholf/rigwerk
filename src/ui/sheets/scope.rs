@@ -9,6 +9,7 @@ use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::scope::{amp_to_db, format_compact};
 use crate::ui::theme::{font, palette, Palette, TypeRole};
+use crate::ui::widgets::engine_state_label;
 use rigwerk_audio::EngineState;
 
 /// The trace area, and the height the console's sheet leaves for it.
@@ -18,33 +19,27 @@ impl RigWerkApp {
     pub(crate) fn scope_sheet(&mut self, ui: &mut egui::Ui) {
         let colours = palette(ui.ctx());
         let width = ui.available_width().max(240.0);
-        let active = self.engine_state() == EngineState::Running;
-        let ctx = ui.ctx().clone();
-        let frames = if self.engine_state() == EngineState::Running {
-            self.snapshot.frames
-        } else if self.engine_state() == EngineState::Preview {
-            (ctx.input(|input| input.time) * self.sample_rate as f64) as u64
-        } else {
-            0
-        };
+        let state = self.engine_state();
+        let active = state == EngineState::Running;
+        let demo = state == EngineState::Preview;
+        let frames = if active { self.snapshot.frames } else { 0 };
 
         ui.horizontal(|ui| {
             legend(ui, colours, colours.meter, &t!("common.input"));
             ui.add_space(8.0);
             legend(ui, colours, colours.accent, &t!("common.output"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let colour = match state {
+                    EngineState::Running => colours.accent_text,
+                    EngineState::Error => colours.error,
+                    EngineState::Preview => colours.warn,
+                    _ => colours.text3,
+                };
+                let label = engine_state_label(state);
                 ui.label(
-                    RichText::new(if active {
-                        t!("common.running")
-                    } else {
-                        t!("common.stopped")
-                    })
-                    .font(font(Face::Mono, TypeRole::GridHeader))
-                    .color(if active {
-                        colours.accent_text
-                    } else {
-                        colours.text3
-                    }),
+                    RichText::new(label)
+                        .font(font(Face::Mono, TypeRole::GridHeader))
+                        .color(colour),
                 );
             });
         });
@@ -57,26 +52,27 @@ impl RigWerkApp {
             &self.meters.scope_in,
             &self.meters.scope_out,
             active,
+            demo,
             colours,
         );
 
         ui.add_space(8.0);
         let peak_in = amp_to_db(self.meters.peak_in_l.max(self.meters.peak_in_r));
         let peak_out = amp_to_db(self.meters.peak_out_l.max(self.meters.peak_out_r));
+        let peak_in_text = if demo {
+            "—".to_owned()
+        } else {
+            format!("{peak_in:.1} dBFS")
+        };
+        let peak_out_text = if demo {
+            "—".to_owned()
+        } else {
+            format!("{peak_out:.1} dBFS")
+        };
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 24.0;
-            stat(
-                ui,
-                &t!("sheets.scope.peak_in"),
-                &format!("{peak_in:.1} dBFS"),
-                colours,
-            );
-            stat(
-                ui,
-                &t!("sheets.scope.peak_out"),
-                &format!("{peak_out:.1} dBFS"),
-                colours,
-            );
+            stat(ui, &t!("sheets.scope.peak_in"), &peak_in_text, colours);
+            stat(ui, &t!("sheets.scope.peak_out"), &peak_out_text, colours);
             stat(
                 ui,
                 &t!("sheets.scope.estimated"),
@@ -131,7 +127,15 @@ fn stat(ui: &mut egui::Ui, name: &str, value: &str, colours: &Palette) {
     });
 }
 
-fn draw(ui: &egui::Ui, rect: Rect, input: &[f32], output: &[f32], active: bool, colours: &Palette) {
+fn draw(
+    ui: &egui::Ui,
+    rect: Rect,
+    input: &[f32],
+    output: &[f32],
+    active: bool,
+    demo: bool,
+    colours: &Palette,
+) {
     let painter = ui.painter().with_clip_rect(rect);
     painter.rect_filled(rect, CornerRadius::same(4), colours.well);
     painter.rect_stroke(
@@ -161,7 +165,11 @@ fn draw(ui: &egui::Ui, rect: Rect, input: &[f32], output: &[f32], active: bool, 
         painter.text(
             inner.center(),
             Align2::CENTER_CENTER,
-            t!("sheets.scope.start"),
+            if demo {
+                t!("sheets.scope.demo")
+            } else {
+                t!("sheets.scope.start")
+            },
             font(Face::Sans, TypeRole::Secondary),
             colours.text3,
         );
