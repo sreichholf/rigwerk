@@ -114,8 +114,9 @@ fn the_title_bar_keeps_the_name_then_drops_the_beat_then_the_latency() {
     );
 }
 
-/// The title bar as the frame draws it at the minimum window: the panel's
-/// own 12 pt side margins are inside the 1040.
+/// The title bar as the frame draws it at 1040 pt, narrower than the
+/// 1280 × 720 minimum at the 120 % *Size* cap (about 1067 pt).  The panel's
+/// own 12 pt side margins are inside it.
 fn title_bar_at(app: &mut crate::app::RigWerkApp) -> egui::accesskit::TreeUpdate {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();

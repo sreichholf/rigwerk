@@ -36,7 +36,7 @@ Contents: [principles](#1-principles) · [words](#2-ubiquitous-language) ·
    two-click inline confirm; any other press or Esc cancels the armed
    click, and no destructive action is on a key (§8).
 7. **Desk first.**  Mouse and keyboard.  Designed at 1440 × 900 points; it
-   must work down to the minimum window, 1040 × 700 points.
+   must work down to the minimum window, 1280 × 720 points.
 8. **Stillness except for data.**  A screen, sheet or drawer appears and
    disappears at once; meters, the scope and the strobe are what move.
    Input never waits for an animation.
@@ -613,10 +613,12 @@ tuner screen (`app/tuner.rs`, `app/bridge.rs`).
   Extended, Bass), *A4* (−/+), *In tune within* (±3, ±5, ±10), *Input*
   (L, R, Sum), *Listen* (Single note, All strings), *Mute while tuning*
   (switch), *Needle* / *Strobe*.
-- The bar is pinned to the bottom.  At the 1040 × 700 minimum it splits into
-  two rows, *Tuning*, *A4*, *In tune within* and *Input* above *Listen*,
-  *Mute while tuning* and *Needle* / *Strobe*.  The note, gauge, level and
-  string cells scroll above it, so every control stays reachable.
+- The bar is pinned to the bottom.  At the 1280 × 720 minimum and 100 %
+  *Size* it fits on one row.  In a window narrower than about 1228 pt (the
+  minimum at a larger *Size*) it splits into two rows, *Tuning*, *A4*,
+  *In tune within* and *Input* above *Listen*, *Mute while tuning* and
+  *Needle* / *Strobe*.  The note, gauge, level and string cells scroll
+  above it, so every control stays reachable.
 - When the bridge is stopped: *Start the bridge to tune* with *Start*.
 
 ### 3.5 Setup
@@ -887,7 +889,7 @@ table.
   is not held open for a row when that row is taller than the space left.
   At 1440 × 900 a chain with two NAM blocks still fits one effect row, so
   the tail stays pinned and the latency line keeps its slot.
-- When they do not fit (the 1040 × 700 minimum), the effect rows are laid
+- When they do not fit (at the 1280 × 720 minimum), the effect rows are laid
   out in the column and the whole column scrolls inside that height.  The
   latency line stays outside the scroll.  One scroll at a time: the
   effects group is not a scroll inside the column.
@@ -910,15 +912,15 @@ table.
 
 ### 5.5 Screens at the minimum window
 
-At 1040 × 700 the window has 618 pt between the 52 pt title bar and the
-30 pt status bar, less while a banner shows.  Each screen takes that height
-as follows.
+At 1280 × 720 and 100 % *Size* the window has 638 pt between the 52 pt
+title bar and the 30 pt status bar, less while a banner shows or at a
+larger *Size*.  Each screen takes that height as follows.
 
 | Screen | What holds | What scrolls or drops |
 |---|---|---|
 | Console | Title bar, strips, the live readings | Paths follow the density steps (§5.2); each chain scrolls inside its strip (§5.3) |
 | Setup | Two columns; *Latency* at the top right; *Done* | The page scrolls; each device list scrolls after five rows plus its pinned *In use* row |
-| Tuner | Title and status bars; the pinned bar in two rows | The note, gauge, level and string cells scroll above the bar |
+| Tuner | Title and status bars; the pinned bar in one row (two above 100 % *Size*) | The note, gauge, level and string cells scroll above the bar |
 | Board | Column header; the master and outputs; every path name, ellipsized | The body scrolls; a path header drops the meter and value, then DSP, *Bypass all* and *Source*; the well scrolls sideways |
 | Sheets | Header; the status bar below | The body scrolls inside the 300 pt minimum with a bottom fade and an approximate `n more · scroll` count |
 | NAM and cab sheets | Header; the two columns side by side | Their lists scroll; at the 300 pt sheet about four 28 pt rows show at once |

@@ -25,7 +25,7 @@ around it: precedence, what to check, where a change goes.
 
 1. Which screen or sheet, and which of its states: nothing yet, scanning,
    running, failed.  The console and Setup name the next action in each.
-2. The width: what the surface does at 1040 × 700 (title bar §3.1, console
+2. The width: what the surface does at 1280 × 720 (title bar §3.1, console
    §5.2).
 3. For every control: what it changes, its label, its hover, its AccessKit
    label, and, if it can be disabled, the reason on hover.

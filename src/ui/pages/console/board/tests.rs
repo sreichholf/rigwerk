@@ -33,7 +33,7 @@ fn board_frame_at(
         ..Default::default()
     };
     // The real frame, margins and bars included, so the width is the one the
-    // user gets at 1040.
+    // user gets in a window that wide.
     let mut frame = eframe::Frame::_new_kittest();
     run_frame(&ctx, input, |ui| app.ui(ui, &mut frame))
         .platform_output
