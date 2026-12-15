@@ -277,3 +277,46 @@ fn the_body_tells_an_unloaded_effect_from_one_without_controls() {
         "This effect did not load."
     );
 }
+
+#[test]
+fn the_sheet_remove_needs_a_second_click_with_the_press_and_release_apart() {
+    use eframe::App as _;
+    use egui::{Event, Modifiers, PointerButton};
+
+    let mut app = blank_app();
+    let _ = app.engine.add_plugin(0, missing("Limiter.vst3"));
+    app.open_sheet(crate::app::screen::Sheet::Effect { path: 0, index: 0 });
+    let ctx = egui::Context::default();
+    theme::configure_style(&ctx);
+    ctx.enable_accesskit();
+    let run = |app: &mut RigWerkApp, events: Vec<Event>| {
+        let mut input = test_input(None);
+        input.events = events;
+        let mut frame = eframe::Frame::_new_kittest();
+        run_frame(&ctx, input, |ui| app.ui(ui, &mut frame))
+            .platform_output
+            .accesskit_update
+            .expect("accesskit tree")
+    };
+    let click = |app: &mut RigWerkApp, name: &str| {
+        let _ = run(app, Vec::new());
+        let tree = run(app, Vec::new());
+        let bounds = node_named(&tree, name).bounds().expect("button bounds");
+        let at = egui::pos2(
+            ((bounds.x0 + bounds.x1) / 2.0) as f32,
+            ((bounds.y0 + bounds.y1) / 2.0) as f32,
+        );
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::default(),
+        };
+        let _ = run(app, vec![Event::PointerMoved(at), button(true)]);
+        let _ = run(app, vec![button(false)]);
+    };
+    click(&mut app, "Remove");
+    assert_eq!(app.engine.plugin_views(0).len(), 1, "one click removed it");
+    click(&mut app, "Remove: click again");
+    assert!(app.engine.plugin_views(0).is_empty());
+}

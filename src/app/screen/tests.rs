@@ -9,6 +9,9 @@ fn every_confirm_action_arms_and_takes() {
         ConfirmAction::LoadSession(2),
         ConfirmAction::DeleteSession(3),
         ConfirmAction::AddNamBlock(4),
+        ConfirmAction::RemoveExtraOutput(5),
+        ConfirmAction::RemoveNamBlock(6, 7),
+        ConfirmAction::RemoveEffect(8, 9),
     ] {
         assert!(!app.confirm_armed(action));
         app.arm_confirm(action);

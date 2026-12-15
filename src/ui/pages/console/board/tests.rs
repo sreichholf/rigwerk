@@ -227,6 +227,33 @@ fn click(
     }
 }
 
+fn press(
+    input: &mut eframe::egui::RawInput,
+    at: eframe::egui::Pos2,
+    button: eframe::egui::PointerButton,
+) {
+    input.events.push(eframe::egui::Event::PointerMoved(at));
+    input.events.push(eframe::egui::Event::PointerButton {
+        pos: at,
+        button,
+        pressed: true,
+        modifiers: eframe::egui::Modifiers::default(),
+    });
+}
+
+fn release(
+    input: &mut eframe::egui::RawInput,
+    at: eframe::egui::Pos2,
+    button: eframe::egui::PointerButton,
+) {
+    input.events.push(eframe::egui::Event::PointerButton {
+        pos: at,
+        button,
+        pressed: false,
+        modifiers: eframe::egui::Modifiers::default(),
+    });
+}
+
 fn labels(tree: &eframe::egui::accesskit::TreeUpdate) -> Vec<String> {
     tree.nodes
         .iter()
@@ -1197,6 +1224,7 @@ fn effect_snap() -> super::pedal::StageSnap {
         selected: false,
         paused: false,
         empty: false,
+        remove_armed: false,
     }
 }
 
@@ -1208,7 +1236,7 @@ fn a_double_click_on_an_effect_asks_for_the_editor_not_the_sheet() {
     let id = eframe::egui::Id::unique("board_double_click_pedal");
     let show = |ui: &mut eframe::egui::Ui, events: &mut Vec<PedalEvent>| {
         if let Some(event) =
-            super::pedal::paint_pedal(ui, palette(ui.ctx()), rect, &snap, 0, id, rect)
+            super::pedal::paint_pedal(ui, palette(ui.ctx()), rect, &snap, 0, id, rect).0
         {
             events.push(event);
         }
@@ -1375,4 +1403,53 @@ fn empty_path_header_space_opens_the_path_sheet() {
     click(&mut input, at, eframe::egui::PointerButton::Primary);
     let _ = run_frame(&ctx, input, |ui| app.console_page(ui));
     assert_eq!(app.chrome.sheet, Some(Sheet::Path { path: 0 }));
+}
+
+#[test]
+fn an_effect_pedal_remove_needs_a_second_click() {
+    use crate::app::screen::ConfirmAction;
+
+    let mut app = three_effects();
+    app.chrome.board = true;
+    let ctx = board_ctx();
+    let run = |app: &mut RigWerkApp, input: eframe::egui::RawInput| {
+        let mut frame = eframe::Frame::_new_kittest();
+        run_frame(&ctx, input, |ui| app.ui(ui, &mut frame))
+    };
+    let tree = run(&mut app, board_input())
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "A");
+    let mut input = board_input();
+    click(&mut input, at, eframe::egui::PointerButton::Secondary);
+    let _ = run(&mut app, input);
+    let _ = run(&mut app, board_input());
+    let tree = run(&mut app, board_input())
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "Remove");
+    let mut input = board_input();
+    press(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run(&mut app, input);
+    let mut input = board_input();
+    release(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run(&mut app, input);
+    assert_eq!(effect_names(&app), ["A", "B", "C"], "one click removed it");
+    assert!(app.confirm_armed(ConfirmAction::RemoveEffect(0, 0)));
+
+    let _ = run(&mut app, board_input());
+    let tree = run(&mut app, board_input())
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "Remove: click again");
+    let mut input = board_input();
+    press(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run(&mut app, input);
+    let mut input = board_input();
+    release(&mut input, at, eframe::egui::PointerButton::Primary);
+    let _ = run(&mut app, input);
+    assert_eq!(effect_names(&app), ["B", "C"]);
 }

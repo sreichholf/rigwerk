@@ -7,7 +7,7 @@ use egui::{Align, CornerRadius, Layout, RichText, Sense, Stroke, Vec2};
 use std::borrow::Cow;
 
 use crate::app::paths::EffectKey;
-use crate::app::screen::format_ms;
+use crate::app::screen::{format_ms, ConfirmAction};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{control_face, font, palette, Palette, TypeRole};
@@ -120,6 +120,7 @@ impl RigWerkApp {
         let mut remove = false;
         let mut editor = false;
         let mut changes: Vec<(u32, f64)> = Vec::new();
+        let remove_armed = self.confirm_armed(ConfirmAction::RemoveEffect(path, index));
 
         ui.horizontal(|ui| {
             ui.set_min_height(CONTROL_H);
@@ -131,8 +132,8 @@ impl RigWerkApp {
                     .color(colours.text3),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if OutlineButton::new(&t!("common.remove"))
-                    .show(ui)
+                if self
+                    .remove_button(ui, remove_armed, None)
                     .on_hover_text(&*t!("sheets.effect.remove_hint"))
                     .clicked()
                 {
@@ -293,7 +294,7 @@ impl RigWerkApp {
         }
 
         if remove {
-            self.remove_effect(path, index);
+            let _ = self.request_remove_effect(path, index);
             return;
         }
         if reset {

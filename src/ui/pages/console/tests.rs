@@ -7,6 +7,7 @@ use crate::app::screen::Sheet;
 use crate::app::RigWerkApp;
 use crate::ui::theme::configure_style;
 use crate::ui::widgets::{accesskit_frame, node_named, run_frame, test_input};
+use eframe::App as _;
 use rigwerk_audio::{PluginFormat, PluginPref};
 
 #[test]
@@ -487,6 +488,93 @@ fn the_row_menu_removes_a_builtin_from_the_console() {
     assert!(!app.paths[0].as_ref().unwrap().shown.gate);
     let tree = accesskit_frame(|ui| app.console_page(ui));
     assert!(!has_label(&tree, "Gate"));
+}
+
+#[test]
+fn an_effect_row_menu_remove_needs_a_second_click() {
+    use crate::app::screen::ConfirmAction;
+
+    let mut app = blank_app();
+    add_effect(&mut app);
+    let ctx = eframe::egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    let run = |app: &mut RigWerkApp, input: eframe::egui::RawInput| {
+        let mut frame = eframe::Frame::_new_kittest();
+        run_frame(&ctx, input, |ui| app.ui(ui, &mut frame))
+    };
+    let tree = run(&mut app, console_input())
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "Limiter");
+    let mut input = console_input();
+    input.events.push(eframe::egui::Event::PointerMoved(at));
+    input.events.push(eframe::egui::Event::PointerButton {
+        pos: at,
+        button: eframe::egui::PointerButton::Secondary,
+        pressed: true,
+        modifiers: eframe::egui::Modifiers::default(),
+    });
+    let _ = run(&mut app, input);
+    let mut input = console_input();
+    input.events.push(eframe::egui::Event::PointerButton {
+        pos: at,
+        button: eframe::egui::PointerButton::Secondary,
+        pressed: false,
+        modifiers: eframe::egui::Modifiers::default(),
+    });
+    let _ = run(&mut app, input);
+    let _ = run(&mut app, console_input());
+    let tree = run(&mut app, console_input())
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "Remove");
+    let mut input = console_input();
+    input.events.push(eframe::egui::Event::PointerMoved(at));
+    input.events.push(eframe::egui::Event::PointerButton {
+        pos: at,
+        button: eframe::egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: eframe::egui::Modifiers::default(),
+    });
+    let _ = run(&mut app, input);
+    let mut input = console_input();
+    input.events.push(eframe::egui::Event::PointerButton {
+        pos: at,
+        button: eframe::egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: eframe::egui::Modifiers::default(),
+    });
+    let _ = run(&mut app, input);
+    assert_eq!(app.engine.plugin_views(0).len(), 1, "one click removed it");
+    assert!(app.confirm_armed(ConfirmAction::RemoveEffect(0, 0)));
+
+    let _ = run(&mut app, console_input());
+    let tree = run(&mut app, console_input())
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let at = center(&tree, "Remove: click again");
+    let mut input = console_input();
+    input.events.push(eframe::egui::Event::PointerMoved(at));
+    input.events.push(eframe::egui::Event::PointerButton {
+        pos: at,
+        button: eframe::egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: eframe::egui::Modifiers::default(),
+    });
+    let _ = run(&mut app, input);
+    let mut input = console_input();
+    input.events.push(eframe::egui::Event::PointerButton {
+        pos: at,
+        button: eframe::egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: eframe::egui::Modifiers::default(),
+    });
+    let _ = run(&mut app, input);
+    assert!(app.engine.plugin_views(0).is_empty());
 }
 
 #[test]

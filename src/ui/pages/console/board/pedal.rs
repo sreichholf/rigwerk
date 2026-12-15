@@ -49,6 +49,8 @@ pub(super) struct StageSnap {
     /// The empty NAM stack's way into its sheet: nothing to bypass, move or
     /// remove.
     pub(super) empty: bool,
+    /// This pedal's remove menu item is armed for a second click.
+    pub(super) remove_armed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,10 +137,10 @@ pub(super) fn paint_pedal(
     slot: usize,
     id: egui::Id,
     clip: Rect,
-) -> Option<PedalEvent> {
+) -> (Option<PedalEvent>, bool) {
     let visible = rect.intersect(clip);
     if !visible.is_positive() {
-        return None;
+        return (None, false);
     }
     let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
     let radius = CornerRadius::same(8);
@@ -329,7 +331,9 @@ pub(super) fn paint_pedal(
     }
 
     let mut chain = None;
-    row_menu(&body, snap.menu(), menu_on, &mut chain);
+    let menu = snap.menu();
+    let remove_armed = matches!(menu, RowMenu::Effect | RowMenu::Nam).then_some(snap.remove_armed);
+    let held = row_menu(&body, menu, menu_on, remove_armed, &mut chain);
     if let Some(chain) = chain {
         event = Some(PedalEvent::Chain(chain));
     }
@@ -337,7 +341,7 @@ pub(super) fn paint_pedal(
     if let Some(foot) = footswitch(ui, colours, rect, snap, id, clip) {
         event = event.or(Some(foot));
     }
-    event
+    (event, held)
 }
 
 fn paint_focus(painter: &egui::Painter, response: &egui::Response, rect: Rect, ink: Color32) {

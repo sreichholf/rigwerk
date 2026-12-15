@@ -6,7 +6,7 @@ use eframe::egui;
 use egui::{Align, Layout, RichText, Vec2};
 
 use super::catalog::{catalog_columns, catalog_empty_note, CatalogPick, CatalogRow};
-use crate::app::screen::Sheet;
+use crate::app::screen::{ConfirmAction, Sheet};
 use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, Palette, TypeRole};
@@ -195,6 +195,7 @@ impl RigWerkApp {
         let mut remove = false;
         let mut move_by: i8 = 0;
         let confirming = self.nam_confirm_pending(path);
+        let remove_armed = self.confirm_armed(ConfirmAction::RemoveNamBlock(path, index));
         let can_add = count < MAX_NAM_BLOCKS;
         let mut cancel_add = false;
         let mut bypass_heaviest = false;
@@ -467,9 +468,8 @@ impl RigWerkApp {
                     {
                         self.hold_confirm();
                     }
-                    if OutlineButton::new(&t!("common.remove"))
-                        .name(&t!("sheets.nam.remove_block"))
-                        .show(ui)
+                    if self
+                        .remove_button(ui, remove_armed, Some(&t!("sheets.nam.remove_block")))
                         .clicked()
                     {
                         remove = true;
@@ -531,7 +531,7 @@ impl RigWerkApp {
         // The app keeps this sheet on its block (or the one before a removed
         // block), so neither reopens it.
         if remove {
-            self.remove_nam_block(path, index);
+            let _ = self.request_remove_nam_block(path, index);
         }
         if move_by != 0 {
             self.move_nam_block(path, index, isize::from(move_by));

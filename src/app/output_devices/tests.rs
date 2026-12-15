@@ -613,3 +613,12 @@ fn a_scan_adopts_the_reenumerated_extra_output_id() {
     assert_eq!(app.extra_outputs[0].id, "alsa:hw:Quad");
     assert_eq!(app.extra_outputs[0].backend, "ALSA");
 }
+
+#[test]
+fn removing_an_extra_output_asks_for_a_second_click() {
+    let mut app = with_quad_output();
+    assert!(!app.request_remove_extra_output(0));
+    assert_eq!(app.extra_outputs.len(), 1, "the first click only armed");
+    assert!(app.request_remove_extra_output(0));
+    assert!(app.extra_outputs.is_empty());
+}

@@ -163,6 +163,9 @@ pub(crate) enum ConfirmAction {
     LoadSession(usize),
     DeleteSession(usize),
     AddNamBlock(usize),
+    RemoveExtraOutput(usize),
+    RemoveNamBlock(usize, usize),
+    RemoveEffect(usize, usize),
 }
 
 /// Chrome that is not a saved page.

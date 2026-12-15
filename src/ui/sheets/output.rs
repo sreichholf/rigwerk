@@ -7,7 +7,7 @@ use egui::{Align, CornerRadius, Layout, RichText, Sense, Stroke, Vec2};
 
 use crate::app::output_devices::MapEdit;
 use crate::app::output_devices::{OutputBadge, OutputDeviceRow};
-use crate::app::screen::format_ms;
+use crate::app::screen::{format_ms, ConfirmAction};
 use crate::app::settings::{
     bridge_buffer_from_pref, BRIDGE_BUFFER_MS_MAX, BRIDGE_BUFFER_MS_MIN, DEFAULT_BRIDGE_BUFFER_MS,
 };
@@ -76,6 +76,8 @@ impl RigWerkApp {
         let mut remove = false;
         let mut edits: Vec<MapEdit> = Vec::new();
         let mut enable_virtual = None;
+        let remove_action = row.extra_output_index.map(ConfirmAction::RemoveExtraOutput);
+        let remove_armed = remove_action.is_some_and(|action| self.confirm_armed(action));
 
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -90,9 +92,9 @@ impl RigWerkApp {
                 .color(colours.text3),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if row.extra_output_index.is_some()
-                    && OutlineButton::new(&t!("common.remove"))
-                        .show(ui)
+                if remove_action.is_some()
+                    && self
+                        .remove_button(ui, remove_armed, None)
                         .on_hover_text(t!("sheets.output.remove_hint"))
                         .clicked()
                 {
@@ -220,9 +222,10 @@ impl RigWerkApp {
         }
         if remove {
             if let Some(index) = row.extra_output_index {
-                self.remove_extra_output(index);
-                self.push_log(format!("{} removed.", row.name), LogTone::Amber);
-                self.close_sheet();
+                if self.request_remove_extra_output(index) {
+                    self.push_log(format!("{} removed.", row.name), LogTone::Amber);
+                    self.close_sheet();
+                }
             }
         }
     }

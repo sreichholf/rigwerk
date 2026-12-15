@@ -447,6 +447,18 @@ impl RigWerkApp {
         self.confirm_armed(ConfirmAction::AddNamBlock(slot))
     }
 
+    /// Removes the block after a two-click confirm.  The first call arms it
+    /// and returns `false`.
+    pub(crate) fn request_remove_nam_block(&mut self, slot: usize, index: usize) -> bool {
+        let action = ConfirmAction::RemoveNamBlock(slot, index);
+        if self.take_confirm(action) {
+            self.remove_nam_block(slot, index)
+        } else {
+            self.arm_confirm(action);
+            false
+        }
+    }
+
     /// Removes the block at `index`.  The audio side parks the model when it
     /// sees the block gone.  An open sheet, or a selection, on this block
     /// moves to the one before it.

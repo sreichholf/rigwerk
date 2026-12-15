@@ -22,6 +22,7 @@ fn row<'a>(name: &'a str, mark: ChainMark<'a>) -> ChainRow<'a> {
         show_curve: true,
         sample_rate: 48_000,
         menu: RowMenu::Builtin,
+        remove_armed: false,
         warn: false,
     }
 }

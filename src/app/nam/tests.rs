@@ -523,3 +523,12 @@ fn a_failed_capture_does_not_count_as_running() {
     assert_eq!(app.nam_load(slot), 0.0);
     assert!(app.nam_heaviest(slot).is_empty());
 }
+
+#[test]
+fn removing_a_nam_block_asks_for_a_second_click() {
+    let (mut app, slot) = blocks(1);
+    assert!(!app.request_remove_nam_block(slot, 0));
+    assert_eq!(app.paths[slot].as_ref().unwrap().nam.len(), 1);
+    assert!(app.request_remove_nam_block(slot, 0));
+    assert!(app.paths[slot].as_ref().unwrap().nam.is_empty());
+}

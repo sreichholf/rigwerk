@@ -82,6 +82,8 @@ pub(crate) struct ChainRow<'a> {
     pub show_curve: bool,
     pub sample_rate: u32,
     pub menu: RowMenu,
+    /// The row's remove item is already armed for its second click.
+    pub remove_armed: bool,
     /// Draws the mark in the warning colour (an overloaded block).
     pub warn: bool,
 }
@@ -186,7 +188,10 @@ pub(crate) fn chain_row(ui: &mut egui::Ui, row: &ChainRow<'_>) -> egui::Response
         event = event.or(arrows(ui, &response));
     }
 
-    row_menu(&response, row.menu, row.on, &mut event);
+    let remove_armed =
+        matches!(row.menu, RowMenu::Effect | RowMenu::Nam).then_some(row.remove_armed);
+    let held = row_menu(&response, row.menu, row.on, remove_armed, &mut event);
+    store_held(ui, response.id, held);
 
     let value = if row.failed {
         t!("common.didn_t_load")
@@ -239,6 +244,14 @@ pub(crate) fn chain_event(response: &egui::Response) -> Option<ChainEvent> {
     response.ctx.data(|data| data.get_temp(response.id))
 }
 
+/// Whether the row's armed remove control is under a press this frame.
+pub(crate) fn chain_held(response: &egui::Response) -> bool {
+    response
+        .ctx
+        .data(|data| data.get_temp(response.id.with("held")))
+        .unwrap_or(false)
+}
+
 fn store_event(ui: &egui::Ui, id: egui::Id, event: Option<ChainEvent>) {
     ui.data_mut(|data| match event {
         Some(event) => {
@@ -246,6 +259,10 @@ fn store_event(ui: &egui::Ui, id: egui::Id, event: Option<ChainEvent>) {
         }
         None => data.remove::<ChainEvent>(id),
     });
+}
+
+fn store_held(ui: &egui::Ui, id: egui::Id, held: bool) {
+    ui.data_mut(|data| data.insert_temp(id.with("held"), held));
 }
 
 /// Ctrl+Enter on the widget about to be allocated, and only while it has
@@ -262,23 +279,46 @@ pub(crate) fn row_menu(
     response: &egui::Response,
     menu: RowMenu,
     on: bool,
+    remove_armed: Option<bool>,
     event: &mut Option<ChainEvent>,
-) {
+) -> bool {
+    let remove_label = if remove_armed == Some(true) {
+        t!("common.remove_click_again")
+    } else {
+        t!("common.remove")
+    };
+    let mut held = false;
     match menu {
         RowMenu::Effect => {
-            response.clone().context_menu(|ui| effect_menu(ui, event));
+            show_context_menu(response, |ui| {
+                held = effect_menu(
+                    ui,
+                    event,
+                    &remove_label,
+                    remove_armed != Some(false),
+                    remove_armed == Some(true),
+                );
+            });
         }
         RowMenu::Nam => {
-            response.clone().context_menu(|ui| nam_menu(ui, event));
+            show_context_menu(response, |ui| {
+                held = nam_menu(
+                    ui,
+                    event,
+                    &remove_label,
+                    remove_armed != Some(false),
+                    remove_armed == Some(true),
+                );
+            });
         }
         RowMenu::Builtin => {
-            response.clone().context_menu(|ui| {
+            show_context_menu(response, |ui| {
                 ui.set_min_width(MENU_MIN_W);
                 for (label, item) in [
                     (t!("common.bypass"), ChainEvent::Bypass),
-                    (t!("common.remove"), ChainEvent::Remove),
+                    (remove_label, ChainEvent::Remove),
                 ] {
-                    if menu_item(ui, &label) {
+                    if menu_item(ui, &label).clicked() {
                         *event = Some(item);
                         ui.close();
                     }
@@ -286,7 +326,7 @@ pub(crate) fn row_menu(
             });
         }
         RowMenu::Switch => {
-            response.clone().context_menu(|ui| {
+            show_context_menu(response, |ui| {
                 ui.set_min_width(MENU_MIN_W);
                 let switch = if on {
                     t!("widgets.chain.menu.turn_off")
@@ -295,9 +335,9 @@ pub(crate) fn row_menu(
                 };
                 for (label, item) in [
                     (switch, ChainEvent::Bypass),
-                    (t!("common.remove"), ChainEvent::Remove),
+                    (remove_label, ChainEvent::Remove),
                 ] {
-                    if menu_item(ui, &label) {
+                    if menu_item(ui, &label).clicked() {
                         *event = Some(item);
                         ui.close();
                     }
@@ -306,6 +346,13 @@ pub(crate) fn row_menu(
         }
         RowMenu::None => {}
     }
+    held
+}
+
+fn show_context_menu(response: &egui::Response, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Popup::context_menu(response)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(add);
 }
 
 /// Alt+↑ / Alt+↓ on a focused row.  The focus lock is what keeps the
@@ -337,39 +384,84 @@ pub(crate) fn arrows(ui: &egui::Ui, response: &egui::Response) -> Option<ChainEv
     })
 }
 
-fn nam_menu(ui: &mut egui::Ui, event: &mut Option<ChainEvent>) {
-    ui.set_min_width(MENU_MIN_W);
-    for (label, item) in [
-        (t!("common.bypass"), ChainEvent::Bypass),
-        (t!("widgets.chain.menu.move_up"), ChainEvent::MoveUp),
-        (t!("widgets.chain.menu.move_down"), ChainEvent::MoveDown),
-        (t!("common.remove"), ChainEvent::Remove),
-    ] {
-        if menu_item(ui, &label) {
-            *event = Some(item);
-            ui.close();
-        }
-    }
+fn nam_menu(
+    ui: &mut egui::Ui,
+    event: &mut Option<ChainEvent>,
+    remove_label: &str,
+    close_remove: bool,
+    remove_armed: bool,
+) -> bool {
+    menu_items(
+        ui,
+        event,
+        remove_label,
+        close_remove,
+        remove_armed,
+        &[
+            (t!("common.bypass"), ChainEvent::Bypass),
+            (t!("widgets.chain.menu.move_up"), ChainEvent::MoveUp),
+            (t!("widgets.chain.menu.move_down"), ChainEvent::MoveDown),
+            (t!("common.remove"), ChainEvent::Remove),
+        ],
+    )
 }
 
-fn effect_menu(ui: &mut egui::Ui, event: &mut Option<ChainEvent>) {
-    ui.set_min_width(MENU_MIN_W);
-    for (label, item) in [
-        (t!("common.editor"), ChainEvent::Editor),
-        (t!("common.controls"), ChainEvent::Controls),
-        (t!("common.bypass"), ChainEvent::Bypass),
-        (t!("widgets.chain.menu.move_up"), ChainEvent::MoveUp),
-        (t!("widgets.chain.menu.move_down"), ChainEvent::MoveDown),
-        (t!("common.remove"), ChainEvent::Remove),
-    ] {
-        if menu_item(ui, &label) {
-            *event = Some(item);
-            ui.close();
-        }
-    }
+fn effect_menu(
+    ui: &mut egui::Ui,
+    event: &mut Option<ChainEvent>,
+    remove_label: &str,
+    close_remove: bool,
+    remove_armed: bool,
+) -> bool {
+    menu_items(
+        ui,
+        event,
+        remove_label,
+        close_remove,
+        remove_armed,
+        &[
+            (t!("common.editor"), ChainEvent::Editor),
+            (t!("common.controls"), ChainEvent::Controls),
+            (t!("common.bypass"), ChainEvent::Bypass),
+            (t!("widgets.chain.menu.move_up"), ChainEvent::MoveUp),
+            (t!("widgets.chain.menu.move_down"), ChainEvent::MoveDown),
+            (t!("common.remove"), ChainEvent::Remove),
+        ],
+    )
 }
 
-fn menu_item(ui: &mut egui::Ui, label: &str) -> bool {
+fn menu_items(
+    ui: &mut egui::Ui,
+    event: &mut Option<ChainEvent>,
+    remove_label: &str,
+    close_remove: bool,
+    remove_armed: bool,
+    items: &[(std::borrow::Cow<'_, str>, ChainEvent)],
+) -> bool {
+    ui.set_min_width(MENU_MIN_W);
+    let pressed = ui.input(|input| input.pointer.any_pressed());
+    let mut held = false;
+    for (label, item) in items {
+        let label = if *item == ChainEvent::Remove {
+            remove_label
+        } else {
+            label
+        };
+        let response = menu_item(ui, label);
+        if remove_armed && *item == ChainEvent::Remove && pressed && response.contains_pointer() {
+            held = true;
+        }
+        if response.clicked() {
+            *event = Some(*item);
+            if *item != ChainEvent::Remove || close_remove {
+                ui.close();
+            }
+        }
+    }
+    held
+}
+
+fn menu_item(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let colours = palette(ui.ctx());
     // `frame(false)` drops the hover frame along with the rest frame.
     ui.scope(|ui| {
@@ -384,7 +476,6 @@ fn menu_item(ui: &mut egui::Ui, label: &str) -> bool {
         )
     })
     .inner
-    .clicked()
 }
 
 fn paint(

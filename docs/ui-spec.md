@@ -31,10 +31,10 @@ Contents: [principles](#1-principles) · [words](#2-ubiquitous-language) ·
 5. **No prose on the surface.**  No page taglines and no inline
    explanations.  Hover text explains; the setup guide teaches.
 6. **Nothing modal while the bridge plays** except the measure-latency
-   window.  Destructive actions (remove a path, delete a session, load a
-   session over unsaved edits) use a two-click inline confirm; any other
-   press or Esc cancels the armed click, and no destructive action is on
-   a key (§8).
+   window.  Destructive actions (remove a path, effect, NAM block or extra
+   output, delete a session, load a session over unsaved edits) use a
+   two-click inline confirm; any other press or Esc cancels the armed
+   click, and no destructive action is on a key (§8).
 7. **Desk first.**  Mouse and keyboard.  Designed at 1440 × 900 points; it
    must work down to the minimum window, 1040 × 700 points.
 8. **Stillness except for data.**  A screen, sheet or drawer appears and
@@ -563,7 +563,8 @@ Rows inside a card sit 8 pt apart.
   *Bypass*, *Move up*, *Move down*, *Remove*; a NAM stage's is *Bypass*,
   *Move up*, *Move down*, *Remove*; *Comp*, *Pre EQ*, *Gate*, *Cab* and
   *Post EQ* offer *Bypass* and *Remove*; *Double* and *Pitch* read *Turn on* /
-  *Turn off* and *Remove*.
+  *Turn off* and *Remove*.  An effect's or NAM stage's *Remove* stays open
+  as *Remove: click again* for the second click.
 - The LED switches the stage: it bypasses an effect and switches the other
   stages on or off.
 - The chevron collapses one row; *Expand all* and *Collapse all* do every
@@ -1035,7 +1036,8 @@ gone.
 Board 7.
 
 - Header: name, badge, channel count, driver; *Driver panel* (ASIO);
-  *Remove* (extra outputs; the clock output is changed in Setup).
+  *Remove* (extra outputs, two-click confirm; the clock output is changed
+  in Setup).
 - Per-channel meters, level and M for this output.
 - Loudness: short-term, momentary and integrated LUFS, the target slider,
   then *Output trim*: a drag value in dB (±12, 0.1 dB steps, double-click
