@@ -392,7 +392,8 @@ fills a lock-free ring; the callback only pops.
 
 The chain drawn as pedals on a floor: one row per path, the input card on the
 left, the master and the outputs on the right, and the cables in the two
-gutters.  It is another view of the same setup: every pedal but *+ Add
+gutters.  The input card fits its controls instead of filling the board
+height.  It is another view of the same setup: every pedal but *+ Add
 effect* is a stage of §4.2, and a pedal opens the same sheet.  The body
 scrolls vertically when the rows do not fit.
 

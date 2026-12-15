@@ -1529,3 +1529,45 @@ fn narrow_pedal_text_stays_inside_the_pedal() {
         );
     }
 }
+
+#[test]
+fn the_board_input_card_fits_its_content() {
+    let mut app = blank_app();
+    let card = Rect::from_min_size(pos2(12.0, 96.0), Vec2::new(184.0, 700.0));
+    let ctx = board_ctx();
+    let output = run_frame(&ctx, board_input(), |ui| {
+        super::cards::input(&mut app, ui, card);
+    });
+    let strip = palette(&ctx).strip;
+    let painted = output
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect)
+                if rect.fill == strip
+                    && (rect.rect.left() - card.left()).abs() < 0.5
+                    && (rect.rect.width() - card.width()).abs() < 0.5 =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .expect("the input card background");
+    assert!(
+        painted.height() < card.height(),
+        "the input card still filled its static slot: {painted:?}"
+    );
+    assert!(painted.height() > 200.0, "{painted:?}");
+    let tree = output
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let gain = node_named(&tree, "Input gain level")
+        .bounds()
+        .expect("gain bounds");
+    assert!(
+        gain.y1 <= f64::from(painted.bottom()) + 0.5
+            && gain.y1 >= f64::from(painted.bottom()) - 16.0,
+        "the card does not end under the last control: {painted:?}, {gain:?}"
+    );
+}

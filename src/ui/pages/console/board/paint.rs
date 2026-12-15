@@ -20,6 +20,16 @@ pub(super) fn card(ui: &egui::Ui, rect: Rect, fill: Color32, line: Color32, radi
     outline(ui, rect, line, radius);
 }
 
+pub(super) fn card_shape(rect: Rect, fill: Color32, line: Color32, radius: u8) -> egui::Shape {
+    egui::Shape::Rect(egui::epaint::RectShape::new(
+        rect,
+        CornerRadius::same(radius),
+        fill,
+        Stroke::new(1.0, line),
+        egui::StrokeKind::Inside,
+    ))
+}
+
 pub(super) fn outline(ui: &egui::Ui, rect: Rect, line: Color32, radius: CornerRadius) {
     ui.painter().rect_stroke(
         rect,
