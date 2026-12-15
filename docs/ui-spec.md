@@ -656,7 +656,7 @@ Right: time and preferences.
 - **Start**: *Start the bridge when RigWerk opens*.
 - **Appearance**: *Theme* (System, Dark, Light), *Language* (English,
   Deutsch, Español; each named in itself, applied at once) and *Size*
-  (80–150 %, default 100 %).
+  (80–120 %, default 100 %).
 - **Effects**: *Double-click an effect opens* (*Editor* / *Controls*), the
   plugin folders that are scanned, *Rescan plugins*.
 - **Recordings**: the folder, as a text field.
@@ -1228,7 +1228,7 @@ are off-white with graphite text.  Copper marks engaged controls.
 - New preferences, each `#[serde(default)]` and checked in
   `sanitize_preferences`:
   - `theme`: *System* (default), *Dark* or *Light*;
-  - `ui_size`: 0.8–1.5, default 1.0.
+  - `ui_size`: 0.8–1.2, default 1.0.
 - RigWerk's preference wins over egui's own saved memory: at start the app
   sets `ctx.set_theme` and `ctx.set_zoom_factor` from it.
 - *System* uses `ThemePreference::System`, with dark as the fallback when

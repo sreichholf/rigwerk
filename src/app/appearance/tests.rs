@@ -14,8 +14,8 @@ fn ui_size_is_clamped_and_a_nan_is_the_default() {
     assert_eq!(sanitize_ui_size(f32::NAN), UI_SIZE_DEFAULT);
     assert_eq!(sanitize_ui_size(1.2), 1.2);
     assert_eq!(sanitize_ui_size(0.1), 0.8);
-    assert_eq!(sanitize_ui_size(3.0), 1.5);
-    assert_eq!(sanitize_ui_size(f32::INFINITY), 1.5);
+    assert_eq!(sanitize_ui_size(3.0), 1.2);
+    assert_eq!(sanitize_ui_size(f32::INFINITY), 1.2);
     assert_eq!(sanitize_ui_size(f32::NEG_INFINITY), 0.8);
 }
 
@@ -24,13 +24,13 @@ fn a_step_is_ten_percent_on_the_grid_and_stops_at_the_ends() {
     assert_eq!(stepped_ui_size(1.0, 1), 1.1);
     assert_eq!(stepped_ui_size(1.0, -1), 0.9);
     assert_eq!(stepped_ui_size(1.04, 1), 1.1, "snaps to the 10 % grid");
-    assert_eq!(stepped_ui_size(1.5, 1), 1.5);
+    assert_eq!(stepped_ui_size(1.2, 1), 1.2);
     assert_eq!(stepped_ui_size(0.8, -1), 0.8);
     let mut size = 0.8;
-    for _ in 0..7 {
+    for _ in 0..4 {
         size = stepped_ui_size(size, 1);
     }
-    assert_eq!(size, 1.5, "seven steps from 80 % reach 150 % exactly");
+    assert_eq!(size, 1.2, "four steps from 80 % reach 120 % exactly");
 }
 
 #[test]
@@ -106,9 +106,11 @@ fn setters_store_the_value_and_change_the_context() {
     assert_eq!(ctx.theme(), egui::Theme::Light);
 
     app.set_ui_size(&ctx, 9.0);
-    assert_eq!(app.ui_size, 1.5);
-    app.step_ui_size(&ctx, -2);
-    assert_eq!(app.ui_size, 1.3);
+    assert_eq!(app.ui_size, 1.2);
     pass(&ctx);
-    assert_eq!(ctx.zoom_factor(), 1.3);
+    assert_eq!(ctx.zoom_factor(), 1.2);
+    app.step_ui_size(&ctx, -2);
+    assert_eq!(app.ui_size, 1.0);
+    pass(&ctx);
+    assert_eq!(ctx.zoom_factor(), 1.0);
 }

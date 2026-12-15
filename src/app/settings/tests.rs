@@ -2494,25 +2494,26 @@ fn an_old_file_without_theme_or_size_loads_the_defaults() {
 fn theme_and_size_round_trip() {
     let preferences = Preferences {
         theme: ThemeChoice::Light,
-        ui_size: 1.3,
+        ui_size: 1.15,
         ..Preferences::default()
     };
     let loaded = load_preferences(Some(&stored(&preferences)), BACKUP);
     assert!(loaded.notices.is_empty(), "{:?}", loaded.notices);
     let loaded = loaded.preferences.expect("readable");
     assert_eq!(loaded.theme, ThemeChoice::Light);
-    assert_eq!(loaded.ui_size, 1.3);
+    assert_eq!(loaded.ui_size, 1.15);
 }
 
 #[test]
 fn ui_size_is_sanitized_on_load_and_an_unknown_theme_is_system() {
     for (raw, size) in [
         ("NaN", 1.0),
-        ("inf", 1.5),
+        ("inf", 1.2),
         ("-inf", 0.8),
         ("0.2", 0.8),
-        ("4.0", 1.5),
-        ("1.25", 1.25),
+        ("4.0", 1.2),
+        ("1.25", 1.2),
+        ("1.15", 1.15),
     ] {
         let loaded = load_preferences(Some(&format!("(ui_size:{raw})")), BACKUP);
         assert!(loaded.notices.is_empty(), "{raw}: {:?}", loaded.notices);

@@ -375,7 +375,7 @@ On the right:
 - **Clock**: drift, *Drift correction*, the bridge buffer and dropouts.
 - **Start**: *Start the bridge when RigWerk opens*.
 - **Appearance**: theme *System*, *Dark* or *Light*, language *English*,
-  *Deutsch* or *Español*, and size 80–150 %.
+  *Deutsch* or *Español*, and size 80–120 %.
   *System* follows the desktop's setting, with dark as the fallback.  The
   language applies at once and is named in itself.
   **Ctrl++**, **Ctrl+−** and **Ctrl+0** change the size from any screen.

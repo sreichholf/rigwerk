@@ -895,7 +895,7 @@ fn ctrl_plus_minus_and_zero_change_the_saved_size() {
     for _ in 0..10 {
         press_size_key(&mut app, &ctx, ctrl_key(egui::Key::Plus, true));
     }
-    assert_eq!(app.ui_size, 1.5, "stops at 150 %");
+    assert_eq!(app.ui_size, 1.2, "stops at 120 %");
     press_size_key(&mut app, &ctx, ctrl_key(egui::Key::Num0, false));
     assert_eq!(app.ui_size, 1.0);
     let _ = run_frame(&ctx, test_input(None), |_| {});
