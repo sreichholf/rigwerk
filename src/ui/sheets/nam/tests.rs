@@ -1,4 +1,5 @@
 use eframe::egui;
+use eframe::App as _;
 use egui::{pos2, Event, Modifiers, Pos2};
 
 use crate::app::nam::{
@@ -24,6 +25,20 @@ fn frame(
     let mut input = test_input(None);
     input.events = events;
     run_frame(ctx, input, |ui| app.nam_sheet(ui, 0, 0))
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree")
+}
+
+fn app_frame(
+    ctx: &egui::Context,
+    app: &mut RigWerkApp,
+    events: Vec<Event>,
+) -> egui::accesskit::TreeUpdate {
+    let mut input = test_input(None);
+    input.events = events;
+    let mut frame = eframe::Frame::_new_kittest();
+    run_frame(ctx, input, |ui| app.ui(ui, &mut frame))
         .platform_output
         .accesskit_update
         .expect("accesskit tree")
@@ -211,22 +226,46 @@ fn leaving_the_models_folder_commits_the_draft() {
 }
 
 #[test]
-fn escape_drops_the_models_draft() {
+fn escape_drops_the_models_draft_without_closing_the_sheet() {
     let (dir, path) = models_folder_with_space("escape");
     let ctx = styled();
     let mut app = blank_app();
-    app.open_sheet(Sheet::Nam { path: 0, index: 0 });
-    let tree = frame(&ctx, &mut app, Vec::new());
-    click(
+    let sheet = Sheet::Nam { path: 0, index: 0 };
+    app.open_sheet(sheet);
+    let _ = app_frame(&ctx, &mut app, Vec::new());
+    let tree = app_frame(&ctx, &mut app, Vec::new());
+    let at = centre(text_field(&tree).bounds().expect("field bounds"));
+    app_frame(
         &ctx,
         &mut app,
-        centre(text_field(&tree).bounds().expect("field bounds")),
+        vec![
+            Event::PointerMoved(at),
+            Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
+        ],
     );
-    type_chars(&ctx, &mut app, &path);
-    frame(&ctx, &mut app, vec![escape()]);
-    let tree = frame(&ctx, &mut app, Vec::new());
+    app_frame(
+        &ctx,
+        &mut app,
+        vec![Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::default(),
+        }],
+    );
+    for ch in path.chars() {
+        app_frame(&ctx, &mut app, vec![Event::Text(ch.to_string())]);
+    }
+    app_frame(&ctx, &mut app, vec![escape()]);
+    let tree = app_frame(&ctx, &mut app, Vec::new());
     let shown = text_field(&tree).value().map(str::to_owned);
     let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(app.chrome.sheet, Some(sheet), "Escape closed the sheet");
     assert!(app.nam_folder.is_empty(), "Escape committed the draft");
     assert_eq!(
         shown.as_deref(),

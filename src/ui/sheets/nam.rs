@@ -155,6 +155,12 @@ impl RigWerkApp {
                 folder = self.nam_folder.clone();
             }
         }
+        if escape && (was_focused || commit) {
+            // The field took Escape to drop its draft; the sheet stays open.
+            ui.input_mut(|input| {
+                input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+            });
+        }
         if paste_clicked && self.paste_models_folder() {
             folder = self.nam_folder.clone();
         }

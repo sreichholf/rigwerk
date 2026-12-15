@@ -29,11 +29,13 @@ fn hz_label(hz: f32) -> String {
 impl RigWerkApp {
     pub(crate) fn cab_sheet(&mut self, ui: &mut egui::Ui, path: usize) {
         let edit_id = ui.make_persistent_id("cab-impulses-folder");
+        let draft_id = ui.make_persistent_id("cab-impulses-folder-draft");
         let editing = ui.memory(|memory| memory.has_focus(edit_id));
         // A half-typed path is not a folder yet.  Scanning it would trim
         // the space the field is holding.
         if self.cab_rescan || (!editing && self.cab_catalog.folder != self.cab_folder) {
             self.rescan_cab_folder();
+            ui.data_mut(|data| data.remove::<String>(draft_id));
         }
         let Some(signal) = self.paths.get(path).and_then(Option::as_ref) else {
             return;
@@ -57,11 +59,14 @@ impl RigWerkApp {
         );
         ui.add_space(8.0);
 
+        let mut external_change = false;
         if let Some(folder) = super::nam::dropped_folder(ui) {
             self.set_cab_folder(folder);
             self.rescan_cab_folder();
+            external_change = true;
         }
         let was_focused = ui.memory(|memory| memory.has_focus(edit_id));
+        let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
         let nothing_focused = ui.memory(|memory| memory.focused().is_none());
         let window_focused = ui.input(|input| input.focused);
         let chord_down = super::nam::folder_paste_down(ui);
@@ -73,10 +78,15 @@ impl RigWerkApp {
         self.cab_paste_down = paste_held;
         let text_inserts = was_focused && super::nam::paste_text_queued(ui);
         if paste_now && !text_inserts {
-            self.paste_cab_folder();
+            external_change |= self.paste_cab_folder();
         }
-        let mut folder = self.cab_folder.clone();
-        let previous = folder.clone();
+        let mut folder = if external_change {
+            self.cab_folder.clone()
+        } else {
+            ui.data(|data| data.get_temp::<String>(draft_id))
+                .unwrap_or_else(|| self.cab_folder.clone())
+        };
+        let previous_draft = folder.clone();
         let mut paste_clicked = false;
         let mut browse_clicked = false;
         let mut changed = false;
@@ -116,15 +126,32 @@ impl RigWerkApp {
                 commit = response.lost_focus();
             });
         });
-        if changed || commit {
-            self.apply_typed_cab_folder(&previous, folder, commit);
+        if commit {
+            if escape {
+                folder = self.cab_folder.clone();
+            } else {
+                self.apply_typed_cab_folder(&previous_draft, folder.clone(), true);
+                folder = self.cab_folder.clone();
+            }
+        } else if changed && crate::app::nam::looks_pasted(&previous_draft, &folder) {
+            self.apply_typed_cab_folder(&previous_draft, folder.clone(), false);
+            folder = self.cab_folder.clone();
+        }
+        if escape && (was_focused || commit) {
+            // The field took Escape to drop its draft; the sheet stays open.
+            ui.input_mut(|input| {
+                input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+            });
         }
         if paste_clicked {
             self.paste_cab_folder();
+            folder = self.cab_folder.clone();
         }
         if browse_clicked {
             self.browse_cab_folder();
+            folder = self.cab_folder.clone();
         }
+        ui.data_mut(|data| data.insert_temp(draft_id, folder));
 
         let entries = self.cab_catalog.entries.clone();
         ui.add_space(8.0);
