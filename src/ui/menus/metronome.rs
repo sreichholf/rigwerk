@@ -3,7 +3,7 @@ use egui::{CornerRadius, RichText};
 
 use crate::app::RigWerkApp;
 use crate::ui::theme::{font, palette, tune_ghost_toggle, tune_ghost_visuals, Face, TypeRole};
-use crate::ui::widgets::{format_db, styled_slider, SliderStyle};
+use crate::ui::widgets::{format_db, row_info, styled_slider, SliderStyle};
 use rigwerk_audio::{
     CLICK_LEVEL_DEFAULT_DB, CLICK_LEVEL_MAX_DB, CLICK_LEVEL_MIN_DB, CLICK_RHYTHMS,
     METRONOME_BPM_DEFAULT, METRONOME_BPM_MAX, METRONOME_BPM_MIN,
@@ -63,6 +63,7 @@ impl RigWerkApp {
         if button.clicked() {
             self.set_metronome_running(!running);
         }
+        let menu_hover = t!("menus.metronome.menu_hover").to_string();
         let arrow = ui
             .scope(|ui| {
                 tune_ghost_visuals(ui);
@@ -77,7 +78,8 @@ impl RigWerkApp {
                 )
             })
             .inner
-            .on_hover_text(t!("menus.metronome.menu_hover").to_string());
+            .on_hover_text(&menu_hover);
+        row_info(&arrow, egui::Role::Button, true, menu_hover, None, None);
         egui::Popup::menu(&arrow)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {

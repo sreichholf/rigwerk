@@ -6,7 +6,7 @@ use crate::app::RigWerkApp;
 use crate::ui::theme::{
     font, palette, tune_ghost_toggle, tune_ghost_visuals, with_alpha, Face, TypeRole,
 };
-use crate::ui::widgets::disabled_reason;
+use crate::ui::widgets::{disabled_reason, row_info};
 use rigwerk_audio::{EngineState, RecordPhase, RecordSource};
 
 impl RigWerkApp {
@@ -60,6 +60,7 @@ impl RigWerkApp {
                 self.start_recording();
             }
         }
+        let source_hover = t!("menus.record.source_hover").to_string();
         let arrow = ui
             .scope(|ui| {
                 tune_ghost_visuals(ui);
@@ -74,7 +75,8 @@ impl RigWerkApp {
                 )
             })
             .inner
-            .on_hover_text(t!("menus.record.source_hover").to_string());
+            .on_hover_text(&source_hover);
+        row_info(&arrow, egui::Role::Button, true, source_hover, None, None);
         egui::Popup::menu(&arrow)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {

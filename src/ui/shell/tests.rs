@@ -19,6 +19,8 @@ fn the_title_bar_names_mute_setup_and_the_tuner_but_no_classic_menu() {
     let _ = node_named(&tree, "Setup");
     let _ = node_named(&tree, "Tuner");
     let _ = node_named(&tree, "RigWerk");
+    let _ = node_named(&tree, "What the take records");
+    let _ = node_named(&tree, "Tempo, rhythm and level");
     assert!(
         tree.nodes
             .iter()
