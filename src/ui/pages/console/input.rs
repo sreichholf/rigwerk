@@ -19,6 +19,19 @@ const PLAY_SIZE: f32 = 32.0;
 const POSITION_H: f32 = 16.0;
 const POSITION_STEP: f64 = 0.01;
 
+pub(super) fn source_switch_widths(
+    available: f32,
+    natural: [f32; 2],
+    fill: bool,
+    gap: f32,
+) -> [f32; 2] {
+    if !fill && natural[0] + natural[1] + gap <= available + 0.5 {
+        return natural;
+    }
+    let half = ((available - gap) / 2.0).max(0.0);
+    [half, half]
+}
+
 impl RigWerkApp {
     /// *File* in the accent while a file plays into the paths.
     pub(super) fn input_group_label(&self, ui: &egui::Ui, at: egui::Pos2) -> f32 {
@@ -155,16 +168,16 @@ impl RigWerkApp {
         let file_hint = t!("console.input.file_hint");
         let options = [(device, device_hint), (file, file_hint)];
         let height = crate::ui::widgets::CONTROL_H;
-        let half = ((ui.available_width() - 4.0) / 2.0).max(0.0);
+        let gap = 4.0;
+        let natural = [
+            lit_button_width(ui, &options[0].0),
+            lit_button_width(ui, &options[1].0),
+        ];
+        let widths = source_switch_widths(ui.available_width(), natural, fill, gap);
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().item_spacing.x = gap;
             for (index, (label, hint)) in options.iter().enumerate() {
-                let width = if fill {
-                    half
-                } else {
-                    lit_button_width(ui, label)
-                };
-                let size = Vec2::new(width, height);
+                let size = Vec2::new(widths[index], height);
                 let response = lit_button(ui, choice == index, label, size);
                 row_info(
                     &response,

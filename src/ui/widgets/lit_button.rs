@@ -4,7 +4,7 @@
 use eframe::egui;
 use egui::{CornerRadius, Rect, Sense, Stroke, Vec2};
 
-use super::palette_focus;
+use super::{fit_text, palette_focus};
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, pedal_material as material, with_alpha, TypeRole};
 
@@ -49,11 +49,13 @@ pub(crate) fn lit_button(ui: &mut egui::Ui, on: bool, label: &str, size: Vec2) -
         );
         painter.rect_filled(lamp, CornerRadius::same(1), colours.accent);
     }
+    let text_font = font(Face::SansMedium, TypeRole::Body);
+    let shown = fit_text(ui, label, &text_font, (size.x - 8.0).max(0.0));
     painter.text(
         egui::pos2(cap.center().x, cap.center().y + 2.5),
         egui::Align2::CENTER_CENTER,
-        label,
-        font(Face::SansMedium, TypeRole::Body),
+        shown,
+        text_font,
         material::CREAM_INK,
     );
     palette_focus(ui, &response, rect);

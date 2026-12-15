@@ -563,3 +563,127 @@ fn the_path_menu_opens_the_path_sheet() {
     let _ = path_menu_tree(&mut app, &ctx, input);
     assert_eq!(app.chrome.sheet, Some(Sheet::Path { path: 0 }));
 }
+
+#[test]
+fn narrow_source_buttons_share_the_row_and_shorten_labels() {
+    use super::input::source_switch_widths;
+    use crate::ui::widgets::{lit_button, lit_button_width};
+
+    let ctx = eframe::egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    let mut app = blank_app();
+    let frame = run_frame(&ctx, test_input(None), |ui| {
+        ui.allocate_ui(eframe::egui::vec2(90.0, 40.0), |ui| {
+            app.input_source_switch(ui, false);
+        });
+    });
+    let tree = frame
+        .platform_output
+        .accesskit_update
+        .expect("accesskit tree");
+    let device = node_named(&tree, "Device").bounds().expect("device button");
+    let file = node_named(&tree, "File").bounds().expect("file button");
+    assert!(device.x0 >= -0.5 && file.x1 <= 90.5, "{device:?} {file:?}");
+    assert!(device.x1 <= file.x0 + 0.5, "{device:?} {file:?}");
+    assert!(
+        ((device.x1 - device.x0) - (file.x1 - file.x0)).abs() < 0.5,
+        "the buttons share the row: {device:?} {file:?}"
+    );
+
+    for locale in ["en", "de", "es"] {
+        let labels = [
+            t!("console.input.device", locale = locale).into_owned(),
+            t!("common.file", locale = locale).into_owned(),
+        ];
+        let mut rects = Vec::new();
+        let frame = run_frame(&ctx, test_input(None), |ui| {
+            let natural = [
+                lit_button_width(ui, &labels[0]),
+                lit_button_width(ui, &labels[1]),
+            ];
+            let widths = source_switch_widths(90.0, natural, false, 4.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for (label, width) in labels.iter().zip(widths) {
+                    let size = eframe::egui::vec2(width, 32.0);
+                    rects.push(lit_button(ui, false, label, size).rect);
+                }
+            });
+        });
+        assert!(rects[1].right() <= 90.5, "{locale}: {rects:?}");
+        let texts: Vec<_> = frame
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                eframe::egui::Shape::Text(text) => Some(text.visual_bounding_rect()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts.len(), 2, "{locale}");
+        for (text, rect) in texts.iter().zip(&rects) {
+            assert!(
+                text.left() >= rect.left() - 0.5 && text.right() <= rect.right() + 0.5,
+                "{locale}: {text:?} outside {rect:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn output_badges_fit_the_narrow_output_strip() {
+    use super::output::badge_chip;
+    use crate::app::output_devices::OutputBadge;
+
+    let ctx = eframe::egui::Context::default();
+    configure_style(&ctx);
+    ctx.enable_accesskit();
+    for (badge, label) in [
+        (OutputBadge::Missing, "Missing · retrying"),
+        (OutputBadge::Starting, "Starting"),
+        (OutputBadge::Virtual, "Virtual"),
+        (OutputBadge::InGraph, "In graph"),
+        (OutputBadge::Error, "Error"),
+    ] {
+        let frame = run_frame(&ctx, test_input(None), |ui| {
+            ui.allocate_ui(eframe::egui::vec2(80.0, 24.0), |ui| {
+                badge_chip(ui, badge);
+            });
+        });
+        let tree = frame
+            .platform_output
+            .accesskit_update
+            .expect("accesskit tree");
+        let bounds = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| {
+                node.role() == eframe::egui::Role::Label && node.value() == Some(label)
+            })
+            .map(|(_, node)| node.bounds().expect("badge bounds"))
+            .unwrap_or_else(|| panic!("no badge named {label}"));
+        assert!(
+            bounds.x0 >= -0.5 && bounds.x1 <= 80.5,
+            "{label}: {bounds:?}"
+        );
+        let shown = frame
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                eframe::egui::Shape::Text(text) => Some(text),
+                _ => None,
+            })
+            .expect("badge text");
+        let ink = shown.visual_bounding_rect();
+        assert!(
+            ink.left() >= bounds.x0 as f32 - 0.5 && ink.right() <= bounds.x1 as f32 + 0.5,
+            "{label}: {ink:?} outside {bounds:?}"
+        );
+        if badge == OutputBadge::Missing {
+            assert!(
+                shown.galley.text().ends_with('…'),
+                "{label} was not shortened"
+            );
+        }
+    }
+}

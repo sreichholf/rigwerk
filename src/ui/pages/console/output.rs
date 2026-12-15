@@ -14,7 +14,7 @@ use crate::app::RigWerkApp;
 use crate::ui::fonts::Face;
 use crate::ui::theme::{font, palette, TypeRole};
 use crate::ui::widgets::{
-    clickable_surface, horizontal_meter, lit_button, path_dot, row_info, FaderRange,
+    clickable_surface, fit_text, horizontal_meter, lit_button, path_dot, row_info, FaderRange,
 };
 use rigwerk_audio::{LoudnessReading, DEVICE_LEVEL_MAX_DB, DEVICE_LEVEL_MIN_DB};
 
@@ -187,12 +187,14 @@ pub(super) fn badge_chip(ui: &mut egui::Ui, badge: OutputBadge) {
     } else {
         colours.text2
     };
-    let width = ui
+    let width = (ui
         .painter()
         .layout_no_wrap(label.clone(), text_font.clone(), ink)
         .size()
         .x
-        + 12.0;
+        + 12.0)
+        .min(ui.available_width().max(0.0));
+    let shown = fit_text(ui, &label, &text_font, (width - 12.0).max(0.0));
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 18.0), Sense::hover());
     ui.painter()
         .rect_filled(rect, CornerRadius::same(3), colours.slot);
@@ -207,11 +209,19 @@ pub(super) fn badge_chip(ui: &mut egui::Ui, badge: OutputBadge) {
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
-        &label,
+        shown,
         text_font,
         ink,
     );
-    row_info(&response, egui::Role::Label, true, label, None, None);
+    row_info(
+        &response,
+        egui::Role::Label,
+        true,
+        label.clone(),
+        None,
+        None,
+    );
+    let _ = response.on_hover_text(label);
 }
 
 pub(super) fn badge_icon(ui: &mut egui::Ui, badge: OutputBadge) {
